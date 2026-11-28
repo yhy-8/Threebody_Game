@@ -1290,18 +1290,39 @@ func unassign_regional_breeders(p_count: int) -> Dictionary:
 	return result
 
 
-func record_local_observation(p_zone_id: int) -> Dictionary:
+func record_local_observation(p_zone_id: int, p_phenomenon_id: String = "celestial_motion") -> Dictionary:
 	if discovery_system == null or settlement_system == null:
 		return {"success": false, "message": "观测系统尚未初始化"}
 	var knowledge: Dictionary = settlement_system.get_zone_knowledge(p_zone_id)
 	if int(knowledge.get("level", 0)) < SettlementSystemScript.ZoneKnowledgeLevel.FAMILIAR:
 		return {"success": false, "message": "当地无人长期活动，无法形成连续观测"}
+	var phenomenon := p_phenomenon_id if p_phenomenon_id in ["celestial_motion", "plant_growth", "material_heating"] else "celestial_motion"
+	var quality := 0.55
+	if phenomenon == "plant_growth":
+		quality = 0.52
+	elif phenomenon == "material_heating":
+		quality = 0.50
 	var result: Dictionary = discovery_system.record_observation(
-		"zone-%d" % p_zone_id, "celestial_motion", {"duration": 1.0}, 0.55
+		"zone-%d" % p_zone_id, phenomenon, {"duration": 1.0}, quality
 	)
-	if result.get("success", false) and opening_guidance != null:
-		var sequence := int(discovery_system.observation_metrics.get("celestial_motion", 0))
-		opening_guidance.handle_domain_event("observation_recorded", {"source_id": "observation:zone-%d:%d" % [p_zone_id, sequence]})
+	if result.get("success", false):
+		var sequence := int(discovery_system.observation_metrics.get(phenomenon, 0))
+		if opening_guidance != null:
+			opening_guidance.handle_domain_event("observation_recorded", {"source_id": "observation:zone-%d:%s:%d" % [p_zone_id, phenomenon, sequence]})
+		var phenomenon_names := {
+			"celestial_motion": "天象观测",
+			"plant_growth": "地表生态观察",
+			"material_heating": "材料受热试验",
+		}
+		var target_id := str(result.get("target_node_id", ""))
+		var target_name := target_id
+		if knowledge_system != null and not target_id.is_empty():
+			var node_view: Dictionary = knowledge_system.get_node_view(target_id)
+			if not node_view.is_empty():
+				target_name = "%s（%s）" % [str(node_view.get("display_name", target_id)), str(node_view.get("state_name", ""))]
+		result["message"] = "区域 #%02d 完成「%s」，线索已汇入：%s" % [
+			p_zone_id, phenomenon_names.get(phenomenon, phenomenon), target_name,
+		]
 	state_updated.emit()
 	return result
 

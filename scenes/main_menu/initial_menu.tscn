@@ -1,7 +1,8 @@
-[gd_scene load_steps=6 format=3]
+[gd_scene load_steps=7 format=3]
 
 [ext_resource type="Script" path="res://scenes/main_menu/initial_menu.gd" id="1_script"]
 [ext_resource type="Theme" path="res://resources/themes/default_theme.tres" id="2_theme"]
+[ext_resource type="Script" path="res://scripts/ui/starfield_backdrop.gd" id="3_starfield"]
 
 [sub_resource type="LabelSettings" id="1_label_title"]
 font_size = 56
@@ -23,12 +24,12 @@ grow_vertical = 2
 theme = ExtResource("2_theme")
 script = ExtResource("1_script")
 
-[node name="StarBackground" type="ColorRect" parent="."]
+[node name="StarBackground" type="Control" parent="."]
 layout_mode = 1
 anchors_preset = 15
 grow_horizontal = 2
 grow_vertical = 2
-color = Color(0.02, 0.02, 0.06, 1.0)
+script = ExtResource("3_starfield")
 
 [node name="TitleLabel" type="Label" parent="."]
 layout_mode = 1

@@ -1,9 +1,12 @@
 extends Control
-## 游戏主界面 — 区域地表观测 + 边缘 HUD + 工具栏
+## 游戏主界面 — 行星地表观测指挥舱 + 实时政务待办 + 本地快控
 
 const EntityManagerScript = preload("res://scripts/simulation/entity_manager.gd")
 const TechTreeScript = preload("res://scripts/simulation/tech_tree.gd")
-const SPEED_OPTIONS: Array[float] = [1.0, 2.0, 3.0, 5.0]
+const KnowledgeSystemScript = preload("res://scripts/simulation/knowledge_system.gd")
+const UIStyleKitScript = preload("res://scripts/ui/ui_style_kit.gd")
+
+const SPEED_OPTIONS: Array[float] = [1.0, 2.0, 5.0, 10.0]
 const DEVELOPER_RESOURCE_IDS: Array[String] = [
 	"iron", "copper", "rare_mineral", "algae_fuel", "fossil_fuel", "electricity", "food",
 ]
@@ -24,22 +27,49 @@ var _event_modal: Dictionary = {}
 var _hazard_modal: Dictionary = {}
 var _selected_hazard_priority: String = "balanced"
 var _hazard_ui_elapsed: float = 0.0
+var _selected_facility_id: int = -1
+var _inspected_zone_id: int = -1
+var _toast_deadline_msec: int = 0
+var _last_dispatch_signature: String = ""
+var _last_globe_ops_signature: String = ""
+var _overlay_buttons: Dictionary = {}
 
 
 func _ready() -> void:
 	EventBus.screen_changed.emit("main_screen")
+	_apply_chrome_styles()
 	_setup_buttons()
 	_setup_developer_tools()
 	_setup_progression_ui()
 
-	# Start a new game if not already started
 	if not GameState.game_started:
 		GameState.new_game("新宇宙")
 
 	_setup_zone_selector()
-	# Listen for state updates
 	GameState.state_updated.connect(_on_state_updated)
 	_refresh_panels()
+
+
+func _apply_chrome_styles() -> void:
+	%EraObjectiveCard.add_theme_stylebox_override(
+		"panel",
+		UIStyleKitScript.make_card_style(UIStyleKitScript.COLOR_CYAN, Color(0.06, 0.11, 0.20, 0.94), 3)
+	)
+	%PendingDilemmaBanner.add_theme_stylebox_override(
+		"panel",
+		UIStyleKitScript.make_card_style(UIStyleKitScript.COLOR_AMBER, Color(0.18, 0.12, 0.04, 0.94), 4)
+	)
+	UIStyleKitScript.apply_button_accent(%OpenDilemmaBannerButton, UIStyleKitScript.COLOR_AMBER, 0.28)
+	UIStyleKitScript.apply_button_accent(%QuickBuildButton, UIStyleKitScript.COLOR_CYAN, 0.20)
+	UIStyleKitScript.apply_button_accent(%ConfirmCapitalButton, UIStyleKitScript.COLOR_EMERALD, 0.24)
+	%SelectedFacilityCard.add_theme_stylebox_override(
+		"panel",
+		UIStyleKitScript.make_card_style(Color(0.24, 0.42, 0.64, 0.85), Color(0.055, 0.095, 0.17, 0.92), 3)
+	)
+	%GlobeOpsCard.add_theme_stylebox_override(
+		"panel",
+		UIStyleKitScript.make_card_style(UIStyleKitScript.COLOR_AMBER, Color(0.06, 0.095, 0.17, 0.92), 3)
+	)
 
 
 func _on_state_updated() -> void:
@@ -47,12 +77,15 @@ func _on_state_updated() -> void:
 
 
 func _process(p_delta: float) -> void:
+	var now := Time.get_ticks_msec()
 	if _alert_active:
-		var pulse := 0.08 + 0.07 * (0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.008))
+		var pulse := 0.07 + 0.06 * (0.5 + 0.5 * sin(now * 0.008))
 		%AlertOverlay.color = Color(0.55, 0.0, 0.02, pulse)
 	if GameState.opening_guidance != null and GameState.opening_guidance.mode == GameState.opening_guidance.GuidanceMode.COMPACT:
-		if Time.get_ticks_msec() >= _compact_hint_deadline_msec:
+		if now >= _compact_hint_deadline_msec:
 			%GuidancePanel.visible = false
+	if %ActionToastPanel.visible and now >= _toast_deadline_msec:
+		%ActionToastPanel.visible = false
 	if _hazard_modal.get("backdrop", null) != null and _hazard_modal["backdrop"].visible:
 		_hazard_ui_elapsed += p_delta
 		if _hazard_ui_elapsed >= 1.0:
@@ -78,8 +111,39 @@ func _setup_buttons() -> void:
 	%PreviousZoneButton.pressed.connect(_change_observed_zone.bind(-1))
 	%NextZoneButton.pressed.connect(_change_observed_zone.bind(1))
 	%ObservedZoneOption.item_selected.connect(_on_observed_zone_selected)
+	%FocusZoneButton.pressed.connect(_on_focus_zone_pressed)
+	%QuickAutoStaffButton.pressed.connect(_on_quick_auto_staff)
+	%QuickBuildButton.pressed.connect(_open_quick_build)
+	%CloseQuickBuildButton.pressed.connect(_close_quick_build)
 	%ConfirmCapitalButton.pressed.connect(_on_confirm_capital)
-	%RecordObservationButton.pressed.connect(_on_record_observation)
+	%RecordObservationButton.pressed.connect(_on_record_observation.bind("celestial_motion"))
+	%EcologyObservationButton.pressed.connect(_on_record_observation.bind("plant_growth"))
+	%HeatTrialButton.pressed.connect(_on_record_observation.bind("material_heating"))
+	%ObjectiveQuickBtn.pressed.connect(_open_objectives)
+	%OpenDilemmaBannerButton.pressed.connect(_open_event)
+	%PlanetGlobeView.zone_selected.connect(_on_globe_zone_selected)
+	%PlanetGlobeView.building_clicked.connect(_on_surface_building_clicked)
+	%PlanetGlobeView.overlay_mode_changed.connect(_sync_overlay_buttons)
+	_overlay_buttons = {
+		"natural": %LayerNaturalBtn,
+		"temperature": %LayerTempBtn,
+		"radiation": %LayerRadBtn,
+		"light": %LayerLightBtn,
+		"population": %LayerPopBtn,
+		"shelter_gap": %LayerShelterBtn,
+		"food": %LayerFoodBtn,
+	}
+	for mode_id in _overlay_buttons:
+		var btn: Button = _overlay_buttons[mode_id]
+		btn.pressed.connect(_on_overlay_mode_selected.bind(mode_id))
+	%FollowRotationButton.toggled.connect(_on_follow_rotation_toggled)
+	%ResetCameraButton.pressed.connect(_on_reset_camera_pressed)
+	_sync_overlay_buttons(%PlanetGlobeView.view_mode)
+	%FacClearBtn.pressed.connect(_on_facility_workers.bind("clear", 0))
+	%FacMinusBtn.pressed.connect(_on_facility_workers.bind("remove", 1))
+	%FacPlusBtn.pressed.connect(_on_facility_workers.bind("add", 1))
+	%FacFillBtn.pressed.connect(_on_facility_workers.bind("fill", 0))
+	%FacRepairBtn.pressed.connect(_on_facility_repair)
 	%SkipGuidanceButton.pressed.connect(_on_skip_guidance)
 	%CloseGuidanceControlButton.pressed.connect(_close_guidance_controls)
 	%CloseEventsButton.pressed.connect(_close_event_log)
@@ -103,8 +167,9 @@ func _setup_zone_selector() -> void:
 		if not bool(summary.get("known", false)):
 			continue
 		var zone_id := int(summary.get("id", -1))
-		%ObservedZoneOption.add_item("区域 #%02d · %s · %s" % [
-			zone_id, summary.get("terrain", "未知"), summary.get("knowledge_name", "未知"),
+		var capital_mark := "★ " if GameState.settlement_system != null and zone_id == GameState.settlement_system.capital_zone_id else ""
+		%ObservedZoneOption.add_item("%s区域 #%02d · %s · %s" % [
+			capital_mark, zone_id, summary.get("terrain", "未知"), summary.get("knowledge_name", "未知"),
 		], zone_id)
 		_selectable_zone_ids.append(zone_id)
 	_select_zone_option(GameState.observed_zone_id)
@@ -115,7 +180,10 @@ func _input(event: InputEvent) -> void:
 	if not event is InputEventKey or not event.pressed or event.echo:
 		return
 	if event.is_action_pressed("ui_cancel"):
-		if _hazard_modal.get("backdrop", null) != null and _hazard_modal["backdrop"].visible:
+		if %QuickBuildOverlay.visible:
+			get_viewport().set_input_as_handled()
+			_close_quick_build()
+		elif _hazard_modal.get("backdrop", null) != null and _hazard_modal["backdrop"].visible:
 			get_viewport().set_input_as_handled()
 			_hazard_modal["backdrop"].visible = false
 		elif _event_modal.get("backdrop", null) != null and _event_modal["backdrop"].visible:
@@ -139,10 +207,33 @@ func _input(event: InputEvent) -> void:
 	elif event.keycode in [KEY_MINUS, KEY_KP_SUBTRACT]:
 		_change_speed(-1)
 		get_viewport().set_input_as_handled()
-	elif event.keycode in [KEY_1, KEY_2, KEY_3, KEY_5]:
-		var shortcut_scale := {KEY_1: 1.0, KEY_2: 2.0, KEY_3: 3.0, KEY_5: 5.0}[event.keycode] as float
+	elif event.keycode in [KEY_1, KEY_2, KEY_3, KEY_5, KEY_0]:
+		var shortcut_scale := {
+			KEY_1: 1.0, KEY_2: 2.0, KEY_3: 5.0, KEY_5: 5.0, KEY_0: 10.0,
+		}[event.keycode] as float
 		_set_speed(shortcut_scale)
 		get_viewport().set_input_as_handled()
+	elif event.keycode == KEY_TAB:
+		var next_mode: String = %PlanetGlobeView.cycle_view_mode()
+		_sync_overlay_buttons(next_mode)
+		get_viewport().set_input_as_handled()
+	elif event.keycode == KEY_R:
+		_on_focus_zone_pressed()
+		get_viewport().set_input_as_handled()
+
+
+func _show_toast(p_text: String, p_success: bool = true) -> void:
+	if p_text.is_empty():
+		return
+	var accent := UIStyleKitScript.COLOR_EMERALD if p_success else UIStyleKitScript.COLOR_CORAL
+	%ActionToastPanel.add_theme_stylebox_override(
+		"panel",
+		UIStyleKitScript.make_card_style(accent, Color(0.05, 0.085, 0.15, 0.96), 4)
+	)
+	%ActionToastLabel.text = ("%s %s" % ["✓" if p_success else "!", p_text])
+	%ActionToastLabel.add_theme_color_override("font_color", accent.lightened(0.32))
+	%ActionToastPanel.visible = true
+	_toast_deadline_msec = Time.get_ticks_msec() + 3600
 
 
 func _refresh_panels() -> void:
@@ -171,57 +262,88 @@ func _refresh_panels() -> void:
 	if awaiting_capital:
 		%StarmapButton.disabled = true
 	if GameState.developer_mode and not telescope_unlocked:
-		%StarmapButton.text = "[开发者] 星图"
+		%StarmapButton.text = "[调试] 星图"
 		%StarmapButton.tooltip_text = "开发者模式已绕过望远镜解锁条件"
 	else:
-		%StarmapButton.text = "星图" if not %StarmapButton.disabled else "[锁定] 星图"
+		%StarmapButton.text = "星图" if not %StarmapButton.disabled else "🔒 星图"
 		%StarmapButton.tooltip_text = "研发「望远镜」后解锁" if %StarmapButton.disabled else "进入3D星图"
 	%DeveloperModeLabel.visible = GameState.developer_mode
 	%DeveloperToolsButton.visible = GameState.developer_mode
-	%PauseButton.text = "等待首都" if awaiting_capital else ("继续" if GameState.paused else "暂停")
+	%PauseButton.text = "等待首都" if awaiting_capital else ("▶ 继续" if GameState.paused else "⏸ 暂停")
+	if not awaiting_capital:
+		if GameState.paused:
+			UIStyleKitScript.apply_button_accent(%PauseButton, UIStyleKitScript.COLOR_AMBER, 0.24)
+		else:
+			UIStyleKitScript.clear_button_accent(%PauseButton)
 	_sync_speed_slider()
 
-	var resource_lines: Array[String] = []
-	for group_name in ["矿物", "能源", "食物"]:
-		resource_lines.append("— %s —" % group_name)
-		for key in EntityManagerScript.RESOURCE_GROUPS.get(group_name, []):
-			if key == "electricity":
-				var priority_note := ""
-				if GameState.entities.is_power_priority_active():
-					priority_note = " · 维生优先 %.0f 天" % GameState.entities.power_priority_days_remaining
-				resource_lines.append("电力  %.1f / %.1f kW（余量 %+.1f）%s" % [
-					power.get("generation", 0.0),
-					power.get("consumption", 0.0),
-					float(power.get("generation", 0.0)) - float(power.get("consumption", 0.0)),
-					priority_note,
-				])
-				continue
-			var flow: Dictionary = resource_flow.get(key, {})
-			resource_lines.append("%s  %.1f（%+.1f/天）" % [
-				EntityManagerScript.RESOURCE_DISPLAY_NAMES.get(key, key),
-				float(resources_data.get(key, 0.0)),
-				float(flow.get("net", 0.0)),
-			])
+	# ── Vital Bars & Era Objective Card ──
+	var food_stock := float(resources_data.get("food", 0.0))
 	var food_net := float((resource_flow.get("food", {}) as Dictionary).get("net", 0.0))
+	var food_days := (food_stock / -food_net) if food_net < -0.001 else (99.0 if food_stock > 0.01 else 0.0)
 	if food_net < -0.001:
-		resource_lines.append("口粮可维持约 %.1f 天" % (
-			float(resources_data.get("food", 0.0)) / -food_net
-		))
+		%FoodBarLabel.text = "口粮  %.0f（%+.1f/天 · 剩余 %.1f 天）" % [food_stock, food_net, food_days]
+		%FoodBar.value = clampf(food_days / 30.0 * 100.0, 0.0, 100.0)
+		UIStyleKitScript.set_progress_color(
+			%FoodBar,
+			UIStyleKitScript.COLOR_CORAL if food_days < 7.0 else (UIStyleKitScript.COLOR_AMBER if food_days < 15.0 else UIStyleKitScript.COLOR_CYAN)
+		)
+	else:
+		%FoodBarLabel.text = "口粮  %.0f（%+.1f/天 · 稳定）" % [food_stock, food_net]
+		%FoodBar.value = clampf(food_stock / maxf(100.0, float(pop_data.get("total", 100)) * 3.0) * 100.0, 8.0, 100.0)
+		UIStyleKitScript.set_progress_color(%FoodBar, UIStyleKitScript.COLOR_EMERALD)
+
+	var gen := float(power.get("generation", 0.0))
+	var load_kw := float(power.get("consumption", 0.0))
+	var priority_tag := " · 维生优先" if GameState.entities.is_power_priority_active() else ""
+	%PowerBarLabel.text = "电力  %.1f / %.1f kW%s" % [gen, load_kw, priority_tag]
+	if load_kw <= 0.001:
+		%PowerBar.value = 100.0 if gen > 0.0 else 0.0
+		UIStyleKitScript.set_progress_color(%PowerBar, UIStyleKitScript.COLOR_CYAN)
+	else:
+		var ratio := clampf(gen / load_kw, 0.0, 1.0)
+		%PowerBar.value = ratio * 100.0
+		UIStyleKitScript.set_progress_color(
+			%PowerBar,
+			UIStyleKitScript.COLOR_EMERALD if ratio >= 0.99 else (UIStyleKitScript.COLOR_AMBER if ratio >= 0.7 else UIStyleKitScript.COLOR_CORAL)
+		)
+
+	var stab_pct: float = float(GameState.entities.social_stability) * 100.0
+	var health_pct: float = float(GameState.entities.population_health) * 100.0
+	%StabilityBarLabel.text = "安定 %.0f%%  ·  健康 %.0f%%" % [stab_pct, health_pct]
+	%StabilityBar.value = minf(stab_pct, health_pct)
+	UIStyleKitScript.set_progress_color(
+		%StabilityBar,
+		UIStyleKitScript.COLOR_EMERALD if minf(stab_pct, health_pct) >= 75.0 else (UIStyleKitScript.COLOR_AMBER if minf(stab_pct, health_pct) >= 55.0 else UIStyleKitScript.COLOR_CORAL)
+	)
+
 	var objectives_view: Dictionary = GameState.get_objectives_view()
 	if not objectives_view.is_empty():
 		var current_objective: Dictionary = objectives_view.get("current", {})
-		resource_lines.append("— 文明进程 —")
-		resource_lines.append("%s · %s" % [
+		%EraBadgeLabel.text = "◆ %s  ·  里程碑 %d / %d" % [
 			objectives_view.get("era", {}).get("name", "求生纪元"),
-			current_objective.get("title", "阶段目标"),
-		])
-		resource_lines.append("进度 %.0f%% · %d/%d" % [
-			float(current_objective.get("progress", 0.0)) * 100.0,
 			int(objectives_view.get("completed_count", 0)),
 			int(objectives_view.get("total_count", 0)),
+		]
+		%ObjectiveTitleLabel.text = str(current_objective.get("title", "阶段目标"))
+		%ObjectiveProgressBar.value = float(current_objective.get("progress", 0.0))
+		%ObjectiveDetailLabel.text = str(current_objective.get("detail", ""))
+		UIStyleKitScript.set_progress_color(
+			%ObjectiveProgressBar,
+			UIStyleKitScript.COLOR_EMERALD if bool(current_objective.get("complete", false)) else UIStyleKitScript.COLOR_CYAN
+		)
+
+	# ── Resource & Workforce Summaries ──
+	var resource_lines: Array[String] = []
+	for key in ["iron", "copper", "rare_mineral", "algae_fuel", "fossil_fuel"]:
+		var flow: Dictionary = resource_flow.get(key, {})
+		resource_lines.append("%s  %.1f（%+.1f/天）" % [
+			EntityManagerScript.RESOURCE_DISPLAY_NAMES.get(key, key),
+			float(resources_data.get(key, 0.0)),
+			float(flow.get("net", 0.0)),
 		])
 	%ResourceSummary.text = "\n".join(resource_lines)
-	%ResourceSummary.tooltip_text = "括号内为最近模拟步的实际净流量；电力显示实时发电/负荷，不再伪装成库存。"
+	%ResourceSummary.tooltip_text = "括号内为最近模拟步的实际净流量；电力与口粮见上方态势条。"
 
 	var rates: Dictionary = GameState.research_output_rate
 	var research_lines: Array[String] = []
@@ -229,45 +351,59 @@ func _refresh_panels() -> void:
 		research_lines.append("%s %.2f/天" % [TechTreeScript.RESEARCH_NAMES.get(rtype, rtype), rates.get(rtype, 0.0)])
 	var building_workers: int = GameState.entities.get_total_building_workers()
 	var external_workers := int(management.get("external_reserved_workers", 0))
-	%CivilizationSummary.text = "人口  %d\n空闲  %d\n生产/施工  %d\n研究/教学/在途  %d\n库存人口  %d / %d\n生育岗位  %d\n安定度  %.0f%%\n\n%s" % [
+	%CivilizationSummary.text = "总人口 %d  ·  闲置 %d\n生产/施工 %d  ·  知识/在途 %d\n生育 %d  ·  脱水库 %d/%d\n%s" % [
 		pop_data.get("total", 0), GameState.entities.get_idle_population(),
 		building_workers, external_workers,
+		pop_data.get("breeders", 0),
 		pop_data.get("stored_population", 0), pop_data.get("storage_capacity", 0),
-		pop_data.get("breeders", 0), GameState.entities.social_stability * 100.0,
-		"\n".join(research_lines),
+		" · ".join(research_lines),
 	]
-	%CivilizationSummary.tooltip_text = "人口会被生育、生产、教学与研究岗位占用；食物不足、危险环境和政策会影响健康与安定。安定度与健康低于 100% 时会降低实际生产效率。"
+	%CivilizationSummary.tooltip_text = "人口会被生育、生产、教学与研究岗位占用；安定度与健康低于 100% 时会降低实际生产效率。"
 
-	var zone = GameState.planet_zones.get_zone(GameState.observed_zone_id)
+	# ── Inspected / Observed Zone & 3D Planet Globe ──
+	if _inspected_zone_id < 0 or GameState.planet_zones.get_zone(_inspected_zone_id) == null:
+		_inspected_zone_id = GameState.observed_zone_id
+	var active_zone_id := _inspected_zone_id
+	var zone = GameState.planet_zones.get_zone(active_zone_id)
 	if zone == null:
 		return
 	_select_zone_option(GameState.observed_zone_id)
-	%RegionObservationView.set_observed_zone(GameState.observed_zone_id)
-	%RegionObservationView.refresh_from_state(state)
-	var zone_knowledge: Dictionary = GameState.get_zone_knowledge(GameState.observed_zone_id)
+	%PlanetGlobeView.set_selected_zone(active_zone_id)
+	%PlanetGlobeView.refresh_from_state(state)
+	var zone_knowledge: Dictionary = GameState.get_zone_knowledge(active_zone_id)
 	var public_data: Dictionary = zone_knowledge.get("public_data", {})
-	var live_visible := bool(zone_knowledge.get("live_visible", false))
-	var buildings: Array = GameState.entities.get_buildings_in_zone(GameState.observed_zone_id) if live_visible else []
+	var live_visible: bool = bool(zone_knowledge.get("live_visible", false))
+	var local_pop: int = int(GameState.settlement_system.get_population(zone.zone_id))
+	var buildings: Array = GameState.entities.get_buildings_in_zone(active_zone_id) if live_visible else []
 	if live_visible:
-		%RegionInfoLabel.text = "区域 #%02d · %s\n地形  %s  ·  %.0f° / %.0f°\n温度  %.1f℃  ·  近地气温 %.1f℃\n辐射  %.2f  ·  光照 %.0f%%\n大气  %s\n人口  %d  ·  建筑 %d 座" % [
+		%RegionInfoLabel.text = "区域 #%02d · %s\n地形 %s · %.0f° / %.0f°\n地表 %.1f℃ · 气温 %.1f℃\n辐射 %.2f · 光照 %.0f%%\n大气 %s\n人口 %d · 设施 %d 座" % [
 			zone.zone_id, zone_knowledge.get("level_name", "未知"), public_data.get("terrain", "未知"),
 			public_data.get("latitude", zone.lat_center), public_data.get("longitude", zone.lon_center),
 			public_data.get("temperature", 0.0), public_data.get("air_temperature", public_data.get("temperature", 0.0)),
 			public_data.get("radiation", 0.0), float(public_data.get("light_intensity", 0.0)) * 100.0,
-			public_data.get("atmosphere_state", "未知"), GameState.settlement_system.get_population(zone.zone_id), buildings.size(),
+			public_data.get("atmosphere_state", "未知"), local_pop, buildings.size(),
 		]
 	elif zone_knowledge.get("terrain_known", false):
-		%RegionInfoLabel.text = "区域 #%02d · 实时未知\n地形记录  %s  ·  %.0f° / %.0f°\n\n当前无人覆盖。\n温度、辐射、光照与大气状态未知。" % [
+		%RegionInfoLabel.text = "区域 #%02d · 实时未知\n地形记录 %s · %.0f° / %.0f°\n\n当前无人覆盖。\n温度、辐射、光照与大气状态未知。" % [
 			zone.zone_id, public_data.get("terrain", "未知"), public_data.get("latitude", zone.lat_center),
 			public_data.get("longitude", zone.lon_center),
 		]
 	else:
-		%RegionInfoLabel.text = "区域 #%02d · 未知\n\n文明尚未观察或踏足此地。" % zone.zone_id
+		%RegionInfoLabel.text = "区域 #%02d · 未知星域\n\n文明尚未观察或踏足此地。\n若与有人驻点相邻，可直接在下方派队勘探。" % zone.zone_id
 	%RegionInfoLabel.tooltip_text = "这里只展示文明在当前认知等级下已知的区域信息。"
-	%RecordObservationButton.disabled = not live_visible or GameState.settlement_system.get_population(zone.zone_id) <= 0
+
+	var can_operate_local: bool = not awaiting_capital and live_visible and local_pop > 0
+	%RecordObservationButton.disabled = not can_operate_local
+	%EcologyObservationButton.disabled = not can_operate_local
+	%HeatTrialButton.disabled = not can_operate_local
+	%QuickAutoStaffButton.disabled = not can_operate_local
+	%QuickBuildButton.disabled = not can_operate_local
+	_refresh_selected_facility_panel(live_visible)
+	_refresh_globe_ops_panel(active_zone_id, awaiting_capital)
+
 	var sky_lines: Array[String] = []
 	for source_index in range(3):
-		var observation: Dictionary = %RegionObservationView.get_body_altitude_azimuth(source_index)
+		var observation: Dictionary = %PlanetGlobeView.get_body_altitude_azimuth(source_index)
 		if observation.is_empty():
 			continue
 		sky_lines.append("恒星 %d  高度 %+.1f°  方位 %.1f°%s" % [
@@ -277,7 +413,7 @@ func _refresh_panels() -> void:
 			"" if observation.get("above_horizon", false) else "（地平线下）",
 		])
 	%SkyInfoLabel.text = "\n".join(sky_lines)
-	%SkyInfoLabel.tooltip_text = "方位角从当地正北起算并向东增加；高度小于 0° 的恒星被真实地平线遮挡。"
+	%SkyInfoLabel.tooltip_text = "方位角从当地正北起算并向东增加；高度小于 0° 的恒星处于当地地平线以下。"
 
 	var scenario: Dictionary = state.get("scenario", {})
 	var rule_text: String
@@ -291,14 +427,12 @@ func _refresh_panels() -> void:
 	var forecast_names := ["无文明预警", "定性天象预警", "区域风险预测", "伤亡区间预测", "高精度概率预测"]
 	var forecast_level := clampi(int(forecast.get("level", 0)), 0, forecast_names.size() - 1)
 	%GlobalResourceLabel.text = "食物 %.0f（%+.1f/天） · 电力 %.0f/%.0f kW · 铁 %.0f" % [
-		resources_data.get("food", 0.0), food_net,
-		power.get("generation", 0.0), power.get("consumption", 0.0),
-		resources_data.get("iron", 0.0),
+		food_stock, food_net, gen, load_kw, resources_data.get("iron", 0.0),
 	]
-	%GlobalCivilizationLabel.text = "人口 %d  ·  空闲 %d  ·  %s" % [
+	%GlobalCivilizationLabel.text = "人口 %d · 空闲 %d · %s" % [
 		pop_data.get("total", 0), GameState.entities.get_idle_population(), forecast_names[forecast_level],
 	]
-	%GlobalTimeLabel.text = "第 %.1f 天  ·  %dx  ·  %s  ·  %s" % [
+	%GlobalTimeLabel.text = "第 %.1f 天 · %dx · %s · %s" % [
 		state.get("game_time", 0.0), int(GameState.time_scale), "已暂停" if GameState.paused else "运行中", rule_text,
 	]
 	var latest_event: Dictionary = management.get("latest_event", {})
@@ -309,13 +443,576 @@ func _refresh_panels() -> void:
 			latest_event.get("detail", ""),
 		]
 	else:
-		%LatestEventLabel.text = "通知显示已关闭；完整事件仍可在「事件」中查看"
+		%LatestEventLabel.text = "通知显示已关闭；完整事件仍可在「日志」中查看"
 	%LatestEventLabel.tooltip_text = str(latest_event.get("detail", ""))
 	%GameOverOverlay.visible = GameState.game_over and not %EventLogOverlay.visible
 	%GameOverReason.text = GameState.game_over_reason
 	_update_alert(public_data)
 	_refresh_progression_buttons(management, objectives_view)
+	_refresh_command_dispatch(management, awaiting_capital)
 	_refresh_guidance()
+
+
+func _refresh_command_dispatch(p_management: Dictionary, p_awaiting_capital: bool) -> void:
+	var items: Array[Dictionary] = []
+	if not p_awaiting_capital and GameState.entities != null:
+		var pending_event: Dictionary = GameState.get_pending_civilization_event()
+		if not pending_event.is_empty():
+			items.append({
+				"id": "dilemma:%s" % str(pending_event.get("event_id", "")),
+				"text": "📜 待决政务：%s" % str(pending_event.get("title", "")),
+				"accent": UIStyleKitScript.COLOR_AMBER,
+				"action": "open_event",
+			})
+
+		var hazard: Dictionary = p_management.get("hazard", {})
+		var active_hazard: Dictionary = hazard.get("active_hazard", {})
+		var assessment: Dictionary = hazard.get("latest_assessment", {})
+		if not active_hazard.is_empty():
+			items.append({
+				"id": "hazard:active",
+				"text": "⚠ 环境危机进行中（点击查看响应）",
+				"accent": UIStyleKitScript.COLOR_CORAL,
+				"action": "open_hazard",
+			})
+		elif float(assessment.get("trigger_score", 0.0)) > 0.0:
+			items.append({
+				"id": "hazard:warning",
+				"text": "⚠ 区域环境压力升高 · 确认预案",
+				"accent": UIStyleKitScript.COLOR_AMBER,
+				"action": "open_hazard",
+			})
+
+		var unstaffed := 0
+		var damaged_id := -1
+		for building in GameState.entities.get_buildings_in_zone(GameState.observed_zone_id):
+			if building.destroyed:
+				continue
+			if building.worker_capacity > 0 and building.assigned_workers < building.worker_capacity:
+				unstaffed += 1
+			if damaged_id < 0 and float(building.durability) < float(building.max_durability) - 1.0:
+				damaged_id = int(building.id)
+		if unstaffed > 0 and GameState.entities.get_idle_population() > 0:
+			items.append({
+				"id": "staff:%d:%d" % [GameState.observed_zone_id, unstaffed],
+				"text": "⚙ 当前区 %d 座设施有空岗 · 一键补员" % unstaffed,
+				"accent": UIStyleKitScript.COLOR_CYAN,
+				"action": "auto_staff",
+			})
+		if damaged_id >= 0:
+			items.append({
+				"id": "repair:%d" % damaged_id,
+				"text": "🔧 当前区有受损设施 · 点击快修",
+				"accent": UIStyleKitScript.COLOR_AMBER,
+				"action": "select_building:%d" % damaged_id,
+			})
+
+		if GameState.knowledge_system != null and GameState.research_project_system != null and GameState.engineering_project_system != null:
+			var research_slots: int = int(GameState.research_project_system.get_unfinished_project_ids().size())
+			var eng_slots: int = int(GameState.engineering_project_system.get_unfinished_project_ids().size())
+			var researchable_count := 0
+			var engineerable_count := 0
+			for node_value in GameState.knowledge_system.get_visible_nodes():
+				var node_view: Dictionary = node_value
+				var st := int(node_view.get("state", 0))
+				if st == KnowledgeSystemScript.KnowledgeState.RESEARCHABLE:
+					researchable_count += 1
+				elif st == KnowledgeSystemScript.KnowledgeState.MASTERED and not (node_view.get("engineering_projects", []) as Array).is_empty():
+					engineerable_count += 1
+			if research_slots < GameState.research_project_system.MAX_ACTIVE_SLOTS and researchable_count > 0:
+				items.append({
+					"id": "research:ready:%d" % researchable_count,
+					"text": "✦ %d 项知识已具备研究条件 → 前往" % researchable_count,
+					"accent": UIStyleKitScript.COLOR_EMERALD,
+					"action": "open_tech",
+				})
+			elif eng_slots < GameState.engineering_project_system.MAX_ACTIVE_SLOTS and engineerable_count > 0:
+				items.append({
+					"id": "eng:ready:%d" % engineerable_count,
+					"text": "✦ %d 项理论可启动工程化 → 前往" % engineerable_count,
+					"accent": UIStyleKitScript.COLOR_CYAN,
+					"action": "open_tech",
+				})
+			elif research_slots > 0 or eng_slots > 0:
+				items.append({
+					"id": "projects:running:%d:%d" % [research_slots, eng_slots],
+					"text": "🔬 进行中：研究 %d · 工程 %d（查看）" % [research_slots, eng_slots],
+					"accent": UIStyleKitScript.COLOR_CYAN,
+					"action": "open_tech",
+				})
+
+	var signature_parts: Array[String] = []
+	for item in items:
+		signature_parts.append("%s|%s" % [item["id"], item["text"]])
+	var signature := ";".join(signature_parts)
+	if signature == _last_dispatch_signature:
+		return
+	_last_dispatch_signature = signature
+	_clear_children(%DispatchBox)
+	if items.is_empty():
+		var calm := Label.new()
+		calm.text = "✓ 当前暂无紧迫待办，可探索周边或推进知识。"
+		calm.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		calm.add_theme_font_size_override("font_size", 13)
+		calm.add_theme_color_override("font_color", UIStyleKitScript.COLOR_MUTED)
+		%DispatchBox.add_child(calm)
+		return
+	var shown := mini(items.size(), 4)
+	for index in range(shown):
+		var item: Dictionary = items[index]
+		var button := Button.new()
+		button.name = "DispatchBtn%d" % index
+		button.text = str(item["text"])
+		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		button.custom_minimum_size = Vector2(0.0, 34.0)
+		button.add_theme_font_size_override("font_size", 13)
+		UIStyleKitScript.apply_button_accent(button, item["accent"], 0.16)
+		button.pressed.connect(_execute_dispatch_action.bind(str(item["action"])))
+		%DispatchBox.add_child(button)
+
+
+func _execute_dispatch_action(p_action: String) -> void:
+	if p_action == "open_event":
+		_open_event()
+	elif p_action == "open_hazard":
+		_open_hazard()
+	elif p_action == "auto_staff":
+		_on_quick_auto_staff()
+	elif p_action == "open_tech":
+		_on_tech_tree_pressed()
+	elif p_action.begins_with("select_building:"):
+		var b_id := int(p_action.split(":")[1])
+		_on_surface_building_clicked(b_id)
+
+
+func _on_surface_building_clicked(p_building_id: int) -> void:
+	_selected_facility_id = p_building_id
+	if GameState.entities != null:
+		var b = GameState.entities.get_building(p_building_id)
+		if b != null:
+			_inspected_zone_id = int(b.zone_id)
+			GameState.set_observed_zone(int(b.zone_id))
+	%PlanetGlobeView.set_selected_building(p_building_id)
+	_refresh_selected_facility_panel(true)
+
+
+func _on_globe_zone_selected(p_zone_id: int) -> void:
+	if GameState.planet_zones == null or GameState.planet_zones.get_zone(p_zone_id) == null:
+		return
+	if GameState.settlement_system != null and GameState.settlement_system.capital_zone_id < 0:
+		if not GameState.settlement_system.get_candidate_view(p_zone_id).is_empty():
+			_select_capital_candidate(p_zone_id)
+		return
+	_inspected_zone_id = p_zone_id
+	_selected_facility_id = -1
+	%PlanetGlobeView.set_selected_building(-1)
+	if GameState.developer_mode or (GameState.settlement_system != null and GameState.settlement_system.is_zone_visible(p_zone_id)):
+		GameState.set_observed_zone(p_zone_id)
+	_refresh_panels()
+
+
+func _on_overlay_mode_selected(p_mode: String) -> void:
+	%PlanetGlobeView.set_view_mode(p_mode)
+	_sync_overlay_buttons(p_mode)
+
+
+func _sync_overlay_buttons(p_mode: String) -> void:
+	for mode_id in _overlay_buttons:
+		var btn: Button = _overlay_buttons[mode_id]
+		var active: bool = mode_id == p_mode
+		btn.set_pressed_no_signal(active)
+		if active:
+			UIStyleKitScript.apply_button_accent(btn, UIStyleKitScript.COLOR_CYAN, 0.24)
+		else:
+			UIStyleKitScript.clear_button_accent(btn)
+
+
+func _on_follow_rotation_toggled(p_pressed: bool) -> void:
+	%PlanetGlobeView.set_follow_planet_rotation(p_pressed)
+	%FollowRotationButton.text = "随星自转" if p_pressed else "惯性视角"
+
+
+func _on_reset_camera_pressed() -> void:
+	%PlanetGlobeView.reset_camera_zoom()
+
+
+func _on_focus_zone_pressed() -> void:
+	var target_id := _inspected_zone_id if _inspected_zone_id >= 0 else GameState.observed_zone_id
+	%PlanetGlobeView.focus_on_zone(target_id, false)
+
+
+func _refresh_selected_facility_panel(p_live_visible: bool) -> void:
+	if not p_live_visible or _selected_facility_id < 0 or GameState.entities == null:
+		%SelectedFacilityInfo.text = "点击 3D 星球表面的任意建筑模型，即可直接调整工人或修复。"
+		%SelectedFacilityActions.visible = false
+		%FacRepairBtn.visible = false
+		return
+	var building = GameState.entities.get_building(_selected_facility_id)
+	var active_zone := _inspected_zone_id if _inspected_zone_id >= 0 else GameState.observed_zone_id
+	if building == null or int(building.zone_id) != active_zone:
+		_selected_facility_id = -1
+		%PlanetGlobeView.set_selected_building(-1)
+		%SelectedFacilityInfo.text = "点击 3D 星球表面的任意建筑模型，即可直接调整工人或修复。"
+		%SelectedFacilityActions.visible = false
+		%FacRepairBtn.visible = false
+		return
+	var status := "运行中"
+	if building.destroyed:
+		status = "已损毁"
+	elif building.under_construction:
+		status = "施工中 %.0f%%" % (building.build_progress / maxf(building.build_time, 0.001) * 100.0)
+	elif building.assigned_workers <= 0:
+		status = "停工：无人员"
+	elif float(building.last_run_ratio) <= 0.001:
+		status = "停工：缺供能/原料"
+	elif float(building.last_run_ratio) < 0.999:
+		status = "部分运行 %.0f%%" % (float(building.last_run_ratio) * 100.0)
+
+	var out_parts: Array[String] = []
+	for res_key in building.last_output_rate:
+		out_parts.append("%s +%.1f/天" % [
+			EntityManagerScript.RESOURCE_DISPLAY_NAMES.get(res_key, res_key),
+			float(building.last_output_rate[res_key]),
+		])
+	var out_line := "产出：%s" % " · ".join(out_parts) if not out_parts.is_empty() else "产出：0"
+	%SelectedFacilityInfo.text = "%s [%s]\n工人 %d / %d · 耐久 %.0f / %.0f\n%s" % [
+		building.building_name, status,
+		building.assigned_workers, building.worker_capacity,
+		building.durability, building.max_durability,
+		out_line,
+	]
+	var has_slots: bool = not building.destroyed and building.worker_capacity > 0
+	%SelectedFacilityActions.visible = has_slots
+	if has_slots:
+		var idle: int = GameState.entities.get_idle_population()
+		%FacClearBtn.disabled = building.assigned_workers <= 0
+		%FacMinusBtn.disabled = building.assigned_workers <= 0
+		%FacPlusBtn.disabled = idle <= 0 or building.assigned_workers >= building.worker_capacity
+		%FacFillBtn.disabled = idle <= 0 or building.assigned_workers >= building.worker_capacity
+	var missing := maxf(0.0, float(building.max_durability) - float(building.durability))
+	%FacRepairBtn.visible = not building.destroyed and missing > 0.5
+	if %FacRepairBtn.visible:
+		var cost_iron := int(maxf(1.0, ceil(missing * 0.5)))
+		var cost_copper := int(maxf(1.0, ceil(missing * 0.08)))
+		%FacRepairBtn.text = "修复设施（铁 %d · 铜 %d）" % [cost_iron, cost_copper]
+
+
+func _on_facility_workers(p_action: String, p_amount: int) -> void:
+	if _selected_facility_id < 0 or GameState.entities == null:
+		return
+	var building = GameState.entities.get_building(_selected_facility_id)
+	if building == null:
+		return
+	var idle: int = GameState.entities.get_idle_population()
+	var result: Dictionary = {"success": false, "message": "无法调整岗位"}
+	match p_action:
+		"add":
+			var count := mini(p_amount, mini(building.worker_capacity - building.assigned_workers, idle))
+			result = GameState.assign_regional_building_workers(_selected_facility_id, count) if count > 0 else {"success": false, "message": "没有空余岗位或闲置人口"}
+		"remove":
+			var count := mini(p_amount, building.assigned_workers)
+			result = GameState.unassign_regional_building_workers(_selected_facility_id, count) if count > 0 else {"success": false, "message": "该设施当前没有工人"}
+		"fill":
+			var count := mini(building.worker_capacity - building.assigned_workers, idle)
+			result = GameState.assign_regional_building_workers(_selected_facility_id, count) if count > 0 else {"success": false, "message": "没有空余岗位或闲置人口"}
+		"clear":
+			result = GameState.unassign_regional_building_workers(_selected_facility_id, building.assigned_workers) if building.assigned_workers > 0 else {"success": false, "message": "该设施当前没有工人"}
+	var msg := str(result.get("message", ""))
+	if result.get("success", false) and msg.is_empty():
+		msg = "%s 工人已更新为 %d / %d" % [building.building_name, building.assigned_workers, building.worker_capacity]
+	_show_toast(msg, bool(result.get("success", false)))
+	_refresh_panels()
+
+
+func _on_facility_repair() -> void:
+	if _selected_facility_id < 0:
+		return
+	var result: Dictionary = GameState.repair_regional_building(_selected_facility_id)
+	_show_toast(str(result.get("message", "")), bool(result.get("success", false)))
+	_refresh_panels()
+
+
+func _on_quick_auto_staff() -> void:
+	var target_id := _inspected_zone_id if _inspected_zone_id >= 0 else GameState.observed_zone_id
+	var result: Dictionary = GameState.auto_assign_zone_workers(target_id)
+	_show_toast(str(result.get("message", "")), bool(result.get("success", false)))
+	_refresh_panels()
+
+
+func _refresh_globe_ops_panel(p_zone_id: int, p_awaiting_capital: bool) -> void:
+	if p_awaiting_capital or GameState.settlement_system == null or GameState.region_movement_system == null:
+		if _last_globe_ops_signature != "awaiting":
+			_last_globe_ops_signature = "awaiting"
+			_clear_children(%GlobeOpsVBox)
+			var waiting := Label.new()
+			waiting.text = "确立文明发源地后，可直接点击星球任意区块派出勘探队、迁徙队伍或补给运输队。"
+			waiting.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			waiting.add_theme_font_size_override("font_size", 13)
+			waiting.add_theme_color_override("font_color", UIStyleKitScript.COLOR_MUTED)
+			%GlobeOpsVBox.add_child(waiting)
+		return
+
+	var exp_origin := _find_populated_neighbor(p_zone_id)
+	var mig_origin := _find_migration_source(p_zone_id)
+	var is_visible: bool = GameState.settlement_system.is_zone_visible(p_zone_id)
+	var active_ops: Array = []
+	var op_sig_parts: Array[String] = []
+	for op_id_val in GameState.region_movement_system.operations:
+		var op: Dictionary = GameState.region_movement_system.operations[op_id_val]
+		var st := int(op.get("status", -1))
+		if st in [
+			GameState.region_movement_system.OperationStatus.TRAVELLING,
+			GameState.region_movement_system.OperationStatus.RETURNING,
+			GameState.region_movement_system.OperationStatus.PAUSED,
+			GameState.region_movement_system.OperationStatus.STRANDED,
+		]:
+			active_ops.append(op)
+			op_sig_parts.append("%s:%d:%d" % [op_id_val, st, int(op.get("current_zone_id", -1))])
+	var sig := "z:%d|v:%s|eo:%d|mo:%d|ops:%s" % [p_zone_id, is_visible, exp_origin, mig_origin, ",".join(op_sig_parts)]
+	if sig == _last_globe_ops_signature:
+		return
+	_last_globe_ops_signature = sig
+	_clear_children(%GlobeOpsVBox)
+
+	var added_action := false
+	if exp_origin >= 0:
+		var route_plan: Dictionary = GameState.region_movement_system.plan_route(
+			exp_origin, p_zone_id, GameState.planet_zones, GameState.settlement_system, true
+		)
+		var exp_btn := Button.new()
+		exp_btn.name = "GlobeExploreBtn"
+		exp_btn.text = "🧭 派出 5 人勘探 #%02d（自 #%02d）" % [p_zone_id, exp_origin]
+		exp_btn.custom_minimum_size = Vector2(0.0, 36.0)
+		exp_btn.disabled = not route_plan.get("success", false)
+		exp_btn.tooltip_text = str(route_plan.get("cost_explanation", route_plan.get("message", "")))
+		if not exp_btn.disabled:
+			UIStyleKitScript.apply_button_accent(exp_btn, UIStyleKitScript.COLOR_CYAN, 0.20)
+		exp_btn.pressed.connect(_dispatch_globe_expedition.bind(exp_origin, p_zone_id))
+		%GlobeOpsVBox.add_child(exp_btn)
+		added_action = true
+
+	if is_visible and mig_origin >= 0:
+		var route_plan: Dictionary = GameState.plan_region_route(mig_origin, p_zone_id)
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 6)
+		var mig_btn := Button.new()
+		mig_btn.name = "GlobeMigrateBtn"
+		mig_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		mig_btn.custom_minimum_size = Vector2(0.0, 36.0)
+		mig_btn.text = "🚶 迁徙 5 人至此"
+		mig_btn.disabled = not route_plan.get("success", false)
+		mig_btn.tooltip_text = "从 #%02d 迁徙 5 人并随行携带 3 日口粮（%s）" % [mig_origin, route_plan.get("cost_explanation", "")]
+		if not mig_btn.disabled:
+			UIStyleKitScript.apply_button_accent(mig_btn, UIStyleKitScript.COLOR_AMBER, 0.20)
+		mig_btn.pressed.connect(_dispatch_globe_migration.bind(mig_origin, p_zone_id))
+		row.add_child(mig_btn)
+
+		var tr_btn := Button.new()
+		tr_btn.name = "GlobeTransportBtn"
+		tr_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tr_btn.custom_minimum_size = Vector2(0.0, 36.0)
+		tr_btn.text = "📦 运送 10 食物"
+		tr_btn.disabled = not route_plan.get("success", false)
+		tr_btn.tooltip_text = "从 #%02d 派 2 人往返运送 10 食物至 #%02d" % [mig_origin, p_zone_id]
+		if not tr_btn.disabled:
+			UIStyleKitScript.apply_button_accent(tr_btn, UIStyleKitScript.COLOR_EMERALD, 0.18)
+		tr_btn.pressed.connect(_dispatch_globe_transport.bind(mig_origin, p_zone_id))
+		row.add_child(tr_btn)
+		%GlobeOpsVBox.add_child(row)
+		added_action = true
+
+	if not active_ops.is_empty():
+		var type_names := {"migration": "迁徙", "exploration": "勘探", "transport": "运送", "capital_relocation": "迁都"}
+		var status_names := ["行进中", "返程中", "断供!", "已抵达", "已终止", "已暂停"]
+		for op_val in active_ops:
+			var op: Dictionary = op_val
+			var op_id := str(op.get("operation_id", ""))
+			var st := int(op.get("status", 0))
+			var op_row := HBoxContainer.new()
+			op_row.add_theme_constant_override("separation", 4)
+			var lbl := Label.new()
+			lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			lbl.text = "%s %d人→#%02d（%s）" % [
+				type_names.get(str(op.get("type", "")), "队伍"),
+				int(op.get("population_count", 0)),
+				int(op.get("destination_zone_id", -1)),
+				status_names[clampi(st, 0, status_names.size() - 1)],
+			]
+			lbl.add_theme_font_size_override("font_size", 12)
+			lbl.add_theme_color_override("font_color", Color(0.86, 0.90, 0.98))
+			lbl.clip_text = true
+			op_row.add_child(lbl)
+
+			var pause_btn := Button.new()
+			var is_paused: bool = st == GameState.region_movement_system.OperationStatus.PAUSED
+			pause_btn.text = "继续" if is_paused else "暂停"
+			pause_btn.custom_minimum_size = Vector2(46.0, 28.0)
+			pause_btn.add_theme_font_size_override("font_size", 12)
+			pause_btn.disabled = st == GameState.region_movement_system.OperationStatus.STRANDED
+			pause_btn.pressed.connect(_toggle_globe_operation_pause.bind(op_id, is_paused))
+			op_row.add_child(pause_btn)
+
+			var stop_btn := Button.new()
+			stop_btn.text = "停"
+			stop_btn.custom_minimum_size = Vector2(32.0, 28.0)
+			stop_btn.add_theme_font_size_override("font_size", 12)
+			stop_btn.tooltip_text = "就地终止该行动"
+			stop_btn.pressed.connect(_cancel_globe_operation.bind(op_id))
+			op_row.add_child(stop_btn)
+			%GlobeOpsVBox.add_child(op_row)
+		added_action = true
+
+	if not added_action:
+		var tip := Label.new()
+		tip.text = "点击星球上其他可见区域可直接派遣迁徙或运输；点击相邻未知区域可派队勘探。"
+		tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		tip.add_theme_font_size_override("font_size", 13)
+		tip.add_theme_color_override("font_color", UIStyleKitScript.COLOR_MUTED)
+		%GlobeOpsVBox.add_child(tip)
+
+
+func _find_populated_neighbor(p_target_zone_id: int) -> int:
+	if GameState.planet_zones == null or GameState.settlement_system == null:
+		return -1
+	for neighbor_val in GameState.planet_zones.get_zone_neighbors(p_target_zone_id):
+		var nid := int(neighbor_val)
+		var knowledge: Dictionary = GameState.get_zone_knowledge(nid)
+		if GameState.settlement_system.get_population(nid) > 0 and int(knowledge.get("level", 0)) >= GameState.settlement_system.ZoneKnowledgeLevel.FAMILIAR:
+			return nid
+	return -1
+
+
+func _find_migration_source(p_target_zone_id: int) -> int:
+	if GameState.settlement_system == null or GameState.planet_zones == null:
+		return -1
+	var cap_id := int(GameState.settlement_system.capital_zone_id)
+	if cap_id >= 0 and cap_id != p_target_zone_id and GameState.settlement_system.get_population(cap_id) > 0:
+		return cap_id
+	for zone_id in range(GameState.planet_zones.zones.size()):
+		if zone_id != p_target_zone_id and GameState.settlement_system.get_population(zone_id) > 0:
+			return zone_id
+	return -1
+
+
+func _dispatch_globe_expedition(p_origin_id: int, p_target_id: int) -> void:
+	var result: Dictionary = GameState.start_region_expedition(p_origin_id, p_target_id, 5)
+	_show_toast(str(result.get("message", "")), bool(result.get("success", false)))
+	_refresh_panels()
+
+
+func _dispatch_globe_migration(p_origin_id: int, p_target_id: int) -> void:
+	var arrival_food: float = 5.0 * GameState.region_movement_system.FOOD_PER_PERSON_PER_DAY * 3.0
+	var result: Dictionary = GameState.start_region_migration(p_origin_id, p_target_id, 5, {"food": arrival_food})
+	_show_toast(str(result.get("message", "")), bool(result.get("success", false)))
+	_refresh_panels()
+
+
+func _dispatch_globe_transport(p_origin_id: int, p_target_id: int) -> void:
+	var result: Dictionary = GameState.start_region_transport(p_origin_id, p_target_id, 2, {"food": 10.0})
+	_show_toast(str(result.get("message", "")), bool(result.get("success", false)))
+	_refresh_panels()
+
+
+func _toggle_globe_operation_pause(p_op_id: String, p_is_paused: bool) -> void:
+	var result: Dictionary = GameState.resume_region_operation(p_op_id) if p_is_paused else GameState.pause_region_operation(p_op_id)
+	_show_toast(str(result.get("message", "")), bool(result.get("success", false)))
+	_refresh_panels()
+
+
+func _cancel_globe_operation(p_op_id: String) -> void:
+	var result: Dictionary = GameState.cancel_region_operation(p_op_id)
+	_show_toast(str(result.get("message", "")), bool(result.get("success", false)))
+	_refresh_panels()
+
+
+func _open_quick_build() -> void:
+	if GameState.decision_manager == null or GameState.entities == null:
+		return
+	var zone_id := _inspected_zone_id if _inspected_zone_id >= 0 else GameState.observed_zone_id
+	%QuickBuildTitle.text = "在区域 #%02d 建造新设施" % zone_id
+	var local_inv: Dictionary = GameState.regional_logistics.get_local_inventory(zone_id)
+	%QuickBuildHint.text = "区域地方库存：铁 %.0f · 铜 %.0f · 稀有 %.0f · 食物 %.0f（新建后需分配施工人员）" % [
+		float(local_inv.get("iron", 0.0)),
+		float(local_inv.get("copper", 0.0)),
+		float(local_inv.get("rare_mineral", 0.0)),
+		float(local_inv.get("food", 0.0)),
+	]
+	_clear_children(%QuickBuildList)
+	for decision in GameState.decision_manager.get_visible_construction_decisions(GameState.tech_tree):
+		var availability: Dictionary = GameState.decision_manager.can_execute(
+			decision.id, GameState.entities, GameState.tech_tree,
+			GameState.planet_zones, zone_id
+		)
+		if availability.get("success", false):
+			availability = GameState.regional_logistics.can_pay_local_cost(zone_id, decision.resource_cost)
+		var card := PanelContainer.new()
+		var ok := bool(availability.get("success", false))
+		card.add_theme_stylebox_override(
+			"panel",
+			UIStyleKitScript.make_card_style(
+				UIStyleKitScript.COLOR_CYAN if ok else Color(0.24, 0.28, 0.36, 0.65),
+				Color(0.07, 0.11, 0.19, 0.94),
+				3
+			)
+		)
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 12)
+		card.add_child(row)
+		var info := VBoxContainer.new()
+		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		info.add_theme_constant_override("separation", 3)
+		row.add_child(info)
+		var title := Label.new()
+		title.text = "%s  （岗位上限 %d）" % [decision.name, decision.worker_capacity]
+		title.add_theme_font_size_override("font_size", 17)
+		title.add_theme_color_override("font_color", Color(0.92, 0.96, 1.0) if ok else UIStyleKitScript.COLOR_MUTED)
+		info.add_child(title)
+		var desc := Label.new()
+		desc.text = decision.description
+		desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		desc.add_theme_font_size_override("font_size", 14)
+		desc.add_theme_color_override("font_color", Color(0.70, 0.78, 0.92))
+		info.add_child(desc)
+		var cost_parts: Array[String] = []
+		for resource_name in decision.resource_cost:
+			cost_parts.append("%s %.0f" % [
+				EntityManagerScript.RESOURCE_DISPLAY_NAMES.get(resource_name, resource_name),
+				decision.resource_cost[resource_name],
+			])
+		var cost_label := Label.new()
+		cost_label.text = "消耗：%s" % (" · ".join(cost_parts) if not cost_parts.is_empty() else "仅需施工劳动")
+		cost_label.add_theme_font_size_override("font_size", 13)
+		cost_label.add_theme_color_override("font_color", UIStyleKitScript.COLOR_AMBER if ok else UIStyleKitScript.COLOR_CORAL)
+		info.add_child(cost_label)
+		var build_btn := Button.new()
+		build_btn.custom_minimum_size = Vector2(108.0, 48.0)
+		build_btn.text = "建造" if ok else "材料不足"
+		build_btn.disabled = not ok
+		build_btn.tooltip_text = str(availability.get("message", "")) if not ok else "开始在当前区域建造"
+		if ok:
+			UIStyleKitScript.apply_button_accent(build_btn, UIStyleKitScript.COLOR_EMERALD, 0.22)
+		build_btn.pressed.connect(_construct_quick_building.bind(decision.id))
+		row.add_child(build_btn)
+		%QuickBuildList.add_child(card)
+	%QuickBuildOverlay.visible = true
+
+
+func _close_quick_build() -> void:
+	%QuickBuildOverlay.visible = false
+
+
+func _construct_quick_building(p_decision_id: String) -> void:
+	var target_id := _inspected_zone_id if _inspected_zone_id >= 0 else GameState.observed_zone_id
+	var result: Dictionary = GameState.execute_regional_construction(p_decision_id, target_id)
+	_show_toast(str(result.get("message", "")), bool(result.get("success", false)))
+	if result.get("success", false):
+		var new_id := int(result.get("building_id", -1))
+		if new_id >= 0:
+			_selected_facility_id = new_id
+			%PlanetGlobeView.set_selected_building(new_id)
+		_close_quick_build()
+	_refresh_panels()
 
 
 func _refresh_zone_selector_if_needed() -> void:
@@ -360,7 +1057,7 @@ func _update_alert(p_public_zone: Dictionary) -> void:
 	%AlertBanner.visible = _alert_active
 	%AlertBanner.text = "⚠ " + " · ".join(causes)
 	%AlertBanner.tooltip_text = "警报来源：" + "；".join(causes)
-	var alert_color := Color(1.0, 0.34, 0.34) if _alert_active else Color(0.76, 0.82, 0.96)
+	var alert_color := Color(1.0, 0.42, 0.42) if _alert_active else Color(0.82, 0.88, 0.98)
 	%RegionInfoLabel.add_theme_color_override("font_color", alert_color)
 
 
@@ -368,11 +1065,19 @@ func _change_observed_zone(p_direction: int) -> void:
 	if _selectable_zone_ids.is_empty():
 		return
 	var current_index := _selectable_zone_ids.find(GameState.observed_zone_id)
-	GameState.set_observed_zone(_selectable_zone_ids[wrapi(current_index + p_direction, 0, _selectable_zone_ids.size())])
+	var next_id := _selectable_zone_ids[wrapi(current_index + p_direction, 0, _selectable_zone_ids.size())]
+	_selected_facility_id = -1
+	_inspected_zone_id = next_id
+	GameState.set_observed_zone(next_id)
+	%PlanetGlobeView.focus_on_zone(next_id, false)
 
 
 func _on_observed_zone_selected(p_index: int) -> void:
-	GameState.set_observed_zone(%ObservedZoneOption.get_item_id(p_index))
+	var target_id: int = %ObservedZoneOption.get_item_id(p_index)
+	_selected_facility_id = -1
+	_inspected_zone_id = target_id
+	GameState.set_observed_zone(target_id)
+	%PlanetGlobeView.focus_on_zone(target_id, false)
 
 
 func _select_zone_option(p_zone_id: int) -> void:
@@ -385,13 +1090,19 @@ func _select_zone_option(p_zone_id: int) -> void:
 func _refresh_capital_selection() -> void:
 	if not %CapitalOverlay.visible or GameState.settlement_system == null:
 		return
+	var candidate_ids: Array[int] = []
+	for candidate_value in GameState.settlement_system.candidate_views:
+		candidate_ids.append(int((candidate_value as Dictionary).get("zone_id", -1)))
+	%PlanetGlobeView.set_candidate_zones(candidate_ids)
 	if %CapitalCandidateList.get_child_count() == 0:
 		for candidate_value in GameState.settlement_system.candidate_views:
 			var candidate: Dictionary = candidate_value
 			var known: Dictionary = candidate.get("known", {})
 			var zone_id := int(candidate.get("zone_id", -1))
 			var button := Button.new()
-			button.text = "区域 #%02d  %s  %.1f℃  光照 %.0f%%" % [zone_id, known.get("terrain", "未知"), known.get("temperature", 0.0), float(known.get("light_intensity", 0.0)) * 100.0]
+			button.text = "区域 #%02d · %s · %.1f℃ · 光照 %.0f%%" % [
+				zone_id, known.get("terrain", "未知"), known.get("temperature", 0.0), float(known.get("light_intensity", 0.0)) * 100.0,
+			]
 			button.custom_minimum_size = Vector2(0.0, 52.0)
 			button.pressed.connect(_select_capital_candidate.bind(zone_id))
 			%CapitalCandidateList.add_child(button)
@@ -404,7 +1115,10 @@ func _select_capital_candidate(p_zone_id: int) -> void:
 	if candidate.is_empty():
 		return
 	_capital_selected_zone_id = p_zone_id
+	_inspected_zone_id = p_zone_id
 	GameState.set_observed_zone(p_zone_id)
+	%PlanetGlobeView.set_selected_zone(p_zone_id)
+	%PlanetGlobeView.focus_on_zone(p_zone_id, false, 21.0)
 	var known: Dictionary = candidate.get("known", {})
 	%CapitalDetailLabel.text = "区域 #%02d · %s\n温度 %.1f℃ · 辐射 %.2f · 光照 %.0f%%\n\n有利：%s\n困难：%s\n\n仍未知：%s\n可信度：%.0f%%\n%s" % [
 		p_zone_id, known.get("terrain", "未知"), known.get("temperature", 0.0), known.get("radiation", 0.0), float(known.get("light_intensity", 0.0)) * 100.0,
@@ -418,12 +1132,21 @@ func _on_confirm_capital() -> void:
 	%CapitalMessageLabel.text = result.get("message", "")
 	if result.get("success", false):
 		%CapitalOverlay.visible = false
+		var empty_candidates: Array[int] = []
+		%PlanetGlobeView.set_candidate_zones(empty_candidates)
+		_inspected_zone_id = _capital_selected_zone_id
+		%PlanetGlobeView.focus_on_zone(_capital_selected_zone_id, false, 19.5)
 		_setup_zone_selector()
+		_show_toast("文明发源地已确立于区域 #%02d；拖拽星球可自由观察，按空格开始时间。" % _capital_selected_zone_id, true)
 
 
-func _on_record_observation() -> void:
-	var result: Dictionary = GameState.record_local_observation(GameState.observed_zone_id)
-	%RecordObservationButton.tooltip_text = result.get("message", "")
+func _on_record_observation(p_phenomenon_id: String = "celestial_motion") -> void:
+	var target_id := _inspected_zone_id if _inspected_zone_id >= 0 else GameState.observed_zone_id
+	var result: Dictionary = GameState.record_local_observation(target_id, p_phenomenon_id)
+	var message := str(result.get("message", ""))
+	if p_phenomenon_id == "celestial_motion":
+		%RecordObservationButton.tooltip_text = message
+	_show_toast(message, bool(result.get("success", false)))
 
 
 func _refresh_guidance() -> void:
@@ -572,7 +1295,7 @@ func _return_to_main_menu() -> void:
 
 func _on_pause_pressed() -> void:
 	GameState.toggle_pause()
-	%PauseButton.text = "继续" if GameState.paused else "暂停"
+	%PauseButton.text = "▶ 继续" if GameState.paused else "⏸ 暂停"
 
 
 func _on_speed_slider_changed(p_index: float) -> void:
@@ -594,7 +1317,7 @@ func _sync_speed_slider() -> void:
 	var index := _nearest_speed_index(GameState.time_scale)
 	%SpeedSlider.set_value_no_signal(index)
 	%SpeedValueLabel.text = "%dx" % int(SPEED_OPTIONS[index])
-	%SpeedSlider.tooltip_text = "当前模拟速度：%dx" % int(SPEED_OPTIONS[index])
+	%SpeedSlider.tooltip_text = "当前模拟速度：%dx（支持 1x / 2x / 5x / 10x）" % int(SPEED_OPTIONS[index])
 
 
 func _nearest_speed_index(p_scale: float) -> int:
@@ -722,7 +1445,7 @@ func _setup_progression_ui() -> void:
 	_objectives_button = Button.new()
 	_objectives_button.name = "ObjectivesButton"
 	_objectives_button.text = "目标"
-	_objectives_button.custom_minimum_size = Vector2(76.0, 48.0)
+	_objectives_button.custom_minimum_size = Vector2(78.0, 48.0)
 	_objectives_button.tooltip_text = "查看文明阶段、当前目标与全部里程碑"
 	_objectives_button.pressed.connect(_open_objectives)
 	toolbar.add_child(_objectives_button)
@@ -730,7 +1453,7 @@ func _setup_progression_ui() -> void:
 	_event_button = Button.new()
 	_event_button.name = "CivilizationEventButton"
 	_event_button.text = "抉择"
-	_event_button.custom_minimum_size = Vector2(76.0, 48.0)
+	_event_button.custom_minimum_size = Vector2(72.0, 48.0)
 	_event_button.tooltip_text = "处理由真实文明状态触发的社会抉择"
 	_event_button.pressed.connect(_open_event)
 	toolbar.add_child(_event_button)
@@ -738,7 +1461,7 @@ func _setup_progression_ui() -> void:
 	_hazard_button = Button.new()
 	_hazard_button.name = "HazardResponseButton"
 	_hazard_button.text = "危机"
-	_hazard_button.custom_minimum_size = Vector2(84.0, 48.0)
+	_hazard_button.custom_minimum_size = Vector2(76.0, 48.0)
 	_hazard_button.tooltip_text = "查看区域环境压力、庇护容量并确认响应预案"
 	_hazard_button.pressed.connect(_open_hazard)
 	toolbar.add_child(_hazard_button)
@@ -751,9 +1474,10 @@ func _setup_progression_ui() -> void:
 func _create_modal(p_name: String, p_size: Vector2) -> Dictionary:
 	var backdrop := ColorRect.new()
 	backdrop.name = p_name
-	backdrop.color = Color(0.0, 0.0, 0.0, 0.62)
+	backdrop.color = Color(0.0, 0.01, 0.03, 0.72)
 	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
 	backdrop.visible = false
+	backdrop.z_index = 28
 	add_child(backdrop)
 	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
@@ -768,10 +1492,10 @@ func _create_modal(p_name: String, p_size: Vector2) -> Dictionary:
 	center.add_child(panel)
 
 	var margin := MarginContainer.new()
-	margin.add_theme_constant_override("margin_left", 24)
-	margin.add_theme_constant_override("margin_right", 24)
-	margin.add_theme_constant_override("margin_top", 18)
-	margin.add_theme_constant_override("margin_bottom", 18)
+	margin.add_theme_constant_override("margin_left", 20)
+	margin.add_theme_constant_override("margin_right", 20)
+	margin.add_theme_constant_override("margin_top", 16)
+	margin.add_theme_constant_override("margin_bottom", 16)
 	panel.add_child(margin)
 
 	var root := VBoxContainer.new()
@@ -782,11 +1506,12 @@ func _create_modal(p_name: String, p_size: Vector2) -> Dictionary:
 	root.add_child(header)
 	var title := Label.new()
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title.add_theme_font_size_override("font_size", 26)
+	title.add_theme_font_size_override("font_size", 24)
+	title.add_theme_color_override("font_color", UIStyleKitScript.COLOR_CYAN.lightened(0.25))
 	header.add_child(title)
 	var close_button := Button.new()
 	close_button.text = "关闭"
-	close_button.custom_minimum_size = Vector2(104.0, 46.0)
+	close_button.custom_minimum_size = Vector2(96.0, 42.0)
 	close_button.pressed.connect(func(): backdrop.visible = false)
 	header.add_child(close_button)
 
@@ -802,8 +1527,8 @@ func _create_modal(p_name: String, p_size: Vector2) -> Dictionary:
 
 	var message := Label.new()
 	message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	message.custom_minimum_size = Vector2(0.0, 40.0)
-	message.add_theme_font_size_override("font_size", 17)
+	message.custom_minimum_size = Vector2(0.0, 36.0)
+	message.add_theme_font_size_override("font_size", 16)
 	root.add_child(message)
 
 	return {
@@ -824,12 +1549,21 @@ func _refresh_progression_buttons(p_management: Dictionary, p_objectives_view: D
 	var pending: Dictionary = GameState.get_pending_civilization_event()
 	var has_pending := not pending.is_empty()
 	_event_button.text = "抉择!" if has_pending else "抉择"
-	_event_button.modulate = Color(1.0, 0.86, 0.5) if has_pending else Color.WHITE
+	if has_pending:
+		UIStyleKitScript.apply_button_accent(_event_button, UIStyleKitScript.COLOR_AMBER, 0.28)
+		%DilemmaBannerLabel.text = "📜 待决社会抉择：%s — %s" % [
+			str(pending.get("title", "")),
+			str(pending.get("description", "")).left(56),
+		]
+	else:
+		UIStyleKitScript.clear_button_accent(_event_button)
+	%PendingDilemmaBanner.visible = has_pending and not %CapitalOverlay.visible
 	_event_button.tooltip_text = (
 		"待决事件：%s" % str(pending.get("title", ""))
 		if has_pending
 		else "当前没有待决事件；真实社会压力出现时这里会亮起"
 	)
+
 	var hazard: Dictionary = p_management.get("hazard", {})
 	var active: Dictionary = hazard.get("active_hazard", {})
 	var assessment: Dictionary = hazard.get("latest_assessment", {})
@@ -838,10 +1572,12 @@ func _refresh_progression_buttons(p_management: Dictionary, p_objectives_view: D
 		or float(assessment.get("trigger_score", 0.0)) > 0.0
 	)
 	_hazard_button.text = "危机中" if not active.is_empty() else ("预警!" if stressed else "危机")
-	_hazard_button.modulate = (
-		Color(1.0, 0.52, 0.45) if not active.is_empty()
-		else (Color(1.0, 0.84, 0.45) if stressed else Color.WHITE)
-	)
+	if not active.is_empty():
+		UIStyleKitScript.apply_button_accent(_hazard_button, UIStyleKitScript.COLOR_CORAL, 0.30)
+	elif stressed:
+		UIStyleKitScript.apply_button_accent(_hazard_button, UIStyleKitScript.COLOR_AMBER, 0.24)
+	else:
+		UIStyleKitScript.clear_button_accent(_hazard_button)
 
 
 func _open_objectives() -> void:
@@ -857,16 +1593,16 @@ func _open_objectives() -> void:
 		_objectives_modal["backdrop"].visible = true
 		return
 	var current: Dictionary = view.get("current", {})
-	body.add_child(_section_label("当前目标"))
+	body.add_child(UIStyleKitScript.make_section_header("当前阶段目标", UIStyleKitScript.COLOR_AMBER))
 	body.add_child(_objective_card(current, true))
 	var completed_ids: Array = []
 	for value in view.get("all", []):
 		var objective: Dictionary = value
 		if bool(objective.get("complete", false)):
 			completed_ids.append(str(objective.get("id", "")))
-	body.add_child(_section_label("全部里程碑（已完成 %d / %d）" % [
+	body.add_child(UIStyleKitScript.make_section_header("全部里程碑（已完成 %d / %d）" % [
 		completed_ids.size(), int(view.get("total_count", 0)),
-	]))
+	], UIStyleKitScript.COLOR_CYAN))
 	for value in view.get("all", []):
 		var objective: Dictionary = value
 		if bool(objective.get("complete", false)) and str(objective.get("id", "")) == str(current.get("id", "")):
@@ -876,13 +1612,15 @@ func _open_objectives() -> void:
 
 
 func _objective_card(p_objective: Dictionary, p_is_current: bool) -> PanelContainer:
+	var complete := bool(p_objective.get("complete", false))
+	var accent := UIStyleKitScript.COLOR_EMERALD if complete else (UIStyleKitScript.COLOR_AMBER if p_is_current else Color(0.24, 0.36, 0.54, 0.78))
 	var card := PanelContainer.new()
-	card.custom_minimum_size = Vector2(0.0, 112.0 if p_is_current else 96.0)
+	card.custom_minimum_size = Vector2(0.0, 110.0 if p_is_current else 94.0)
+	card.add_theme_stylebox_override("panel", UIStyleKitScript.make_card_style(accent, Color(0.065, 0.10, 0.18, 0.92), 4))
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 4)
+	box.add_theme_constant_override("separation", 5)
 	card.add_child(box)
 
-	var complete := bool(p_objective.get("complete", false))
 	var header := Label.new()
 	header.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	header.text = "%s %s%s" % [
@@ -890,18 +1628,18 @@ func _objective_card(p_objective: Dictionary, p_is_current: bool) -> PanelContai
 		str(p_objective.get("title", "")),
 		"（当前）" if p_is_current and not complete else "",
 	]
-	header.add_theme_font_size_override("font_size", 20)
+	header.add_theme_font_size_override("font_size", 19)
 	header.add_theme_color_override(
 		"font_color",
-		Color(0.55, 0.95, 0.65) if complete else (Color(1.0, 0.86, 0.45) if p_is_current else Color(0.78, 0.84, 0.96))
+		UIStyleKitScript.COLOR_EMERALD if complete else (UIStyleKitScript.COLOR_AMBER if p_is_current else Color(0.84, 0.90, 0.98))
 	)
 	box.add_child(header)
 
 	var description := Label.new()
 	description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	description.text = str(p_objective.get("description", ""))
-	description.add_theme_font_size_override("font_size", 16)
-	description.add_theme_color_override("font_color", Color(0.72, 0.78, 0.92))
+	description.add_theme_font_size_override("font_size", 15)
+	description.add_theme_color_override("font_color", Color(0.74, 0.81, 0.94))
 	box.add_child(description)
 
 	var progress := ProgressBar.new()
@@ -909,7 +1647,8 @@ func _objective_card(p_objective: Dictionary, p_is_current: bool) -> PanelContai
 	progress.max_value = 1.0
 	progress.value = float(p_objective.get("progress", 0.0))
 	progress.show_percentage = true
-	progress.custom_minimum_size = Vector2(0.0, 22.0)
+	progress.custom_minimum_size = Vector2(0.0, 20.0)
+	UIStyleKitScript.set_progress_color(progress, accent)
 	box.add_child(progress)
 
 	var footer := Label.new()
@@ -925,20 +1664,21 @@ func _objective_card(p_objective: Dictionary, p_is_current: bool) -> PanelContai
 			str(p_objective.get("detail", "")),
 			str(p_objective.get("hint", "")),
 		]
-	footer.add_theme_font_size_override("font_size", 15)
-	footer.add_theme_color_override("font_color", Color(0.65, 0.72, 0.88))
+	footer.add_theme_font_size_override("font_size", 14)
+	footer.add_theme_color_override("font_color", Color(0.66, 0.75, 0.90))
 	box.add_child(footer)
 	var target_scene := str(p_objective.get("target_scene", ""))
 	if p_is_current and not complete and not target_scene.is_empty():
 		var go_button := Button.new()
 		go_button.name = "ObjectiveGoButton"
-		go_button.custom_minimum_size = Vector2(150.0, 42.0)
+		go_button.custom_minimum_size = Vector2(156.0, 40.0)
 		go_button.text = (
 			"前往知识图 →"
 			if target_scene.contains("tech_tree")
 			else "前往区域/建筑 →"
 		)
 		go_button.tooltip_text = "打开与该目标直接相关的操作界面；不会自动执行任何命令。"
+		UIStyleKitScript.apply_button_accent(go_button, UIStyleKitScript.COLOR_CYAN, 0.22)
 		go_button.pressed.connect(func(): get_tree().change_scene_to_file(target_scene))
 		box.add_child(go_button)
 	return card
@@ -959,20 +1699,23 @@ func _rebuild_event_content() -> void:
 	if pending.is_empty():
 		_event_modal["title"].text = "社会抉择"
 		body.add_child(_body_label(
-			"当前没有待决事件。\n\n当食物、寒冷、设备磨损、知识传承或电力等真实状态出现压力时，文明会提出需要玩家决定的事项。",
+			"当前没有待决事件。\n\n当食物、寒冷、设备磨损、知识传承、科研分歧或电力等真实状态出现压力时，文明会提出需要玩家决定的事项。",
 			Color(0.74, 0.80, 0.94)
 		))
 		return
 	_event_modal["title"].text = "社会抉择 · %s" % str(pending.get("title", ""))
-	body.add_child(_body_label(str(pending.get("description", "")), Color(0.82, 0.87, 0.98)))
-	body.add_child(_section_label("可选方案"))
+	var desc_card := PanelContainer.new()
+	desc_card.add_theme_stylebox_override("panel", UIStyleKitScript.make_card_style(UIStyleKitScript.COLOR_AMBER, Color(0.10, 0.09, 0.06, 0.92), 4))
+	desc_card.add_child(_body_label(str(pending.get("description", "")), Color(0.92, 0.94, 0.99)))
+	body.add_child(desc_card)
+	body.add_child(UIStyleKitScript.make_section_header("可选方案（真实成本与后果）", UIStyleKitScript.COLOR_CYAN))
 	for value in pending.get("choices", []):
 		var choice: Dictionary = value
 		var button := Button.new()
-		button.custom_minimum_size = Vector2(0.0, 70.0)
+		button.custom_minimum_size = Vector2(0.0, 72.0)
 		button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		var unavailable_reason := _event_choice_unavailable_reason(choice)
-		button.text = "%s\n%s%s" % [
+		button.text = "%s\n效果：%s%s" % [
 			str(choice.get("label", "")),
 			GameState.civilization_events.describe_effects(choice),
 			"（%s）" % unavailable_reason if not unavailable_reason.is_empty() else "",
@@ -983,6 +1726,8 @@ func _rebuild_event_content() -> void:
 			else str(choice.get("result", ""))
 		)
 		button.disabled = not unavailable_reason.is_empty()
+		if not button.disabled:
+			UIStyleKitScript.apply_button_accent(button, UIStyleKitScript.COLOR_CYAN, 0.14)
 		button.pressed.connect(_resolve_civilization_event.bind(str(choice.get("id", ""))))
 		body.add_child(button)
 
@@ -1013,11 +1758,13 @@ func _resolve_civilization_event(p_choice_id: String) -> void:
 	var result: Dictionary = GameState.resolve_civilization_event(p_choice_id)
 	if _event_modal.is_empty():
 		return
+	var ok := bool(result.get("success", false))
 	_event_modal["message"].text = str(result.get("message", ""))
 	_event_modal["message"].add_theme_color_override(
 		"font_color",
-		Color(0.55, 0.95, 0.65) if bool(result.get("success", false)) else Color(1.0, 0.55, 0.45)
+		UIStyleKitScript.COLOR_EMERALD if ok else UIStyleKitScript.COLOR_CORAL
 	)
+	_show_toast(str(result.get("message", "")), ok)
 	_rebuild_event_content()
 	_refresh_panels()
 
@@ -1044,14 +1791,14 @@ func _rebuild_hazard_content() -> void:
 		return
 	var body: VBoxContainer = _hazard_modal["body"]
 	_clear_children(body)
-	_hazard_modal["title"].text = "环境危机与响应"
+	_hazard_modal["title"].text = "环境危机与响应预案"
 	var management: Dictionary = GameState.get_management_snapshot()
 	var hazard: Dictionary = management.get("hazard", {})
 	var active: Dictionary = hazard.get("active_hazard", {})
 	var assessment: Dictionary = hazard.get("latest_assessment", {})
 	var exposure: Dictionary = hazard.get("latest_exposure", {})
 
-	body.add_child(_section_label("当前态势"))
+	body.add_child(UIStyleKitScript.make_section_header("当前态势", UIStyleKitScript.COLOR_CORAL if not active.is_empty() else UIStyleKitScript.COLOR_CYAN))
 	if not active.is_empty():
 		body.add_child(_body_label(
 			"危机进行中：%s\n开始于第 %.1f 天 · 已持续 %.1f 天 · 累计死亡 %d 人 · 损毁设施 %d 座" % [
@@ -1085,7 +1832,7 @@ func _rebuild_hazard_content() -> void:
 			Color(0.76, 0.82, 0.94)
 		))
 
-	body.add_child(_section_label("文明预警能力"))
+	body.add_child(UIStyleKitScript.make_section_header("文明预警能力", UIStyleKitScript.COLOR_CYAN))
 	var forecast: Dictionary = GameState.hazard_forecast_service.get_public_snapshot()
 	var level_names := ["无文明预警", "定性天象预警", "区域风险预测", "伤亡区间预测", "高精度概率预测"]
 	var forecast_level := clampi(int(forecast.get("level", 0)), 0, level_names.size() - 1)
@@ -1100,7 +1847,7 @@ func _rebuild_hazard_content() -> void:
 		forecast_lines.append("风险趋势：%s" % ("上升" if str(forecast.get("risk_trend", "")) == "rising" else "不确定"))
 	body.add_child(_body_label("\n".join(forecast_lines), Color(0.76, 0.86, 1.0)))
 
-	body.add_child(_section_label("响应预案"))
+	body.add_child(UIStyleKitScript.make_section_header("响应预案", UIStyleKitScript.COLOR_AMBER))
 	body.add_child(_body_label(
 		"庇护容量只统计已完工、未损毁、已配员且获得供能的当地设施。预案会在危机开始时锁定；没有足够设施的承诺不会凭空保护人口。",
 		Color(0.72, 0.78, 0.92)
@@ -1111,14 +1858,15 @@ func _rebuild_hazard_content() -> void:
 		var profile_id := str(profile.get("id", ""))
 		var selected := profile_id == _selected_hazard_priority
 		var button := Button.new()
-		button.custom_minimum_size = Vector2(0.0, 72.0)
+		button.custom_minimum_size = Vector2(0.0, 68.0)
 		button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		button.text = "%s%s\n%s" % [
 			"◆ " if selected else "· ",
 			str(profile.get("name", profile_id)),
 			str(profile.get("description", "")),
 		]
-		button.modulate = Color(1.0, 0.9, 0.55) if selected else Color.WHITE
+		if selected:
+			UIStyleKitScript.apply_button_accent(button, UIStyleKitScript.COLOR_AMBER, 0.24)
 		button.pressed.connect(_select_hazard_priority.bind(profile_id))
 		body.add_child(button)
 
@@ -1149,17 +1897,19 @@ func _rebuild_hazard_content() -> void:
 	))
 
 	var commit_button := Button.new()
-	commit_button.custom_minimum_size = Vector2(0.0, 54.0)
+	commit_button.custom_minimum_size = Vector2(0.0, 52.0)
 	commit_button.text = "危机进行中，预案已锁定" if not active.is_empty() else "确认并承诺该响应预案"
 	commit_button.disabled = not active.is_empty() or total_capacity <= 0
 	commit_button.tooltip_text = (
 		"没有已完工、配员且供能的庇护设施" if total_capacity <= 0 else "确认后，危机开始前都可以重新选择"
 	)
+	if not commit_button.disabled:
+		UIStyleKitScript.apply_button_accent(commit_button, UIStyleKitScript.COLOR_EMERALD, 0.24)
 	commit_button.pressed.connect(_commit_hazard_priority)
 	body.add_child(commit_button)
 
 	var report: Dictionary = hazard.get("latest_completed_report", {})
-	body.add_child(_section_label("最近一次危机报告"))
+	body.add_child(UIStyleKitScript.make_section_header("最近一次危机报告", UIStyleKitScript.COLOR_MUTED))
 	if report.is_empty():
 		body.add_child(_body_label("尚未经历环境危机。", Color(0.72, 0.78, 0.92)))
 	else:
@@ -1185,28 +1935,22 @@ func _select_hazard_priority(p_priority: String) -> void:
 
 func _commit_hazard_priority() -> void:
 	var result: Dictionary = GameState.commit_hazard_response(_selected_hazard_priority)
+	var ok := bool(result.get("success", false))
 	_hazard_modal["message"].text = str(result.get("message", ""))
 	_hazard_modal["message"].add_theme_color_override(
 		"font_color",
-		Color(0.55, 0.95, 0.65) if bool(result.get("success", false)) else Color(1.0, 0.55, 0.45)
+		UIStyleKitScript.COLOR_EMERALD if ok else UIStyleKitScript.COLOR_CORAL
 	)
+	_show_toast(str(result.get("message", "")), ok)
 	_rebuild_hazard_content()
 	_refresh_panels()
 
 
-func _section_label(p_text: String) -> Label:
-	var label := Label.new()
-	label.text = "── %s ──" % p_text
-	label.add_theme_font_size_override("font_size", 18)
-	label.add_theme_color_override("font_color", Color(0.55, 0.76, 1.0))
-	return label
-
-
-func _body_label(p_text: String, p_color: Color = Color(0.8, 0.85, 0.96)) -> Label:
+func _body_label(p_text: String, p_color: Color = Color(0.82, 0.87, 0.97)) -> Label:
 	var label := Label.new()
 	label.text = p_text
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	label.add_theme_font_size_override("font_size", 17)
+	label.add_theme_font_size_override("font_size", 16)
 	label.add_theme_color_override("font_color", p_color)
 	return label
 

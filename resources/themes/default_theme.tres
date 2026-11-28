@@ -1,24 +1,57 @@
-[gd_resource type="Theme" load_steps=5 format=3]
+[gd_resource type="Theme" load_steps=11 format=3]
 
 [ext_resource type="StyleBox" path="res://resources/themes/panel_style.tres" id="1_panel"]
 [ext_resource type="StyleBox" path="res://resources/themes/button_normal.tres" id="2_btn_normal"]
 [ext_resource type="StyleBox" path="res://resources/themes/button_hover.tres" id="3_btn_hover"]
+[ext_resource type="StyleBox" path="res://resources/themes/button_pressed.tres" id="4_btn_pressed"]
+[ext_resource type="StyleBox" path="res://resources/themes/button_disabled.tres" id="5_btn_disabled"]
+[ext_resource type="StyleBox" path="res://resources/themes/panel_card.tres" id="6_panel_card"]
+[ext_resource type="StyleBox" path="res://resources/themes/input_normal.tres" id="7_input_normal"]
+[ext_resource type="StyleBox" path="res://resources/themes/progress_bg.tres" id="8_progress_bg"]
+[ext_resource type="StyleBox" path="res://resources/themes/progress_fill.tres" id="9_progress_fill"]
 
 [resource]
-default_font_size = 17
-Button/styles/normal = ExtResource("2_btn_normal")
-Button/styles/hover = ExtResource("3_btn_hover")
-Button/styles/pressed = ExtResource("3_btn_hover")
-Button/styles/focus = ExtResource("3_btn_hover")
-Button/font_sizes/font_size = 18
-Button/colors/font_color = Color(0.78, 0.78, 1.0, 1.0)
+default_font_size = 16
+Button/colors/font_color = Color(0.84, 0.90, 0.99, 1.0)
+Button/colors/font_disabled_color = Color(0.42, 0.48, 0.60, 0.85)
+Button/colors/font_focus_color = Color(0.95, 0.98, 1.0, 1.0)
 Button/colors/font_hover_color = Color(1.0, 1.0, 1.0, 1.0)
 Button/colors/font_pressed_color = Color(1.0, 1.0, 1.0, 1.0)
-Button/colors/font_disabled_color = Color(0.42, 0.45, 0.58, 1.0)
-Label/font_sizes/font_size = 17
-Label/colors/font_color = Color(0.78, 0.78, 1.0, 1.0)
-Label/colors/font_outline_color = Color(0.04, 0.04, 0.08, 1.0)
-LineEdit/font_sizes/font_size = 18
-CheckBox/font_sizes/font_size = 17
-RichTextLabel/font_sizes/normal_font_size = 16
+Button/font_sizes/font_size = 16
+Button/styles/disabled = ExtResource("5_btn_disabled")
+Button/styles/focus = ExtResource("3_btn_hover")
+Button/styles/hover = ExtResource("3_btn_hover")
+Button/styles/normal = ExtResource("2_btn_normal")
+Button/styles/pressed = ExtResource("4_btn_pressed")
+CheckBox/colors/font_color = Color(0.84, 0.90, 0.99, 1.0)
+CheckBox/font_sizes/font_size = 16
+CheckButton/colors/font_color = Color(0.84, 0.90, 0.99, 1.0)
+CheckButton/font_sizes/font_size = 16
+Label/colors/font_color = Color(0.84, 0.90, 0.99, 1.0)
+Label/colors/font_outline_color = Color(0.02, 0.03, 0.07, 1.0)
+Label/font_sizes/font_size = 16
+LineEdit/colors/font_color = Color(0.92, 0.96, 1.0, 1.0)
+LineEdit/colors/font_placeholder_color = Color(0.46, 0.56, 0.72, 0.85)
+LineEdit/font_sizes/font_size = 16
+LineEdit/styles/focus = ExtResource("3_btn_hover")
+LineEdit/styles/normal = ExtResource("7_input_normal")
+OptionButton/colors/font_color = Color(0.88, 0.93, 1.0, 1.0)
+OptionButton/font_sizes/font_size = 16
+OptionButton/styles/disabled = ExtResource("5_btn_disabled")
+OptionButton/styles/focus = ExtResource("3_btn_hover")
+OptionButton/styles/hover = ExtResource("3_btn_hover")
+OptionButton/styles/normal = ExtResource("2_btn_normal")
+OptionButton/styles/pressed = ExtResource("4_btn_pressed")
 Panel/styles/panel = ExtResource("1_panel")
+PanelContainer/styles/panel = ExtResource("6_panel_card")
+PopupMenu/colors/font_color = Color(0.86, 0.91, 1.0, 1.0)
+PopupMenu/colors/font_hover_color = Color(1.0, 1.0, 1.0, 1.0)
+PopupMenu/styles/hover = ExtResource("3_btn_hover")
+PopupMenu/styles/panel = ExtResource("1_panel")
+ProgressBar/colors/font_color = Color(0.92, 0.96, 1.0, 1.0)
+ProgressBar/font_sizes/font_size = 13
+ProgressBar/styles/background = ExtResource("8_progress_bg")
+ProgressBar/styles/fill = ExtResource("9_progress_fill")
+RichTextLabel/colors/default_color = Color(0.84, 0.90, 0.99, 1.0)
+RichTextLabel/font_sizes/normal_font_size = 15
+TooltipPanel/styles/panel = ExtResource("1_panel")

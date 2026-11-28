@@ -1,6 +1,8 @@
 extends Control
 ## Knowledge institutions, teaching jobs, and shelter allocation facts.
 
+const UIStyleKitScript = preload("res://scripts/ui/ui_style_kit.gd")
+
 var _refresh_elapsed: float = 0.0
 var _policy_signature: String = ""
 
@@ -93,6 +95,8 @@ func _rebuild_policy_list() -> void:
 		var definition: Dictionary = policy_value
 		var card := PanelContainer.new()
 		card.custom_minimum_size = Vector2(0.0, 86.0)
+		var card_accent := UIStyleKitScript.COLOR_EMERALD if definition.get("active", false) else (UIStyleKitScript.COLOR_AMBER if definition.get("pending", false) else UIStyleKitScript.COLOR_CYAN)
+		card.add_theme_stylebox_override("panel", UIStyleKitScript.make_card_style(card_accent, Color(0.065, 0.10, 0.18, 0.94), 3))
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 12)
 		card.add_child(row)

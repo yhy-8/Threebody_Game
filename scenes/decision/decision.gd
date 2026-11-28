@@ -3,6 +3,7 @@ extends Control
 
 const DecisionManagerScript = preload("res://scripts/simulation/decision_manager.gd")
 const EntityManagerScript = preload("res://scripts/simulation/entity_manager.gd")
+const UIStyleKitScript = preload("res://scripts/ui/ui_style_kit.gd")
 
 var _refresh_elapsed: float = 0.0
 var _policy_controls: Dictionary = {}
@@ -81,17 +82,27 @@ func _update_policy_cards() -> void:
 
 func _make_policy_card(decision) -> PanelContainer:
 	var card := PanelContainer.new()
+	var active: bool = decision.id in GameState.decision_manager.active_policies
+	card.add_theme_stylebox_override(
+		"panel",
+		UIStyleKitScript.make_card_style(
+			UIStyleKitScript.COLOR_EMERALD if active else UIStyleKitScript.COLOR_CYAN,
+			Color(0.065, 0.10, 0.18, 0.94),
+			4
+		)
+	)
 	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 14)
 	card.add_child(row)
 	var text_box := VBoxContainer.new()
 	text_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	text_box.add_theme_constant_override("separation", 5)
 	row.add_child(text_box)
 
-	var active: bool = decision.id in GameState.decision_manager.active_policies
 	var title := Label.new()
 	title.text = "%s%s" % [decision.name, "  [生效中]" if active else ""]
 	title.add_theme_font_size_override("font_size", 20)
-	title.add_theme_color_override("font_color", Color(0.55, 1.0, 0.68) if active else Color(0.9, 0.9, 1.0))
+	title.add_theme_color_override("font_color", UIStyleKitScript.COLOR_EMERALD if active else Color(0.92, 0.95, 1.0))
 	text_box.add_child(title)
 
 	var description := Label.new()

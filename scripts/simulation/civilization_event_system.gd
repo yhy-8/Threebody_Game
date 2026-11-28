@@ -324,6 +324,158 @@ const EVENTS: Array[Dictionary] = [
 			},
 		],
 	},
+	{
+		"id": "archive_preservation_drive",
+		"priority": 48,
+		"title": "档案抄录与知识核验",
+		"description": "随着知识体系扩张，早期木板与纸质记录开始出现抄录偏差。投入物资统一校对可巩固社会信心并补足记录线索，但会占用当前库存。",
+		"trigger": {"knowledge_advanced_above": 4, "days_above": 65.0},
+		"min_day": 65.0,
+		"once": false,
+		"cooldown_days": 95.0,
+		"choices": [
+			{
+				"id": "audit_archives",
+				"label": "组织跨聚落档案校对（消耗 25 食物、15 铁，获得记录线索并提升安定）",
+				"effects": {
+					"resource": {"food": -25.0, "iron": -15.0},
+					"discovery": {"node_id": "symbolic_record", "clue": 0.14, "evidence": {"oral_repetition": 1.0}},
+					"stability": 0.05,
+				},
+				"result": "抄录员比对了多份副本，修正了关键工艺与历法数据。",
+			},
+			{
+				"id": "defer_audit",
+				"label": "暂缓校对，优先保证工业生产（安定 -2%）",
+				"effects": {"stability": -0.02},
+				"result": "生产计划未被中断，但不同工坊之间的术语开始出现分歧。",
+			},
+		],
+	},
+	{
+		"id": "industrial_overtime_debate",
+		"priority": 52,
+		"title": "连续班次与设备保养的权衡",
+		"description": "工坊与矿场连续满载运转后，技师提出两种方案：停机检修并轮休，或者延长班次换取一批急需的金属储备。",
+		"trigger": {"population_above": 150, "days_above": 75.0},
+		"min_day": 75.0,
+		"once": false,
+		"cooldown_days": 85.0,
+		"choices": [
+			{
+				"id": "preventive_maintenance",
+				"label": "实施预防性检修与轮休（消耗 20 铁，修复设施 +15，健康 +4%）",
+				"effects": {"resource": {"iron": -20.0}, "repair_buildings": 15.0, "health": 0.04, "stability": 0.03},
+				"result": "设备隐患被提前排除，工人的疲劳感明显缓解。",
+			},
+			{
+				"id": "push_shifts",
+				"label": "加开突击班次（获得 45 铁、15 铜，健康 -4%，安定 -4%）",
+				"effects": {"resource": {"iron": 45.0, "copper": 15.0}, "health": -0.04, "stability": -0.04},
+				"result": "仓库迅速补充了一批金属，但超负荷劳作让聚落气氛变得紧绷。",
+			},
+		],
+	},
+	{
+		"id": "frontier_supply_strain",
+		"priority": 66,
+		"title": "外围驻点的补给呼声",
+		"description": "首都之外的前哨与聚落来信反映物资周转紧张。调拨专项口粮与建材能稳固多区域布局，但会减少首都库存余量。",
+		"trigger": {"settlement_count_at_least": 2, "days_above": 70.0},
+		"min_day": 70.0,
+		"once": false,
+		"cooldown_days": 80.0,
+		"choices": [
+			{
+				"id": "dispatch_relief",
+				"label": "向外围驻点拨付专项补给（消耗 45 食物、20 铁，安定 +7%，健康 +4%）",
+				"effects": {"resource": {"food": -45.0, "iron": -20.0}, "stability": 0.07, "health": 0.04},
+				"result": "补给车队稳住了前哨军心，多区域协作网络更加稳固。",
+			},
+			{
+				"id": "local_self_reliance",
+				"label": "要求外围驻点就地自给（安定 -4%）",
+				"effects": {"stability": -0.04},
+				"result": "首都保住了战略库存，但外围驻点对统筹能力产生了疑虑。",
+			},
+		],
+	},
+	{
+		"id": "astronomical_anomaly_debate",
+		"priority": 62,
+		"title": "天象观测误差的公开争论",
+		"description": "观星台记录到一组与既有周期模型略有偏离的恒星方位数据。是否投入额外人力和物资组织复测，成了学界焦点。",
+		"trigger": {"knowledge_advanced_above": 8, "days_above": 90.0},
+		"min_day": 90.0,
+		"once": false,
+		"cooldown_days": 75.0,
+		"choices": [
+			{
+				"id": "verify_anomaly",
+				"label": "资助联合复测（消耗 30 食物、15 铜，获得天象观测线索）",
+				"effects": {
+					"resource": {"food": -30.0, "copper": -15.0},
+					"discovery": {"node_id": "celestial_motion", "clue": 0.2, "evidence": {"sky_cycles": 1.0}},
+					"stability": 0.02,
+				},
+				"result": "多组独立记录被整理归档，为更高级的天文模型奠定了实证基础。",
+			},
+			{
+				"id": "shelve_records",
+				"label": "将异常视作仪器误差暂存档案（安定 +1%）",
+				"effects": {"stability": 0.01},
+				"result": "争议暂时平息，但宝贵的观测窗口没有留下更多验证数据。",
+			},
+		],
+	},
+	{
+		"id": "shelter_readiness_drill",
+		"priority": 58,
+		"title": "庇护设施联合演练",
+		"description": "庇护网络已初具规模，但从未经历全员进驻检验。定期演练能发现密封与通风隐患，也会消耗一批口粮和备件。",
+		"trigger": {"shelter_capacity_at_least": 20, "days_above": 85.0},
+		"min_day": 85.0,
+		"once": false,
+		"cooldown_days": 100.0,
+		"choices": [
+			{
+				"id": "run_drill",
+				"label": "组织全流程避险演练（消耗 35 食物、20 铁，修复设施 +15，安定 +6%）",
+				"effects": {"resource": {"food": -35.0, "iron": -20.0}, "repair_buildings": 15.0, "stability": 0.06},
+				"result": "演练暴露并修补了多处气密阀磨损，居民对避难预案更具信心。",
+			},
+			{
+				"id": "skip_drill",
+				"label": "取消演练以避免停产（安定 -3%）",
+				"effects": {"stability": -0.03},
+				"result": "日常生产没有中断，但部分庇护所仍缺乏实操检验。",
+			},
+		],
+	},
+	{
+		"id": "chaotic_era_triage",
+		"priority": 104,
+		"title": "乱纪元应急统筹",
+		"description": "恒星轨道已不再遵循旧日规律。面对随时可能到来的冷热剧变，文明必须在维持社会韧性与紧缩战略物资之间不断调整。",
+		"trigger": {"chaos_started": true, "days_above": 30.0},
+		"min_day": 30.0,
+		"once": false,
+		"cooldown_days": 60.0,
+		"choices": [
+			{
+				"id": "bolster_morale",
+				"label": "启动公共互助与应急配发（消耗 40 食物、20 藻类燃料，安定 +10%，健康 +6%）",
+				"effects": {"resource": {"food": -40.0, "algae_fuel": -20.0}, "stability": 0.10, "health": 0.06},
+				"result": "互助机制稳住了动荡中的社区，居民重新投入庇护与科研建设。",
+			},
+			{
+				"id": "lifeline_grid_lock",
+				"label": "未来 30 天锁定维生优先供电并紧缩开支（安定 -3%）",
+				"effects": {"power_priority_days": 30.0, "power_priority_mode": "lifeline", "stability": -0.03},
+				"result": "电网进入战备状态，优先保障庇护、研究与观测设施的持续供电。",
+			},
+		],
+	},
 ]
 
 var pending: Dictionary = {}
@@ -493,6 +645,12 @@ func _trigger_matches(p_trigger: Dictionary, p_context: Dictionary) -> bool:
 					return false
 			"days_above":
 				if float(p_context.get("game_day", 0.0)) < float(required):
+					return false
+			"settlement_count_at_least":
+				if int(p_context.get("settlement_count", 0)) < int(required):
+					return false
+			"shelter_capacity_at_least":
+				if int(p_context.get("shelter_capacity", 0)) < int(required):
 					return false
 			_:
 				return false

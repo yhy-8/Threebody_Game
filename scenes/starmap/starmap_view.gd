@@ -151,7 +151,7 @@ func _update_star_positions() -> void:
 	var stars_data: Array = GameState.get_state().get("environment", {}).get("stars", [])
 	%CelestialBodies.update_bodies(stars_data)
 	if _planet_grid != null:
-		_planet_grid.rotation_degrees.y = GameState.planet_zones.rotation_angle
+		_planet_grid.rotation_degrees.y = -GameState.planet_zones.rotation_angle
 
 
 func _update_trails() -> void:

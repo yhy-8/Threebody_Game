@@ -16,7 +16,9 @@ const BACK_TARGETS: Dictionary = {
 }
 
 const LOCAL_MODAL_NAMES: Array[String] = [
-	"DeveloperOverlay", "GuidanceControlOverlay", "BuildOverlay", "HelpPanel", "SaveOverlay", "SaveBrowser",
+	"DeveloperOverlay", "GuidanceControlOverlay", "BuildOverlay", "QuickBuildOverlay",
+	"HelpPanel", "SaveOverlay", "SaveBrowser", "EventLogOverlay", "ProjectOverlay",
+	"ObjectivesOverlay", "CivilizationEventOverlay", "HazardResponseOverlay",
 ]
 
 
