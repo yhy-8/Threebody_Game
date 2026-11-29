@@ -476,6 +476,149 @@ const EVENTS: Array[Dictionary] = [
 			},
 		],
 	},
+	{
+		"id": "ruin_echoes_debate",
+		"priority": 88,
+		"title": "前代轮回残碑的震动",
+		"description": "考古队带回的前代文明残卷引发激辩：究竟该立碑公开前代毁灭的真相以唤醒全民危机意识，还是交由学者内部研读以免动摇人心？",
+		"trigger": {"ruins_excavated_at_least": 1},
+		"min_day": 14.0,
+		"choices": [
+			{
+				"id": "public_monument",
+				"label": "镌刻警世碑公诸于众（消耗 20 食物，安定 +6%，获得工程庇护线索）",
+				"effects": {
+					"resource": {"food": -20.0},
+					"stability": 0.06,
+					"discovery": {"node_id": "structural_shelter", "clue": 0.22, "evidence": {}},
+				},
+				"result": "前代轮回的血泪教训被立于广场中央，幸存者更加团结地投入求生建设。",
+			},
+			{
+				"id": "scholar_circle",
+				"label": "收归记录工坊专供学者比对（安定 +2%，获得符号记录线索）",
+				"effects": {
+					"stability": 0.02,
+					"discovery": {"node_id": "symbolic_record", "clue": 0.24, "evidence": {"oral_repetition": 1.0}},
+				},
+				"result": "抄录员逐字破译了古碑符号，为本轮文明沉淀了严谨的记录规范。",
+			},
+		],
+	},
+	{
+		"id": "twin_suns_crucible",
+		"priority": 96,
+		"title": "双日同升的烈焰试炼",
+		"description": "两轮太阳同时高悬天幕，热浪炙烤岩层。匠人提议趁罕见高温开展矿石与耐火材料露天试验，但需要额外口粮保障劳作者体力。",
+		"trigger": {"phenomenon_id": "twin_suns"},
+		"min_day": 18.0,
+		"once": false,
+		"cooldown_days": 110.0,
+		"choices": [
+			{
+				"id": "seize_solar_furnace",
+				"label": "借双日烈焰开展高温熔炼试验（消耗 25 食物，获得金属工艺线索）",
+				"effects": {
+					"resource": {"food": -25.0},
+					"discovery": {"node_id": "metallurgy", "clue": 0.24, "evidence": {"heat_trials": 1.5}},
+					"health": -0.02,
+				},
+				"result": "聚光炉膛在双日照射下达到了前所未有的高温，矿石熔炼数据大幅突破。",
+			},
+			{
+				"id": "shelter_shade",
+				"label": "缩减日间重劳作，转入背阴轮休（健康 +4%，安定 +3%）",
+				"effects": {"health": 0.04, "stability": 0.03},
+				"result": "合理的避暑调度让聚落平稳度过了漫长的双日白昼。",
+			},
+		],
+	},
+	{
+		"id": "eternal_night_vigil",
+		"priority": 112,
+		"title": "飞星隐没与永夜守火",
+		"description": "三颗太阳尽数退作深空寒星，大地坠入漫长永夜。在刺骨严寒中点燃守夜炉火，既能温暖人心，也能借澄澈深空追索地热与星辰奥秘。",
+		"trigger": {"phenomenon_id": "eternal_night"},
+		"min_day": 25.0,
+		"once": false,
+		"cooldown_days": 120.0,
+		"choices": [
+			{
+				"id": "burn_fuel_and_chart",
+				"label": "燃起守夜炉火并勘探地脉余温（消耗 30 藻类燃料，健康 +5%，获得地热深钻线索）",
+				"effects": {
+					"resource": {"algae_fuel": -30.0},
+					"health": 0.05,
+					"stability": 0.05,
+					"discovery": {"node_id": "crustal_geophysics", "clue": 0.30, "evidence": {}},
+				},
+				"result": "篝火与探井蒸汽驱散了绝望，工程师在冰封地表下测到了稳定的地壳热流。",
+			},
+			{
+				"id": "huddle_conserve",
+				"label": "紧缩燃料配额，集中取暖坚守（安定 -3%，健康 +2%）",
+				"effects": {"stability": -0.03, "health": 0.02},
+				"result": "聚落依靠严格的燃料管制熬过了最寒冷的永夜。",
+			},
+		],
+	},
+	{
+		"id": "syzygy_revelation",
+		"priority": 118,
+		"title": "旷世奇观：三日连珠",
+		"description": "三颗恒星与行星几乎连成一线，层叠引力潮汐令大地轻颤！旧派视之为凶兆，而观测者疾呼这是验证多体引力定律的千载良机。",
+		"trigger": {"phenomenon_id": "tri_solar_syzygy"},
+		"min_day": 15.0,
+		"once": false,
+		"cooldown_days": 140.0,
+		"choices": [
+			{
+				"id": "mobilize_astrometry",
+				"label": "全国动员同步测角记录（消耗 35 食物，大幅推进多体动力学线索，安定 +5%）",
+				"effects": {
+					"resource": {"food": -35.0},
+					"stability": 0.05,
+					"discovery": {"node_id": "multi_body_dynamics", "clue": 0.36, "evidence": {}},
+				},
+				"result": "连珠时刻的引力摄动被完整记录，三体运动的非线性本质首次展露无遗。",
+			},
+			{
+				"id": "reinforce_shelters",
+				"label": "全力加固地下工事防备潮汐余波（消耗 30 铁，修复设施 +20，安定 +4%）",
+				"effects": {"resource": {"iron": -30.0}, "repair_buildings": 20.0, "stability": 0.04},
+				"result": "加固后的拱顶安然承受了引力潮汐扰动。",
+			},
+		],
+	},
+	{
+		"id": "earth_mover_charter",
+		"priority": 125,
+		"title": "移山纪元：母星航向公投",
+		"description": "第一座重聚变行星发动机的万丈蓝白光柱刺破天幕！文明终于握住了星球的舵轮——我们应当留在故土驯服三体轨道，还是携母星远航星辰大海？",
+		"trigger": {"building_running": "planetary_engine"},
+		"min_day": 30.0,
+		"choices": [
+			{
+				"id": "vow_tame_trisolaris",
+				"label": "签署《驯服三体宪章》：誓在故土铸就人工恒纪元（安定 +10%，获得引力领航线索）",
+				"effects": {
+					"stability": 0.10,
+					"discovery": {"node_id": "gravitational_navigation", "clue": 0.35, "evidence": {}},
+				},
+				"result": "『太阳不给我们恒纪元，我们就自己造一个！』全文明领航员开始协同计算适生驻留轨道。",
+			},
+			{
+				"id": "vow_wandering_planet",
+				"label": "签署《流浪行星宪章》：携整颗母星驶向新恒星系（消耗 45 食物，获得 35 稀有矿物与领航线索）",
+				"effects": {
+					"resource": {"food": -45.0, "rare_mineral": 35.0},
+					"stability": 0.08,
+					"discovery": {"node_id": "gravitational_navigation", "clue": 0.35, "evidence": {}},
+				},
+				"result": "远航物资入库备战，整颗行星正式化作驶向深空的巨型方舟。",
+			},
+		],
+	},
 ]
 
 var pending: Dictionary = {}
@@ -651,6 +794,12 @@ func _trigger_matches(p_trigger: Dictionary, p_context: Dictionary) -> bool:
 					return false
 			"shelter_capacity_at_least":
 				if int(p_context.get("shelter_capacity", 0)) < int(required):
+					return false
+			"ruins_excavated_at_least":
+				if int(p_context.get("ruins_excavated", 0)) < int(required):
+					return false
+			"phenomenon_id":
+				if str(p_context.get("phenomenon_id", "")) != str(required):
 					return false
 			_:
 				return false

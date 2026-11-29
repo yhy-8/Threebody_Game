@@ -80,6 +80,19 @@ func update(p_game_day: float, p_dt: float) -> void:
 		environment.update(remaining_dt)
 
 
+func engage_live_nbody_at(p_game_day: float) -> void:
+	if simulation_phase == CHAOTIC_NBODY or environment == null:
+		return
+	if ephemeris != null:
+		_apply_snapshot(ephemeris.snapshot_at(p_game_day), true)
+	simulation_phase = CHAOTIC_NBODY
+	chaos_started = true
+	actual_transition_day = p_game_day
+	if not transition_event_triggered:
+		transition_event_triggered = true
+		phase_changed.emit(simulation_phase, actual_transition_day)
+
+
 func get_rule_state(p_game_day: float) -> Dictionary:
 	return {
 		"difficulty_id": difficulty_id,

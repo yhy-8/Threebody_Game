@@ -270,9 +270,16 @@ var _building_nodes: Dictionary = {}        # building_id -> Node3D
 var _building_local_pos: Dictionary = {}    # building_id -> Vector3 (planet local space)
 var _settlement_nodes: Dictionary = {}      # zone_id -> Node3D
 var _caravan_nodes: Dictionary = {}         # op_id -> Node3D
+var _ruin_nodes: Dictionary = {}            # zone_id -> Node3D
+var _satellite_nodes: Array[Node3D] = []
+var _orbit_track_mesh: MeshInstance3D
 var _route_mesh_instance: MeshInstance3D
 var _last_building_signature: String = ""
 var _last_settlement_signature: String = ""
+var _last_ruin_signature: String = ""
+var _last_satellite_count: int = -1
+var _cached_phenomenon: Dictionary = {}
+var _cached_astrodynamics: Dictionary = {}
 var _refresh_elapsed: float = 0.0
 var _anim_time: float = 0.0
 var _value_range_cache := Vector2(0.0, 1.0)
@@ -447,12 +454,16 @@ func focus_on_zone(p_zone_id: int, p_immediate: bool = false, p_target_distance:
 func refresh_from_state(p_state: Dictionary) -> void:
 	if GameState.planet_zones == null:
 		return
+	_cached_phenomenon = p_state.get("celestial_phenomena", {})
+	_cached_astrodynamics = p_state.get("astrodynamics", {})
 	_update_planet_rotation_only()
 	_update_local_frame()
 	_update_stars_and_lights(p_state)
 	set_data(GameState.get_public_zone_summaries())
 	_sync_building_visuals()
 	_sync_settlement_beacons()
+	_sync_ruin_visuals()
+	_sync_satellite_visuals()
 	_update_operations_visuals()
 	_update_projected_badges()
 	%ScreenOverlay.queue_redraw()
@@ -491,6 +502,22 @@ func get_active_caravan_ids() -> Array[String]:
 		if is_instance_valid(_caravan_nodes[op_id]):
 			result.append(str(op_id))
 	return result
+
+
+func get_visible_ruin_visual_zone_ids() -> Array[int]:
+	var result: Array[int] = []
+	for z_id in _ruin_nodes:
+		if is_instance_valid(_ruin_nodes[z_id]):
+			result.append(int(z_id))
+	return result
+
+
+func get_orbiting_satellite_visual_count() -> int:
+	var count := 0
+	for node in _satellite_nodes:
+		if is_instance_valid(node):
+			count += 1
+	return count
 
 
 func get_camera_state() -> Dictionary:
@@ -648,6 +675,10 @@ func _setup_planet_meshes() -> void:
 	_route_mesh_instance = MeshInstance3D.new()
 	_route_mesh_instance.name = "OperationRoutes"
 	%OperationsRoot3D.add_child(_route_mesh_instance)
+
+	_orbit_track_mesh = MeshInstance3D.new()
+	_orbit_track_mesh.name = "SatelliteOrbitTracks"
+	%OrbitalRoot3D.add_child(_orbit_track_mesh)
 
 
 func _setup_star_lights() -> void:
@@ -1014,12 +1045,148 @@ func _compute_operation_local_pose(p_op: Dictionary) -> Dictionary:
 
 
 func _animate_surface_props(p_delta: float) -> void:
-	for node in _building_nodes.values():
+	var thrust_firing := float(_cached_astrodynamics.get("thrust_accel", 0.0)) > 0.00001
+	for b_id in _building_nodes:
+		var node: Node3D = _building_nodes[b_id]
 		if not is_instance_valid(node):
 			continue
 		var rotor: Node3D = node.get_node_or_null("Body/WindRotor")
 		if rotor != null:
 			rotor.rotation.z += p_delta * 2.8
+		var plume: Node3D = node.get_node_or_null("Body/ThrustPlume")
+		if plume != null:
+			var b = GameState.entities.get_building(int(b_id)) if GameState.entities != null else null
+			var active_now: bool = thrust_firing and b != null and not b.destroyed and not b.under_construction and float(b.last_run_ratio) > 0.05
+			plume.visible = active_now
+			if active_now:
+				var pulse := 0.90 + 0.16 * sin(_anim_time * 18.0 + float(int(b_id) * 3))
+				plume.scale = Vector3(1.0, pulse, 1.0)
+
+	for ruin_node in _ruin_nodes.values():
+		if not is_instance_valid(ruin_node):
+			continue
+		var crystal: Node3D = ruin_node.get_node_or_null("RuinCrystal")
+		if crystal != null:
+			crystal.rotation.y += p_delta * 1.6
+			crystal.position.y = 0.34 + 0.035 * sin(_anim_time * 2.6)
+
+	var orbits: Array = _cached_astrodynamics.get("satellite_orbits", [])
+	for idx in range(_satellite_nodes.size()):
+		var sat_node := _satellite_nodes[idx]
+		if not is_instance_valid(sat_node):
+			continue
+		var inc_deg := 32.0 + float((idx * 37) % 52)
+		var raan_deg := float((idx * 67) % 360)
+		var alt_ratio := 1.25 + 0.05 * float(idx % 4)
+		var speed_rad := 1.25 - 0.07 * float(idx % 3)
+		var phase0 := float(idx) * 1.15
+		if idx < orbits.size() and orbits[idx] is Dictionary:
+			var meta: Dictionary = orbits[idx]
+			inc_deg = float(meta.get("inclination_deg", inc_deg))
+			raan_deg = float(meta.get("raan_deg", raan_deg))
+			alt_ratio = float(meta.get("altitude_ratio", alt_ratio))
+			speed_rad = float(meta.get("speed_rad", speed_rad))
+			phase0 = float(meta.get("phase", phase0))
+		var theta := _anim_time * speed_rad + phase0
+		var pos := _orbital_point(PLANET_RADIUS * alt_ratio, inc_deg, raan_deg, theta)
+		var ahead := _orbital_point(PLANET_RADIUS * alt_ratio, inc_deg, raan_deg, theta + 0.05)
+		var vel_dir := (ahead - pos).normalized()
+		sat_node.look_at_from_position(pos, pos + vel_dir, pos.normalized())
+
+
+func _sync_ruin_visuals() -> void:
+	var visible_ruins: Array = GameState.get_visible_ruin_markers()
+	var sig_parts: Array[String] = []
+	for r_val in visible_ruins:
+		var r: Dictionary = r_val
+		sig_parts.append("%d:%s:%s" % [int(r.get("zone_id", -1)), str(r.get("stage", "")), str(r.get("visual_kind", ""))])
+	sig_parts.sort()
+	var sig := ",".join(sig_parts)
+	if sig == _last_ruin_signature:
+		return
+	_last_ruin_signature = sig
+
+	for stale_id in _ruin_nodes.keys():
+		if is_instance_valid(_ruin_nodes[stale_id]):
+			_ruin_nodes[stale_id].queue_free()
+	_ruin_nodes.clear()
+
+	for r_val in visible_ruins:
+		var r: Dictionary = r_val
+		var z_id := int(r.get("zone_id", -1))
+		var zone = GameState.planet_zones.get_zone(z_id) if GameState.planet_zones != null else null
+		if zone == null:
+			continue
+		var lat_r := deg_to_rad(clampf(float(zone.lat_center) + 3.8, -85.0, 85.0))
+		var lon_r := deg_to_rad(float(zone.lon_center) - 6.2)
+		var dir := Vector3(cos(lat_r) * cos(lon_r), sin(lat_r), cos(lat_r) * sin(lon_r)).normalized()
+		var node := PlanetSurfaceMeshesScript.create_ruin_node(str(r.get("visual_kind", "monolith")), str(r.get("stage", "rumor")))
+		node.transform = _surface_transform_from_dir(dir, PLANET_RADIUS - 0.01)
+		%RuinRoot3D.add_child(node)
+		_ruin_nodes[z_id] = node
+
+
+func _sync_satellite_visuals() -> void:
+	var online_count := int(_cached_astrodynamics.get("online_satellites", 0))
+	if GameState.satellite_network != null:
+		online_count = maxi(online_count, int(GameState.satellite_network.satellites.size()))
+	online_count = mini(online_count, 12)
+	if online_count == _last_satellite_count:
+		return
+	_last_satellite_count = online_count
+
+	for old_sat in _satellite_nodes:
+		if is_instance_valid(old_sat):
+			old_sat.queue_free()
+	_satellite_nodes.clear()
+
+	if online_count <= 0:
+		if _orbit_track_mesh != null:
+			_orbit_track_mesh.mesh = null
+		return
+
+	var orbits: Array = _cached_astrodynamics.get("satellite_orbits", [])
+	var imm := ImmediateMesh.new()
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.vertex_color_use_as_albedo = true
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	imm.surface_begin(Mesh.PRIMITIVE_LINES, mat)
+
+	for idx in range(online_count):
+		var sat := PlanetSurfaceMeshesScript.create_satellite_node(idx)
+		%OrbitalRoot3D.add_child(sat)
+		_satellite_nodes.append(sat)
+
+		var inc_deg := 32.0 + float((idx * 37) % 52)
+		var raan_deg := float((idx * 67) % 360)
+		var alt_ratio := 1.25 + 0.05 * float(idx % 4)
+		if idx < orbits.size() and orbits[idx] is Dictionary:
+			var meta: Dictionary = orbits[idx]
+			inc_deg = float(meta.get("inclination_deg", inc_deg))
+			raan_deg = float(meta.get("raan_deg", raan_deg))
+			alt_ratio = float(meta.get("altitude_ratio", alt_ratio))
+		var segs := 48
+		var ring_col := Color(0.36, 0.84, 1.0, 0.24)
+		for s in range(segs):
+			if s % 2 == 1:
+				continue
+			var a0 := float(s) / float(segs) * TAU
+			var a1 := float(s + 1) / float(segs) * TAU
+			imm.surface_set_color(ring_col)
+			imm.surface_add_vertex(_orbital_point(PLANET_RADIUS * alt_ratio, inc_deg, raan_deg, a0))
+			imm.surface_set_color(ring_col)
+			imm.surface_add_vertex(_orbital_point(PLANET_RADIUS * alt_ratio, inc_deg, raan_deg, a1))
+
+	imm.surface_end()
+	if _orbit_track_mesh != null:
+		_orbit_track_mesh.mesh = imm
+
+
+func _orbital_point(p_radius: float, p_inc_deg: float, p_raan_deg: float, p_theta: float) -> Vector3:
+	var local := Vector3(cos(p_theta) * p_radius, 0.0, sin(p_theta) * p_radius)
+	var basis := Basis.IDENTITY.rotated(Vector3.UP, deg_to_rad(p_raan_deg)).rotated(Vector3.RIGHT, deg_to_rad(p_inc_deg))
+	return basis * local
 
 
 # ── Camera Navigation (Dyson Sphere Style) ────────────────────────────────────
@@ -1228,13 +1395,37 @@ func _update_projected_badges() -> void:
 				"color": PlanetSurfaceMeshesScript.get_operation_color(op_type),
 			})
 
+	# Previous-Cycle Trisolaran Ruin badges
+	for r_val in GameState.get_visible_ruin_markers():
+		var r: Dictionary = r_val
+		var r_zid := int(r.get("zone_id", -1))
+		if not _ruin_nodes.has(r_zid) or not is_instance_valid(_ruin_nodes[r_zid]):
+			continue
+		var world_pos: Vector3 = _ruin_nodes[r_zid].global_position + (_ruin_nodes[r_zid].global_position.normalized() * 0.55)
+		if world_pos.normalized().dot(cam_dir) < 0.24 or cam.is_position_behind(world_pos):
+			continue
+		var stage := str(r.get("stage", "rumor"))
+		var r_label := "🏛 远古轮廓 #%02d" % r_zid
+		var r_col := Color(0.55, 0.84, 1.0)
+		if stage == "located":
+			r_label = "🏛 第%d号遗迹（可发掘）" % int(r.get("cycle_number", 0))
+			r_col = Color(1.0, 0.82, 0.34)
+		elif stage == "excavated":
+			r_label = "🏛 第%d号遗迹（已破译）" % int(r.get("cycle_number", 0))
+			r_col = Color(0.36, 0.94, 0.72)
+		_projected_badges.append({
+			"pos": cam.unproject_position(world_pos),
+			"text": r_label,
+			"color": r_col,
+		})
+
 
 func _draw_screen_overlay() -> void:
 	var overlay: Control = %ScreenOverlay
 	var font := ThemeDB.fallback_font
 	var rect_size := overlay.size
 
-	# 1. Floating 3D-projected badges for Capital, Settlements, and active Caravans
+	# 1. Floating 3D-projected badges for Capital, Settlements, Ruins, and active Caravans
 	for badge in _projected_badges:
 		var p: Vector2 = badge["pos"]
 		if p.x < 10.0 or p.x > rect_size.x - 10.0 or p.y < 10.0 or p.y > rect_size.y - 38.0:
@@ -1246,6 +1437,32 @@ func _draw_screen_overlay() -> void:
 		overlay.draw_rect(pill, Color(0.03, 0.06, 0.12, 0.84), true)
 		overlay.draw_rect(pill, Color(col.r, col.g, col.b, 0.85), false, 1.2)
 		overlay.draw_string(font, pill.position + Vector2(7.0, 14.0), text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12, col.lightened(0.18))
+
+	# 1b. Live Celestial Phenomenon & Planetary Astrodynamics Badge (top-right inside 3D viewport)
+	var phen_badge := str(_cached_phenomenon.get("badge", ""))
+	if not phen_badge.is_empty() and rect_size.x > 340.0:
+		var sev := str(_cached_phenomenon.get("severity", "calm"))
+		var p_col := Color(0.42, 0.86, 1.0)
+		if sev == "warning":
+			p_col = Color(1.0, 0.78, 0.32)
+		elif sev == "critical":
+			p_col = Color(1.0, 0.42, 0.36)
+		var extra_parts: Array[String] = [phen_badge]
+		var sats := int(_cached_astrodynamics.get("online_satellites", 0))
+		if sats > 0:
+			extra_parts.append("🛰 %d星在轨" % sats)
+		var mode_id := str(_cached_astrodynamics.get("orbital_mode", "off"))
+		if mode_id != "off":
+			extra_parts.append("🚀 %s" % str(_cached_astrodynamics.get("orbital_mode_short", mode_id)))
+		var rot_spd := float(_cached_astrodynamics.get("rotation_speed_deg", 15.0))
+		if absf(rot_spd - 15.0) > 0.25:
+			extra_parts.append("⟳ 自转 %.1f°/天" % rot_spd)
+		var sky_pill_text := "  |  ".join(extra_parts)
+		var sw := minf(rect_size.x * 0.52, font.get_string_size(sky_pill_text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12).x + 22.0)
+		var sky_rect := Rect2(rect_size.x - sw - 12.0, 10.0, sw, 24.0)
+		overlay.draw_rect(sky_rect, Color(0.03, 0.055, 0.12, 0.90), true)
+		overlay.draw_rect(sky_rect, Color(p_col.r, p_col.g, p_col.b, 0.88), false, 1.3)
+		overlay.draw_string(font, sky_rect.position + Vector2(10.0, 16.0), sky_pill_text, HORIZONTAL_ALIGNMENT_LEFT, sw - 16.0, 12, p_col.lightened(0.22))
 
 	# 2. Hover Telemetry Readout (top-left pill inside 3D viewport)
 	var hover_text := _build_hover_text()
@@ -1298,19 +1515,24 @@ func _build_hover_text() -> String:
 			]
 	if _hovered_zone_id >= 0 and _summary_by_id.has(_hovered_zone_id):
 		var z: Dictionary = _summary_by_id[_hovered_zone_id]
+		var ruin_view: Dictionary = GameState.get_zone_ruin_view(_hovered_zone_id)
+		var ruin_suffix := ""
+		if not ruin_view.is_empty():
+			ruin_suffix = " · 🏛 %s" % str(ruin_view.get("name", "远古遗迹"))
 		if bool(z.get("known", false)):
 			var metric_part := ""
 			if view_mode != "natural":
 				metric_part = " · %s %s" % [OVERLAY_NAMES.get(view_mode, view_mode), _value_text(_zone_metric_value(z))]
-			return "区域 #%02d · %s · %.1f℃ · 辐射 %.2f%s · 人口 %d · 设施 %d" % [
+			return "区域 #%02d · %s · %.1f℃ · 辐射 %.2f%s · 人口 %d · 设施 %d%s" % [
 				_hovered_zone_id, str(z.get("terrain", "未知")),
 				float(z.get("temp", 0.0)), float(z.get("rad", 0.0)),
 				metric_part, int(z.get("population", 0)), int(z.get("buildings", 0)),
+				ruin_suffix,
 			]
 		elif bool(z.get("terrain_known", false)):
-			return "区域 #%02d · 记忆地形 %s（当前无人口覆盖，实时环境未知）" % [_hovered_zone_id, str(z.get("terrain", "未知"))]
+			return "区域 #%02d · 记忆地形 %s（当前无人口覆盖，实时环境未知）%s" % [_hovered_zone_id, str(z.get("terrain", "未知")), ruin_suffix]
 		else:
-			return "区域 #%02d · 未知星域（点击后可从相邻驻点派队勘探）" % _hovered_zone_id
+			return "区域 #%02d · 未知星域（点击后可从相邻驻点派队勘探）%s" % [_hovered_zone_id, ruin_suffix]
 	return ""
 
 

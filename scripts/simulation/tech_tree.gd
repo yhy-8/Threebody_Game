@@ -152,11 +152,25 @@ func _init_default_techs(p_config: Dictionary) -> void:
 	add_node(_make_node("high_alloy", "高强度合金", "极端条件下仍保持结构完整性的特种合金。", "所有建筑耐久度上限翻倍，热/辐射抗性+30%。",
 		{"applied": 250}, {"iron": 800, "copper": 200, "rare_mineral": 50}, {"population": 300},
 		["material_science"], 3, 1, "applied"))
+	add_node(_make_node("geothermal_power", "地壳深钻与地热", "钻探地壳深部热流，在永夜与大气塌缩期持续提供热电。", "解锁地热深井电站建造，持续发电并温暖所在区域。",
+		{"applied": 210}, {"iron": 220, "copper": 80}, {"population": 180},
+		["deep_shelter", "power_plant"], 3, 2, "applied"))
+	add_node(_make_node("orbital_flight", "火箭与轨道航天", "突破第一宇宙速度的运载火箭与天基遥测系统。", "解锁轨道发射中心建造，可将遥测卫星送入近地环绕轨道。",
+		{"applied": 260, "theoretical": 80}, {"iron": 320, "copper": 140, "rare_mineral": 20}, {"population": 260},
+		["observatory", "power_plant", "material_science"], 3, 3, "applied"))
 
 	# ── Tier 4 ────────────────────────────────────────
 	add_node(_make_node("nuclear_fusion", "可控核聚变", "人造恒星级别的能量来源。", "解锁可建造的聚变反应堆，为文明提供大规模电力。",
 		{"theoretical": 500, "applied": 300}, {"iron": 3000, "copper": 1000, "rare_mineral": 500}, {"population": 800},
 		["academy"], 4, 0, "theoretical"))
+
+	# ── Tier 5 ────────────────────────────────────────
+	add_node(_make_node("planetary_propulsion", "重聚变行星推进", "移山计划巨构工程，以等离子喷流撼动整颗星球。", "解锁重聚变行星发动机与赤道自转扭矩站，可直接调控行星轨道与自转。",
+		{"theoretical": 650, "applied": 420}, {"iron": 1800, "copper": 650, "rare_mineral": 250}, {"population": 600},
+		["nuclear_fusion", "orbital_flight", "high_alloy"], 5, 0, "theoretical"))
+	add_node(_make_node("gravitational_navigation", "多体引力领航", "融合混沌预测与行星发动机阵列的全域领航系统。", "解锁『恒温带锚定（驯服三体）』与『星际远航（流浪行星）』终极轨道模式。",
+		{"theoretical": 800, "applied": 450}, {"iron": 1200, "copper": 800, "rare_mineral": 300}, {"population": 700},
+		["planetary_propulsion", "chaos_prediction"], 5, 1, "theoretical"))
 
 
 func _make_node(p_id: String, p_name: String, p_desc: String, p_effect: String,

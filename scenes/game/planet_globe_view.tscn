@@ -56,6 +56,12 @@ unique_name_in_owner = true
 [node name="OperationsRoot3D" type="Node3D" parent="ViewportContainer/SubViewport/World3D/PlanetRoot"]
 unique_name_in_owner = true
 
+[node name="RuinRoot3D" type="Node3D" parent="ViewportContainer/SubViewport/World3D/PlanetRoot"]
+unique_name_in_owner = true
+
+[node name="OrbitalRoot3D" type="Node3D" parent="ViewportContainer/SubViewport/World3D"]
+unique_name_in_owner = true
+
 [node name="Camera3D" type="Camera3D" parent="ViewportContainer/SubViewport/World3D"]
 unique_name_in_owner = true
 position = Vector3(0, 8, 24)

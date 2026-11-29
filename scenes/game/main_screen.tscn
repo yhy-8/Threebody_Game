@@ -58,10 +58,10 @@ theme_override_font_sizes/font_size = 15
 [node name="SpeedSlider" type="HSlider" parent="Toolbar"]
 unique_name_in_owner = true
 layout_mode = 2
-custom_minimum_size = Vector2(150, 48)
-max_value = 3.0
+custom_minimum_size = Vector2(146, 48)
+max_value = 4.0
 step = 1.0
-tick_count = 4
+tick_count = 5
 ticks_on_borders = true
 
 [node name="SpeedValueLabel" type="Label" parent="Toolbar"]
@@ -163,6 +163,43 @@ layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 10
 
+[node name="SurvivalCompassCard" type="PanelContainer" parent="PanelContainer/LeftHud/LeftScroll/LeftVBox"]
+unique_name_in_owner = true
+layout_mode = 2
+
+[node name="CompassVBox" type="VBoxContainer" parent="PanelContainer/LeftHud/LeftScroll/LeftVBox/SurvivalCompassCard"]
+layout_mode = 2
+theme_override_constants/separation = 5
+
+[node name="CompassPhaseLabel" type="Label" parent="PanelContainer/LeftHud/LeftScroll/LeftVBox/SurvivalCompassCard/CompassVBox"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "🧭 文明行动罗盘 · 求生第一步"
+theme_override_colors/font_color = Color(0.42, 0.94, 0.72, 1)
+theme_override_font_sizes/font_size = 13
+
+[node name="CompassTitleLabel" type="Label" parent="PanelContainer/LeftHud/LeftScroll/LeftVBox/SurvivalCompassCard/CompassVBox"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "建造藻类采集营地，稳住百人口粮线"
+autowrap_mode = 2
+theme_override_colors/font_color = Color(0.96, 0.98, 1.0, 1)
+theme_override_font_sizes/font_size = 15
+
+[node name="CompassWhyLabel" type="Label" parent="PanelContainer/LeftHud/LeftScroll/LeftVBox/SurvivalCompassCard/CompassVBox"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "聚落每天消耗 10 份食物！先在首都建造采集营地避免断粮。"
+autowrap_mode = 2
+theme_override_colors/font_color = Color(0.72, 0.82, 0.94, 1)
+theme_override_font_sizes/font_size = 13
+
+[node name="CompassActionButton" type="Button" parent="PanelContainer/LeftHud/LeftScroll/LeftVBox/SurvivalCompassCard/CompassVBox"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(0, 34)
+text = "🏗 立即本地建造"
+
 [node name="EraObjectiveCard" type="PanelContainer" parent="PanelContainer/LeftHud/LeftScroll/LeftVBox"]
 unique_name_in_owner = true
 layout_mode = 2
@@ -224,6 +261,7 @@ layout_mode = 2
 theme_override_constants/separation = 6
 
 [node name="VitalHeader" type="Label" parent="PanelContainer/LeftHud/LeftScroll/LeftVBox"]
+unique_name_in_owner = true
 layout_mode = 2
 text = "▍生存与能源态势"
 theme_override_colors/font_color = Color(0.45, 0.84, 1.0, 1)
@@ -601,6 +639,26 @@ layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 10
 
+[node name="RuinStudyCard" type="PanelContainer" parent="PanelContainer/RightHud/RightLowerScroll/RightLowerVBox"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+
+[node name="RuinStudyVBox" type="VBoxContainer" parent="PanelContainer/RightHud/RightLowerScroll/RightLowerVBox/RuinStudyCard"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/separation = 5
+
+[node name="AstrodynamicsQuickCard" type="PanelContainer" parent="PanelContainer/RightHud/RightLowerScroll/RightLowerVBox"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+
+[node name="AstrodynamicsQuickVBox" type="VBoxContainer" parent="PanelContainer/RightHud/RightLowerScroll/RightLowerVBox/AstrodynamicsQuickCard"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/separation = 5
+
 [node name="SelectedFacilityTitle" type="Label" parent="PanelContainer/RightHud/RightLowerScroll/RightLowerVBox"]
 layout_mode = 2
 text = "▍地表设施快控"
@@ -676,8 +734,9 @@ layout_mode = 2
 theme_override_constants/separation = 6
 
 [node name="SkyTitle" type="Label" parent="PanelContainer/RightHud/RightLowerScroll/RightLowerVBox"]
+unique_name_in_owner = true
 layout_mode = 2
-text = "▍当地天球坐标"
+text = "▍三体天象与恒星动态"
 theme_override_colors/font_color = Color(0.45, 0.84, 1.0, 1)
 theme_override_font_sizes/font_size = 15
 
@@ -918,14 +977,14 @@ theme_override_constants/separation = 10
 
 [node name="CapitalTitle" type="Label" parent="CapitalOverlay/CapitalVBox"]
 layout_mode = 2
-text = "第 0 天 · 确认文明发源地"
+text = "第 189 号轮回文明 · 恒纪元择地复苏"
 horizontal_alignment = 1
 theme_override_font_sizes/font_size = 26
 theme_override_colors/font_color = Color(0.62, 0.88, 1.0, 1)
 
 [node name="CapitalHint" type="Label" parent="CapitalOverlay/CapitalVBox"]
 layout_mode = 2
-text = "右侧 3D 行星以亮青色标出候选区，可自由旋转缩放观察；未知矿藏与未来轨道不参与排名。"
+text = "漫长的乱纪元暂告平息，三颗太阳退回温和距离。右侧 3D 母星以亮青色光环标出 3 处复苏候选地——请权衡地貌、温度与未知风险，点燃本轮文明的第一簇篝火。"
 horizontal_alignment = 1
 autowrap_mode = 2
 theme_override_colors/font_color = Color(0.68, 0.77, 0.92, 1)

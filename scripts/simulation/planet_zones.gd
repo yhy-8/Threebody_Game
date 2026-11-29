@@ -131,6 +131,7 @@ var target_start_temperature: float
 var target_peak_light: float
 var reference_mean_insolation: float = 0.0
 var climate_calibration_offset_c: float = 0.0
+var zone_heat_bonuses: Dictionary = {}
 var _neighbor_cache: Dictionary = {}
 
 
@@ -409,11 +410,13 @@ func _get_radiative_target(zone: PlanetZone, local_light: float, current_mean_li
 	var effective_flux_ratio := global_flux_ratio * lerpf(local_flux_ratio, 1.0, transport_fraction)
 	var radiating_temperature_k := REFERENCE_RADIATING_TEMPERATURE_K * pow(maxf(0.005, effective_flux_ratio), 0.25)
 	var terrain_modifier: float = TERRAIN_THERMAL_MODIFIER.get(zone.terrain_type, 0.0)
+	var artificial_heat: float = float(zone_heat_bonuses.get(zone.zone_id, 0.0))
 	return (
 		radiating_temperature_k - KELVIN_OFFSET
 		+ greenhouse_warming_c * atmosphere_mass
 		+ terrain_modifier
 		+ climate_calibration_offset_c
+		+ artificial_heat
 	)
 
 
@@ -633,6 +636,7 @@ func get_state() -> Dictionary:
 	result = {
 		"climate_model_version": CLIMATE_MODEL_VERSION,
 		"rotation_angle": rotation_angle,
+		"rotation_speed": rotation_speed,
 		"light_norm_divisor": light_norm_divisor,
 		"dark_side_scatter": dark_side_scatter,
 		"reference_mean_insolation": reference_mean_insolation,
@@ -646,6 +650,7 @@ func load_state(data: Dictionary) -> bool:
 	if int(data.get("climate_model_version", -1)) != CLIMATE_MODEL_VERSION:
 		return false
 	rotation_angle = float(data["rotation_angle"])
+	rotation_speed = float(data["rotation_speed"])
 	light_norm_divisor = float(data["light_norm_divisor"])
 	dark_side_scatter = float(data["dark_side_scatter"])
 	reference_mean_insolation = float(data["reference_mean_insolation"])

@@ -363,9 +363,9 @@ func _init_defaults(p_config: Dictionary) -> void:
 		"food": 300.0,
 	}
 	var max_storage_map: Dictionary = {
-		"iron": 5000.0, "copper": 3000.0, "rare_mineral": 1000.0,
-		"algae_fuel": 3000.0, "fossil_fuel": 3000.0, "electricity": 500.0,
-		"food": 8000.0,
+		"iron": 25000.0, "copper": 12000.0, "rare_mineral": 6000.0,
+		"algae_fuel": 10000.0, "fossil_fuel": 10000.0, "electricity": 2500.0,
+		"food": 20000.0,
 	}
 
 	if p_config.has("initial_entities") and p_config["initial_entities"].has("resources"):
@@ -860,6 +860,7 @@ func _power_priority(p_building_type: String) -> int:
 	var lifeline_types := [
 		"storage_vault", "large_storage_vault", "shelter", "deep_shelter", "radiation_shield",
 		"laboratory", "research_institute", "observatory_station", "academy",
+		"orbital_launch_pad", "planetary_engine", "equatorial_torque_ring",
 	]
 	return 0 if p_building_type in lifeline_types else 1
 
@@ -878,6 +879,13 @@ func _get_zone_yield(p_building: GameBuilding, p_zone_manager) -> float:
 		"algae_collector": return maxf(0.0, zone.algae_density)
 		"algae_foraging": return maxf(0.5, zone.algae_density)
 		"solar_array": return clampf(zone.light_intensity, 0.0, 1.0)
+		"geothermal_plant":
+			match zone.terrain_type:
+				"峡谷": return 1.35
+				"山地": return 1.25
+				"高原": return 1.15
+				"丘陵": return 1.0
+				_: return 0.80
 		"wind_turbine":
 			match zone.get_atmosphere_state():
 				"稳定气态": return 1.0

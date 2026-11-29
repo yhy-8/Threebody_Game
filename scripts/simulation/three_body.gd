@@ -2,11 +2,14 @@ class_name ThreeBodySimulation
 extends RefCounted
 ## 三体运动模拟器 — RK4 积分 + 轨迹记录 + 环境参数输出
 
+const AstrodynamicsScript = preload("res://scripts/simulation/astrodynamics_system.gd")
+
 const G: float = 1.0
 const TRAIL_LENGTH: int = 200
 
 var stars: Array = []
 var time_scale: float = 1.0
+var planet_thrust_acceleration: Vector3 = Vector3.ZERO
 var rng := RandomNumberGenerator.new()
 
 
@@ -158,12 +161,39 @@ func update(dt: float) -> void:
 		star.velocity = next_velocities[i]
 
 
-func _rk4_step(positions: Array, velocities: Array, masses: Array, dt: float, p_add_perturbation: bool) -> Dictionary:
-	var forces1: Array = _compute_forces(positions, masses)
-	var a1: Array = []
-	for i in forces1.size():
-		var m: float = masses[i]
-		a1.append(forces1[i] / m)
+func _compute_accelerations(positions: Array, velocities: Array, masses: Array,
+		p_mode: String = "", p_thrust_mag: float = 0.0, p_target_dist: float = 320.0) -> Array:
+	var forces: Array = _compute_forces(positions, masses)
+	var accels: Array = []
+	var planet_idx := -1
+	for i in forces.size():
+		accels.append(forces[i] / float(masses[i]))
+		if i < stars.size() and (stars[i] as StarData).is_planet:
+			planet_idx = i
+	if planet_idx >= 0:
+		if not p_mode.is_empty() and p_thrust_mag > 0.0:
+			var star_snapshots: Array = []
+			for i in positions.size():
+				if i == planet_idx:
+					continue
+				star_snapshots.append({
+					"mass": float(masses[i]),
+					"position": positions[i],
+					"velocity": velocities[i],
+				})
+			var dir := AstrodynamicsScript.compute_steering_direction(
+				p_mode, positions[planet_idx], velocities[planet_idx], star_snapshots, p_target_dist
+			)
+			accels[planet_idx] += dir * p_thrust_mag
+		elif planet_thrust_acceleration != Vector3.ZERO:
+			accels[planet_idx] += planet_thrust_acceleration
+	return accels
+
+
+func _rk4_step(positions: Array, velocities: Array, masses: Array, dt: float,
+		p_add_perturbation: bool, p_mode: String = "", p_thrust_mag: float = 0.0,
+		p_target_dist: float = 320.0) -> Dictionary:
+	var a1: Array = _compute_accelerations(positions, velocities, masses, p_mode, p_thrust_mag, p_target_dist)
 
 	# RK4 Step 2
 	var pos2: Array = []
@@ -171,10 +201,7 @@ func _rk4_step(positions: Array, velocities: Array, masses: Array, dt: float, p_
 	for i in positions.size():
 		pos2.append(positions[i] + velocities[i] * (dt / 2.0))
 		v2_temp.append(velocities[i] + a1[i] * (dt / 2.0))
-	var forces2: Array = _compute_forces(pos2, masses)
-	var a2: Array = []
-	for i in forces2.size():
-		a2.append(forces2[i] / masses[i])
+	var a2: Array = _compute_accelerations(pos2, v2_temp, masses, p_mode, p_thrust_mag, p_target_dist)
 
 	# RK4 Step 3
 	var pos3: Array = []
@@ -182,25 +209,21 @@ func _rk4_step(positions: Array, velocities: Array, masses: Array, dt: float, p_
 	for i in positions.size():
 		pos3.append(positions[i] + v2_temp[i] * (dt / 2.0))
 		v3_temp.append(velocities[i] + a2[i] * (dt / 2.0))
-	var forces3: Array = _compute_forces(pos3, masses)
-	var a3: Array = []
-	for i in forces3.size():
-		a3.append(forces3[i] / masses[i])
+	var a3: Array = _compute_accelerations(pos3, v3_temp, masses, p_mode, p_thrust_mag, p_target_dist)
 
 	# RK4 Step 4
 	var pos4: Array = []
+	var v4_temp: Array = []
 	for i in positions.size():
 		pos4.append(positions[i] + v3_temp[i] * dt)
-	var forces4: Array = _compute_forces(pos4, masses)
-	var a4: Array = []
-	for i in forces4.size():
-		a4.append(forces4[i] / masses[i])
+		v4_temp.append(velocities[i] + a3[i] * dt)
+	var a4: Array = _compute_accelerations(pos4, v4_temp, masses, p_mode, p_thrust_mag, p_target_dist)
 
 	var next_positions: Array = []
 	var next_velocities: Array = []
 	for i in positions.size():
 		var avg_a: Vector3 = (a1[i] + 2.0 * a2[i] + 2.0 * a3[i] + a4[i]) / 6.0
-		var avg_v: Vector3 = (velocities[i] + 2.0 * v2_temp[i] + 2.0 * v3_temp[i] + (velocities[i] + a3[i] * dt)) / 6.0
+		var avg_v: Vector3 = (velocities[i] + 2.0 * v2_temp[i] + 2.0 * v3_temp[i] + v4_temp[i]) / 6.0
 		var perturbation := Vector3.ZERO
 		if p_add_perturbation:
 			perturbation = Vector3(
@@ -214,6 +237,8 @@ func _rk4_step(positions: Array, velocities: Array, masses: Array, dt: float, p_
 
 
 func predict_trajectories(p_steps: int, p_dt: float) -> Array:
+	var saved_thrust := planet_thrust_acceleration
+	planet_thrust_acceleration = Vector3.ZERO
 	var positions: Array = []
 	var velocities: Array = []
 	var masses: Array = []
@@ -225,6 +250,29 @@ func predict_trajectories(p_steps: int, p_dt: float) -> Array:
 		trajectories.append([])
 	for _step in maxi(0, p_steps):
 		var next_state: Dictionary = _rk4_step(positions, velocities, masses, p_dt, false)
+		positions = next_state["positions"]
+		velocities = next_state["velocities"]
+		for index in positions.size():
+			trajectories[index].append(positions[index])
+	planet_thrust_acceleration = saved_thrust
+	return trajectories
+
+
+func predict_steered_trajectories(p_steps: int, p_dt: float, p_mode: String,
+		p_thrust_mag: float, p_target_dist: float = 320.0) -> Array:
+	if p_mode.is_empty() or p_mode == "off" or p_thrust_mag <= 0.00001:
+		return predict_trajectories(p_steps, p_dt)
+	var positions: Array = []
+	var velocities: Array = []
+	var masses: Array = []
+	var trajectories: Array = []
+	for star in stars:
+		positions.append(star.position)
+		velocities.append(star.velocity)
+		masses.append(star.mass)
+		trajectories.append([])
+	for _step in maxi(0, p_steps):
+		var next_state: Dictionary = _rk4_step(positions, velocities, masses, p_dt, false, p_mode, p_thrust_mag, p_target_dist)
 		positions = next_state["positions"]
 		velocities = next_state["velocities"]
 		for index in positions.size():

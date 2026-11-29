@@ -7,7 +7,7 @@ signal developer_mode_changed(enabled: bool)
 signal scenario_phase_changed(new_phase: String, transition_day: float)
 
 const SETTINGS_PATH := "res://settings.json"
-const SAVE_SCHEMA_VERSION := 11
+const SAVE_SCHEMA_VERSION := 12
 const REAL_SECONDS_PER_GAME_DAY := 10.0
 const FIXED_SIMULATION_STEP_DAYS := 0.02
 const MAX_SIMULATION_SUBSTEPS := 512
@@ -39,6 +39,9 @@ const ExplorationSystemScript = preload("res://scripts/simulation/exploration_sy
 const OpeningGuidanceControllerScript = preload("res://scripts/guidance/opening_guidance_controller.gd")
 const CivilizationObjectivesScript = preload("res://scripts/simulation/civilization_objectives.gd")
 const CivilizationEventSystemScript = preload("res://scripts/simulation/civilization_event_system.gd")
+const CelestialPhenomenonSystemScript = preload("res://scripts/simulation/celestial_phenomenon_system.gd")
+const RuinArchaeologySystemScript = preload("res://scripts/simulation/ruin_archaeology_system.gd")
+const AstrodynamicsSystemScript = preload("res://scripts/simulation/astrodynamics_system.gd")
 
 # ── 子系统引用 ──
 var environment       ## ThreeBodySimulation
@@ -66,6 +69,9 @@ var exploration_system  ## ExplorationSystem
 var opening_guidance  ## OpeningGuidanceController
 var civilization_objectives  ## CivilizationObjectives
 var civilization_events  ## CivilizationEventSystem
+var celestial_phenomena  ## CelestialPhenomenonSystem
+var ruin_archaeology     ## RuinArchaeologySystem
+var astrodynamics        ## AstrodynamicsSystem
 
 # ── 游戏状态 ────────────────────────────────────────
 var game_time: float = 0.0
@@ -92,7 +98,7 @@ var _env_config: Dictionary = {}
 var _research_config: Dictionary = {}
 var _storage_damage_config: Dictionary = {}
 var _time_scale_min: float = 0.1
-var _time_scale_max: float = 10.0
+var _time_scale_max: float = 20.0
 
 # ── UI 显示数据 ─────────────────────────────────────
 var research_output_rate: Dictionary = {
@@ -137,7 +143,7 @@ func new_game(p_universe_name: String, p_config: Dictionary = {}, p_scenario_sna
 	_storage_damage_config = config.get("storage_damage", {})
 	var sim_config: Dictionary = config.get("simulation", {})
 	_time_scale_min = sim_config.get("time_scale_min", 0.1)
-	_time_scale_max = sim_config.get("time_scale_max", 10.0)
+	_time_scale_max = sim_config.get("time_scale_max", 20.0)
 
 	environment = ThreeBodySimScript.new()
 	scenario_manager = ScenarioManagerScript.new()
@@ -155,6 +161,9 @@ func new_game(p_universe_name: String, p_config: Dictionary = {}, p_scenario_sna
 		reset()
 		return false
 	environmental_hazard_system = EnvironmentalHazardSystemScript.new()
+	celestial_phenomena = CelestialPhenomenonSystemScript.new()
+	ruin_archaeology = RuinArchaeologySystemScript.new()
+	astrodynamics = AstrodynamicsSystemScript.new()
 
 	game_started = true
 	game_over = false
@@ -168,6 +177,9 @@ func new_game(p_universe_name: String, p_config: Dictionary = {}, p_scenario_sna
 	if not _initialize_regional_systems_new(p_opening_options):
 		reset()
 		return false
+	celestial_phenomena.calibrate_reference(environment.get_stars_data(), environment.get_planet_position())
+	ruin_archaeology.initialize_ruins(seed, planet_zones, settlement_system.candidate_views)
+	astrodynamics.update_step(0.0, 0.0, environment, scenario_manager, planet_zones, entities, knowledge_system, tech_tree)
 	_update_observation_systems(0.0, 0.0)
 	_add_event("system", "宇宙已建立", "文明尚未选择发源地，时间保持在第0天。", "info")
 	EventBus.game_started.emit(universe_name)
@@ -209,6 +221,9 @@ func reset() -> void:
 	opening_guidance = null
 	civilization_objectives = null
 	civilization_events = null
+	celestial_phenomena = null
+	ruin_archaeology = null
+	astrodynamics = null
 	_progression_accumulator = 0.0
 	research_output_rate = {"basic": 0.0, "applied": 0.0, "theoretical": 0.0}
 	event_log.clear()
@@ -390,6 +405,13 @@ func get_civilization_context() -> Dictionary:
 		"observatory_running": "observatory_station" in operating_types,
 		"laboratory_running": "laboratory" in operating_types,
 		"fusion_reactor_running": "fusion_reactor" in operating_types,
+		"geothermal_plant_running": "geothermal_plant" in operating_types,
+		"planetary_engine_running": "planetary_engine" in operating_types,
+		"online_satellites": satellite_network.satellites.size() if satellite_network != null else 0,
+		"phenomenon_id": celestial_phenomena.current_phenomenon_id if celestial_phenomena != null else "calm_single_sun",
+		"ruins_excavated": ruin_archaeology.get_excavated_count() if ruin_archaeology != null else 0,
+		"victory_achieved": astrodynamics.victory_achieved if astrodynamics != null else false,
+		"habitable_stabilized_days": astrodynamics.habitable_stabilized_days if astrodynamics != null else 0.0,
 		"shelter_capacity": shelter_capacity,
 		"settlement_count": settlement_count,
 		"damaged_building_count": damaged_count,
@@ -1220,9 +1242,10 @@ func auto_assign_zone_workers(p_zone_id: int) -> Dictionary:
 func _worker_priority(p_building_type: String) -> int:
 	var order := {
 		"algae_foraging": 0, "farm": 1, "algae_collector": 2,
-		"algae_power_plant": 3, "solar_array": 4, "wind_turbine": 4, "fossil_power_plant": 5, "fusion_reactor": 6,
+		"algae_power_plant": 3, "geothermal_plant": 3, "solar_array": 4, "wind_turbine": 4, "fossil_power_plant": 5,
+		"fusion_reactor": 6, "planetary_engine": 6, "equatorial_torque_ring": 6,
 		"iron_mine": 7, "copper_mine": 8, "rare_mine": 9, "fossil_mine": 10,
-		"research_institute": 11, "laboratory": 12, "field_laboratory": 12, "observatory_station": 13, "academy": 14,
+		"research_institute": 11, "laboratory": 12, "field_laboratory": 12, "observatory_station": 13, "orbital_launch_pad": 13, "academy": 14,
 		"shelter": 15, "deep_shelter": 16, "storage_vault": 17, "large_storage_vault": 18,
 		"radiation_shield": 19,
 	}
@@ -1302,6 +1325,20 @@ func record_local_observation(p_zone_id: int, p_phenomenon_id: String = "celesti
 		quality = 0.52
 	elif phenomenon == "material_heating":
 		quality = 0.50
+	var sky_bonus_tag := ""
+	if celestial_phenomena != null:
+		var phen_view: Dictionary = celestial_phenomena.get_public_view(false)
+		if phenomenon == "celestial_motion":
+			var ab := float(phen_view.get("astrometry_bonus", 0.0))
+			if ab > 0.01:
+				quality = clampf(quality + ab * 0.45, 0.25, 1.0)
+				sky_bonus_tag = "（受「%s」加持，观测精度提升）" % str(phen_view.get("name", ""))
+		elif phenomenon == "material_heating":
+			var hb := float(phen_view.get("heat_trial_bonus", 0.0))
+			if absf(hb) > 0.01:
+				quality = clampf(quality + hb * 0.45, 0.25, 1.0)
+				if hb > 0.0:
+					sky_bonus_tag = "（受「%s」高温加持，热试效率提升）" % str(phen_view.get("name", ""))
 	var result: Dictionary = discovery_system.record_observation(
 		"zone-%d" % p_zone_id, phenomenon, {"duration": 1.0}, quality
 	)
@@ -1320,8 +1357,8 @@ func record_local_observation(p_zone_id: int, p_phenomenon_id: String = "celesti
 			var node_view: Dictionary = knowledge_system.get_node_view(target_id)
 			if not node_view.is_empty():
 				target_name = "%s（%s）" % [str(node_view.get("display_name", target_id)), str(node_view.get("state_name", ""))]
-		result["message"] = "区域 #%02d 完成「%s」，线索已汇入：%s" % [
-			p_zone_id, phenomenon_names.get(phenomenon, phenomenon), target_name,
+		result["message"] = "区域 #%02d 完成「%s」%s，线索已汇入：%s" % [
+			p_zone_id, phenomenon_names.get(phenomenon, phenomenon), sky_bonus_tag, target_name,
 		]
 	state_updated.emit()
 	return result
@@ -1487,6 +1524,23 @@ func _advance_simulation(p_game_days_dt: float) -> void:
 		dehydrated = (decision_manager.current_state == decision_manager.CivilizationState.DEHYDRATED)
 
 	environment.time_scale = 1.0
+	if astrodynamics != null:
+		var astro_step: Dictionary = astrodynamics.update_step(
+			p_game_days_dt, game_time, environment, scenario_manager,
+			planet_zones, entities, knowledge_system, tech_tree
+		)
+		var victory_info: Dictionary = astro_step.get("triggered_victory", {})
+		if not victory_info.is_empty():
+			paused = true
+			_add_event(
+				"victory",
+				str(victory_info.get("title", "文明终极丰碑达成")),
+				str(victory_info.get("epilogue", "")),
+				"critical",
+				"",
+				"grand-victory:%s" % str(victory_info.get("type", "victory"))
+			)
+			EventBus.game_paused.emit(true)
 	scenario_manager.update(game_time, p_game_days_dt)
 	if environment.has_collision():
 		_end_game("天体发生碰撞，文明毁灭")
@@ -1494,6 +1548,32 @@ func _advance_simulation(p_game_days_dt: float) -> void:
 
 	var stars_data: Array = environment.get_stars_data()
 	var planet_position: Vector3 = environment.get_planet_position()
+	if celestial_phenomena != null:
+		var sky_step: Dictionary = celestial_phenomena.update(stars_data, planet_position, game_time)
+		if bool(sky_step.get("changed", false)):
+			var p_def: Dictionary = sky_step.get("definition", {})
+			var p_id := str(sky_step.get("phenomenon_id", ""))
+			if bool(sky_step.get("first_time", false)) and discovery_system != null and p_def.has("discovery"):
+				var p_disc: Dictionary = p_def["discovery"]
+				var target_nid := str(p_disc.get("node_id", ""))
+				if not target_nid.is_empty():
+					discovery_system.submit_contribution({
+						"source_id": "phenomenon-first:%s" % p_id,
+						"source_type": "phenomenon",
+						"target_node_id": target_nid,
+						"clue_strength": float(p_disc.get("clue", 0.2)),
+						"evidence": (p_disc.get("evidence", {}) as Dictionary).duplicate(true),
+						"tags": ["sky_phenomenon"],
+					})
+			if str(p_def.get("severity", "calm")) in ["warning", "critical"] and settlement_system != null and settlement_system.capital_zone_id >= 0:
+				_add_event(
+					"sky",
+					"天象异动：%s" % str(p_def.get("name", p_id)),
+					str(p_def.get("summary", "")),
+					"critical" if str(p_def.get("severity", "")) == "critical" else "important",
+					"auto_pause_critical" if p_id in ["tri_solar_inferno", "eternal_night", "tri_solar_syzygy"] else "",
+					"sky-phenomenon:%s:day%d" % [p_id, int(floor(game_time))]
+				)
 
 	planet_zones.update(p_game_days_dt, 1.0, stars_data, planet_position)
 
@@ -1782,19 +1862,28 @@ func _process_research_output(p_game_days_dt: float) -> void:
 		frame_output["basic"] = frame_output["basic"] + output_rate
 		tech_tree.produce_research("basic", output_rate * p_game_days_dt)
 
-	# 实验室产出
+	# 实验室产出（兼产少量理论科研洞察，支撑中期动力学与计算突破）
 	var labs: Array = entities.get_buildings_by_type("laboratory")
 	for lab_item in labs:
 		var building = lab_item
 		var output_rate: float = entities.get_research_building_rate(building, lab_output)
 		frame_output["applied"] = frame_output["applied"] + output_rate
 		tech_tree.produce_research("applied", output_rate * p_game_days_dt)
+		var lab_theory_rate: float = entities.get_research_building_rate(building, 0.25)
+		frame_output["theoretical"] = frame_output["theoretical"] + lab_theory_rate
+		tech_tree.produce_research("theoretical", lab_theory_rate * p_game_days_dt)
 	# 无电实验工坊产出较低的应用科研，保证电力科技之前存在可行设施
 	var field_lab_output: float = _research_config.get("field_laboratory_output_per_day", 0.8)
 	for field_item in entities.get_buildings_by_type("field_laboratory"):
 		var field_rate: float = entities.get_research_building_rate(field_item, field_lab_output)
 		frame_output["applied"] = frame_output["applied"] + field_rate
 		tech_tree.produce_research("applied", field_rate * p_game_days_dt)
+	# 天文观测站产出天体物理理论科研，避免知识院解锁前的理论断档
+	var obs_theory_output: float = _research_config.get("observatory_theory_output_per_day", 0.65)
+	for obs_item in entities.get_buildings_by_type("observatory_station"):
+		var obs_rate: float = entities.get_research_building_rate(obs_item, obs_theory_output)
+		frame_output["theoretical"] = frame_output["theoretical"] + obs_rate
+		tech_tree.produce_research("theoretical", obs_rate * p_game_days_dt)
 
 	# 科学院产出
 	var academies: Array = entities.get_buildings_by_type("academy")
@@ -2020,6 +2109,7 @@ func get_state() -> Dictionary:
 		"decision": decision_manager.get_state(),
 		"planet_zones": {
 			"rotation_angle": planet_zones.rotation_angle,
+			"rotation_speed": planet_zones.rotation_speed,
 			"zones_summary": get_public_zone_summaries(),
 		},
 		"scenario": scenario_manager.get_rule_state(game_time),
@@ -2027,6 +2117,10 @@ func get_state() -> Dictionary:
 		"environmental_hazards": environmental_hazard_system.get_public_state(entities, settlement_system),
 		"civilization_objectives": get_objectives_view(),
 		"civilization_event": get_pending_civilization_event(),
+		"celestial_phenomena": celestial_phenomena.get_public_view(can_access_starmap()) if celestial_phenomena != null else {},
+		"visible_ruins": get_visible_ruin_markers(),
+		"astrodynamics": astrodynamics.get_public_view(entities, planet_zones, satellite_network, knowledge_system, tech_tree, developer_mode) if astrodynamics != null else {},
+		"survival_compass": get_survival_compass_view(),
 		"recent_events": get_recent_events(20),
 	}
 	return result
@@ -2086,6 +2180,9 @@ func to_dict() -> Dictionary:
 		"environmental_hazards": environmental_hazard_system.get_state(),
 		"civilization_objectives": civilization_objectives.get_state(),
 		"civilization_events": civilization_events.get_state(),
+		"celestial_phenomena": celestial_phenomena.get_state(),
+		"ruin_archaeology": ruin_archaeology.get_state(),
+		"astrodynamics": astrodynamics.get_state(),
 		"event_log": {
 			"state_version": 1,
 			"next_event_id": _next_event_id,
@@ -2105,7 +2202,8 @@ func validate_serialized_state(data) -> bool:
 		"settlement", "regional_logistics", "region_operations", "exploration", "opening_guidance",
 		"decision", "planet_zones", "config", "research_output_rate", "scenario",
 		"observation_network", "satellite_network", "hazard_forecasts",
-		"environmental_hazards", "civilization_objectives", "civilization_events", "event_log",
+		"environmental_hazards", "civilization_objectives", "civilization_events",
+		"celestial_phenomena", "ruin_archaeology", "astrodynamics", "event_log",
 	]:
 		if not data.get(required_section, null) is Dictionary:
 			return false
@@ -2176,7 +2274,7 @@ func validate_serialized_state(data) -> bool:
 	):
 		return false
 	for climate_value in [
-		"rotation_angle", "light_norm_divisor", "dark_side_scatter",
+		"rotation_angle", "rotation_speed", "light_norm_divisor", "dark_side_scatter",
 		"reference_mean_insolation", "climate_calibration_offset_c",
 	]:
 		if not zones_data.has(climate_value):
@@ -2223,6 +2321,18 @@ func validate_serialized_state(data) -> bool:
 	if int(data["civilization_objectives"].get("state_version", -1)) != CivilizationObjectivesScript.STATE_VERSION:
 		return false
 	if int(data["civilization_events"].get("state_version", -1)) != CivilizationEventSystemScript.STATE_VERSION:
+		return false
+	if (
+		int(data["celestial_phenomena"].get("state_version", -1)) != CelestialPhenomenonSystemScript.STATE_VERSION
+		or not data["celestial_phenomena"].get("witnessed_ids", null) is Array
+		or not data["celestial_phenomena"].get("phenomenon_history", null) is Array
+		or int(data["ruin_archaeology"].get("state_version", -1)) != RuinArchaeologySystemScript.STATE_VERSION
+		or not data["ruin_archaeology"].get("ruins_by_zone", null) is Dictionary
+		or not data["ruin_archaeology"].get("deciphered_chronicles", null) is Array
+		or int(data["astrodynamics"].get("state_version", -1)) != AstrodynamicsSystemScript.STATE_VERSION
+		or not data["astrodynamics"].get("current_thrust_vector", null) is Dictionary
+		or not data["astrodynamics"].get("launched_satellite_orbits", null) is Array
+	):
 		return false
 	if (
 		not data["civilization_objectives"].get("completed_ids", null) is Array
@@ -2335,7 +2445,7 @@ func from_dict(data: Dictionary) -> bool:
 	universe_name = str(data["universe_name"])
 	observed_zone_id = int(data["observed_zone_id"])
 	game_started = true
-	time_scale = clampf(float(data["time_scale"]), 0.1, 10.0)
+	time_scale = clampf(float(data["time_scale"]), 0.1, 20.0)
 	_simulation_accumulator = clampf(float(data["simulation_accumulator"]), 0.0, FIXED_SIMULATION_STEP_DAYS)
 	last_autosave_day = int(data["last_autosave_day"])
 	var saved_rates: Dictionary = data["research_output_rate"]
@@ -2348,7 +2458,7 @@ func from_dict(data: Dictionary) -> bool:
 	_storage_damage_config = config.get("storage_damage", {})
 	var sim_config: Dictionary = config.get("simulation", {})
 	_time_scale_min = sim_config.get("time_scale_min", 0.1)
-	_time_scale_max = sim_config.get("time_scale_max", 10.0)
+	_time_scale_max = sim_config.get("time_scale_max", 20.0)
 	time_scale = clampf(time_scale, _time_scale_min, _time_scale_max)
 
 	environment = ThreeBodySimScript.new()
@@ -2445,6 +2555,16 @@ func from_dict(data: Dictionary) -> bool:
 	civilization_events = CivilizationEventSystemScript.new()
 	if not civilization_events.load_state(data["civilization_events"]):
 		return false
+	celestial_phenomena = CelestialPhenomenonSystemScript.new()
+	if not celestial_phenomena.load_state(data["celestial_phenomena"]):
+		return false
+	ruin_archaeology = RuinArchaeologySystemScript.new()
+	if not ruin_archaeology.load_state(data["ruin_archaeology"]):
+		return false
+	astrodynamics = AstrodynamicsSystemScript.new()
+	if not astrodynamics.load_state(data["astrodynamics"]):
+		return false
+	environment.planet_thrust_acceleration = astrodynamics.current_thrust_vector
 	_progression_accumulator = 0.0
 	var saved_event_log: Dictionary = data["event_log"]
 	event_log = (saved_event_log["entries"] as Array).duplicate(true)
@@ -2459,7 +2579,7 @@ func from_dict(data: Dictionary) -> bool:
 func _default_config() -> Dictionary:
 	var result: Dictionary
 	result = {
-		"simulation": {"time_scale_min": 0.1, "time_scale_max": 10.0},
+		"simulation": {"time_scale_min": 0.1, "time_scale_max": 20.0},
 		"environment": {
 			"rotation_speed": 15.0, "dark_side_scatter": 0.05,
 			"target_start_temp": 20.0, "target_peak_light": 0.85,
@@ -2640,3 +2760,366 @@ func get_public_orbit_prediction(p_requested_steps: int, p_dt: float) -> Array:
 	if satellite_data.get("spatial_coverage", 0.0) >= 0.6:
 		allowed_steps = 160
 	return environment.predict_trajectories(mini(maxi(0, p_requested_steps), allowed_steps), p_dt)
+
+
+func get_public_steered_orbit_prediction(p_requested_steps: int, p_dt: float, p_preview_mode: String = "") -> Array:
+	if environment == null or astrodynamics == null or entities == null:
+		return []
+	var mode: String = p_preview_mode if not p_preview_mode.is_empty() else str(astrodynamics.orbital_mode)
+	if mode.is_empty() or mode == "off":
+		return []
+	var allowed_steps := 160
+	if not developer_mode:
+		if hazard_forecast_service == null:
+			return []
+		var snapshot: Dictionary = hazard_forecast_service.get_public_snapshot()
+		var level: int = int(snapshot.get("level", HazardForecastServiceScript.ForecastLevel.NONE))
+		var has_prop_gate: bool = (knowledge_system != null and bool(knowledge_system.has_capability("planetary_propulsion"))) or (tech_tree != null and bool(tech_tree.is_unlocked("planetary_propulsion")))
+		if level < HazardForecastServiceScript.ForecastLevel.REGIONAL_RISK and not has_prop_gate:
+			return []
+		allowed_steps = 48
+		if (knowledge_system != null and knowledge_system.has_capability("chaos_prediction")) or (tech_tree != null and tech_tree.is_unlocked("chaos_prediction")):
+			allowed_steps = 100
+		if satellite_network != null and float(satellite_network.get_public_infrastructure().get("spatial_coverage", 0.0)) >= 0.5:
+			allowed_steps = 160
+	var nav_mult := 1.25 if (
+		(knowledge_system != null and knowledge_system.has_capability("gravitational_navigation"))
+		or (tech_tree != null and tech_tree.is_unlocked("gravitational_navigation"))
+	) else 1.0
+	var thrust_mag: float = float(astrodynamics.current_thrust_accel)
+	if thrust_mag <= 0.00001:
+		var engines: int = maxi(1, int(astrodynamics._count_built_engines(entities)))
+		thrust_mag = float(engines) * AstrodynamicsSystemScript.ACCEL_PER_ENGINE_UNIT * nav_mult
+	return environment.predict_steered_trajectories(
+		mini(maxi(0, p_requested_steps), allowed_steps),
+		p_dt,
+		mode,
+		thrust_mag,
+		AstrodynamicsSystemScript.HABITABLE_TARGET_DISTANCE
+	)
+
+
+func get_zone_ruin_view(p_zone_id: int) -> Dictionary:
+	if ruin_archaeology == null:
+		return {}
+	return ruin_archaeology.get_public_ruin_for_zone(p_zone_id, settlement_system, knowledge_system, developer_mode)
+
+
+func get_visible_ruin_markers() -> Array:
+	if ruin_archaeology == null:
+		return []
+	return ruin_archaeology.get_visible_ruin_markers(settlement_system, knowledge_system, developer_mode)
+
+
+func excavate_zone_ruin(p_zone_id: int) -> Dictionary:
+	if ruin_archaeology == null or entities == null or settlement_system == null:
+		return {"success": false, "message": "遗迹考古系统尚未初始化"}
+	var result: Dictionary = ruin_archaeology.excavate_ruin(
+		p_zone_id, game_time, settlement_system, knowledge_system,
+		entities, regional_logistics, discovery_system, developer_mode
+	)
+	if result.get("success", false):
+		var chron: Dictionary = result.get("chronicle", {})
+		_add_event(
+			"archaeology",
+			"前代遗迹破译：%s" % str(chron.get("ruin_name", "远古遗迹")),
+			"%s —— %s" % [str(chron.get("title", "")), str(chron.get("salvage_summary", ""))],
+			"important",
+			"",
+			"ruin-excavated:%d" % p_zone_id
+		)
+		state_updated.emit()
+	return result
+
+
+func launch_orbital_satellite() -> Dictionary:
+	if astrodynamics == null or entities == null or satellite_network == null:
+		return {"success": false, "message": "轨道航天系统尚未初始化"}
+	var result: Dictionary = astrodynamics.launch_satellite(
+		game_time, entities, regional_logistics, settlement_system,
+		satellite_network, knowledge_system, tech_tree, developer_mode
+	)
+	if result.get("success", false):
+		if hazard_forecast_service != null:
+			hazard_forecast_service.invalidate()
+		_update_observation_systems(game_time, 0.0)
+		_add_event(
+			"orbital",
+			"近地遥测卫星入轨",
+			str(result.get("message", "")),
+			"important",
+			"",
+			"satellite-launch:%s" % str(result.get("satellite_id", ""))
+		)
+		state_updated.emit()
+	return result
+
+
+func set_planetary_orbital_mode(p_mode: String) -> Dictionary:
+	if astrodynamics == null or entities == null:
+		return {"success": false, "message": "天体领航系统尚未初始化"}
+	var result: Dictionary = astrodynamics.set_orbital_mode(p_mode, knowledge_system, tech_tree, entities, developer_mode)
+	if result.get("success", false):
+		astrodynamics.update_step(0.0, game_time, environment, scenario_manager, planet_zones, entities, knowledge_system, tech_tree)
+		_add_event(
+			"astrodynamics",
+			"行星轨道推进指令变更",
+			str(result.get("message", "")),
+			"important",
+			"",
+			"orbital-mode:%s:day%.1f" % [p_mode, game_time]
+		)
+		state_updated.emit()
+	return result
+
+
+func set_planetary_spin_mode(p_mode: String) -> Dictionary:
+	if astrodynamics == null or entities == null:
+		return {"success": false, "message": "行星自转调控系统尚未初始化"}
+	var result: Dictionary = astrodynamics.set_spin_mode(p_mode, knowledge_system, tech_tree, entities, developer_mode)
+	if result.get("success", false):
+		_add_event(
+			"astrodynamics",
+			"行星自转扭矩指令变更",
+			str(result.get("message", "")),
+			"info",
+			"",
+			"spin-mode:%s:day%.1f" % [p_mode, game_time]
+		)
+		state_updated.emit()
+	return result
+
+
+func acknowledge_victory_continue() -> void:
+	if astrodynamics == null:
+		return
+	astrodynamics.continue_sandbox = true
+	state_updated.emit()
+
+
+func get_chronicle_archive() -> Dictionary:
+	var star_lore: Array = []
+	if celestial_phenomena != null:
+		for i in range(3):
+			star_lore.append(celestial_phenomena.get_star_profile(i))
+	return {
+		"civilization_cycle": 189,
+		"universe_name": universe_name,
+		"game_day": game_time,
+		"era": civilization_objectives.get_era(get_civilization_context()) if civilization_objectives != null else {},
+		"star_profiles": star_lore,
+		"current_phenomenon": celestial_phenomena.get_public_view(can_access_starmap()) if celestial_phenomena != null else {},
+		"phenomenon_history": celestial_phenomena.phenomenon_history.duplicate(true) if celestial_phenomena != null else [],
+		"deciphered_tablets": ruin_archaeology.deciphered_chronicles.duplicate(true) if ruin_archaeology != null else [],
+		"excavated_count": ruin_archaeology.get_excavated_count() if ruin_archaeology != null else 0,
+		"total_ruins": ruin_archaeology.ruins_by_zone.size() if ruin_archaeology != null else 0,
+		"decision_history": civilization_events.history.duplicate(true) if civilization_events != null else [],
+		"victory": astrodynamics.get_victory_view() if astrodynamics != null else {},
+	}
+
+
+func is_feature_revealed(p_feature_id: String) -> bool:
+	if developer_mode:
+		return true
+	if entities == null:
+		return false
+	var has_cap := func(cap_id: String) -> bool:
+		return (knowledge_system != null and knowledge_system.has_capability(cap_id)) or (tech_tree != null and tech_tree.is_unlocked(cap_id))
+	match p_feature_id:
+		"power_grid":
+			var pwr: Dictionary = entities.get_electricity_balance()
+			return has_cap.call("basic_electrification") or has_cap.call("geothermal_power") or float(pwr.get("generation", 0.0)) > 0.01 or float(pwr.get("consumption", 0.0)) > 0.01
+		"copper":
+			return has_cap.call("basic_metallurgy")
+		"rare_mineral":
+			return entities.get_resource("rare_mineral") > 0.01 or has_cap.call("materials_science") or has_cap.call("material_science")
+		"fossil_fuel":
+			return entities.get_resource("fossil_fuel") > 0.01 or has_cap.call("fossil_fuel_extraction")
+		"applied_research":
+			return float(research_output_rate.get("applied", 0.0)) > 0.001 or float(tech_tree.research_points.get("applied", 0.0)) > 0.01 or has_cap.call("experimental_science") or has_cap.call("laboratory")
+		"theoretical_research":
+			return float(research_output_rate.get("theoretical", 0.0)) > 0.001 or float(tech_tree.research_points.get("theoretical", 0.0)) > 0.01 or has_cap.call("observatory") or has_cap.call("academy")
+		"dehydration":
+			var chaos_now: bool = scenario_manager != null and bool(scenario_manager.get_rule_state(game_time).get("chaos_started", false))
+			return entities.population.stored_population > 0 or entities.population.storage_capacity > 0 or has_cap.call("survival_shelter") or chaos_now
+		"radiation_layer":
+			var hazard_now: bool = environmental_hazard_system != null and not (environmental_hazard_system.active_hazard as Dictionary).is_empty()
+			return can_access_starmap() or has_cap.call("radiation_armor") or hazard_now
+		"shelter_layer":
+			return has_cap.call("survival_shelter") or entities.population.storage_capacity > 0
+		"astrodynamics":
+			return has_cap.call("orbital_flight") or has_cap.call("planetary_propulsion") or (satellite_network != null and satellite_network.satellites.size() > 0)
+		_:
+			return true
+
+
+func get_survival_compass_view() -> Dictionary:
+	if settlement_system == null or entities == null:
+		return {}
+	if settlement_system.capital_zone_id < 0:
+		return {
+			"phase_tag": "第 189 号轮回 · 复苏",
+			"title": "择地定都：在恒纪元窗口点燃文明火种",
+			"why": "点击 3D 行星上的青色高亮候选区，对比平原水源与矿物潜力，确认本轮文明的首席聚落。",
+			"action_id": "focus_capital",
+			"action_label": "定位候选区",
+		}
+
+	var cap_id := int(settlement_system.capital_zone_id)
+	var flow: Dictionary = entities.get_resource_flow_snapshot()
+	var food_net := float(flow.get("food", {}).get("net", 0.0))
+	var has_food_bldg := false
+	var food_bldg_constructing := false
+	var unstaffed_food_bldg := false
+	for b in entities.buildings:
+		if b.destroyed:
+			continue
+		if b.building_type in ["algae_foraging", "farm", "algae_collector"]:
+			has_food_bldg = true
+			if b.under_construction:
+				food_bldg_constructing = true
+			elif b.assigned_workers < b.worker_capacity and entities.get_idle_population() > 0:
+				unstaffed_food_bldg = true
+
+	if not has_food_bldg:
+		return {
+			"phase_tag": "求生第一步",
+			"title": "建造藻类采集营地，稳住百人口粮线",
+			"why": "聚落每天消耗 10 份食物！先在首都建造一座「藻类采集营地」，避免早期断粮。",
+			"action_id": "open_zone_build",
+			"action_label": "🏗 前往区域建造",
+		}
+	if unstaffed_food_bldg:
+		return {
+			"phase_tag": "调配劳力",
+			"title": "为采集设施分配工人，立即产出食物",
+			"why": "设施完工后需要人手运转！点击下方按钮为首都设施自动补齐岗位。",
+			"action_id": "auto_assign_capital",
+			"action_label": "👷 一键补齐岗位",
+		}
+	if paused and game_time < 0.25:
+		return {
+			"phase_tag": "启动时间",
+			"title": "解除暂停，让聚落开始施工与劳作",
+			"why": "采集营地已就绪或正在施工，开启时间推进即可观察昼夜更替与物资增长。",
+			"action_id": "unpause",
+			"action_label": "▶ 开启时间流动",
+		}
+	if food_bldg_constructing and discovery_system != null and int(discovery_system.observation_metrics.get("celestial_motion", 0)) < 1:
+		return {
+			"phase_tag": "仰望三日",
+			"title": "趁营地施工，记录本轮文明第一次观星",
+			"why": "三体世界的一切科学始于实证观察！记录天象与生态线索可发现第一批可研究课题。",
+			"action_id": "observe_sky",
+			"action_label": "🔭 记录天象观测",
+		}
+
+	if knowledge_system != null and research_project_system != null and engineering_project_system != null:
+		var sky_state: int = knowledge_system.get_node_state("celestial_motion")
+		if sky_state < KnowledgeSystemScript.KnowledgeState.RESEARCHABLE:
+			return {
+				"phase_tag": "积累线索",
+				"title": "连续观测天空，验证「天象周期」猜想",
+				"why": "再记录几次天象观测即可集齐实证线索，开启天文学与历法的演进之路。",
+				"action_id": "observe_sky",
+				"action_label": "🔭 继续观测天象",
+			}
+		var active_res: int = int(research_project_system.get_active_project_ids().size())
+		var active_eng: int = int(engineering_project_system.get_active_project_ids().size())
+		if active_res == 0 and active_eng == 0 and entities.get_idle_population() >= 4 and food_net >= -0.2:
+			for nid in knowledge_system.runtime_nodes:
+				var st: int = knowledge_system.get_node_state(str(nid))
+				if st == KnowledgeSystemScript.KnowledgeState.MASTERED:
+					var nv: Dictionary = knowledge_system.get_node_view(str(nid))
+					if not (nv.get("engineering_projects", []) as Array).is_empty():
+						return {
+							"phase_tag": "工程落地",
+							"title": "将「%s」工程化，解锁实体能力" % str(nv.get("display_name", nid)),
+							"why": "理论已掌握！前往知识图谱启动工程试制，把纸面定律转化为可建造设施。",
+							"action_id": "open_tech_tree",
+							"action_label": "⚙ 前往工程化",
+						}
+			for nid in knowledge_system.runtime_nodes:
+				if knowledge_system.get_node_state(str(nid)) == KnowledgeSystemScript.KnowledgeState.RESEARCHABLE:
+					var nv2: Dictionary = knowledge_system.get_node_view(str(nid))
+					return {
+						"phase_tag": "立项研究",
+						"title": "线索齐备：立项研究「%s」" % str(nv2.get("display_name", nid)),
+						"why": "实证线索已充足！调派闲置人手进入课题攻关，推动文明迈向下一纪元。",
+						"action_id": "open_tech_tree",
+						"action_label": "📘 打开知识图谱",
+					}
+
+	var visible_ruins := get_visible_ruin_markers()
+	for r_val in visible_ruins:
+		var r: Dictionary = r_val
+		if str(r.get("stage", "")) == "located" and bool(r.get("can_excavate", false)) and entities.get_resource("food") >= float(r.get("food_cost", 20.0)):
+			var r_zid := int(r.get("zone_id", cap_id))
+			return {
+				"phase_tag": "前代回响",
+				"title": "发掘区域 #%02d 的「%s」" % [r_zid, str(r.get("name", "前代遗迹"))],
+				"why": "破译前代轮回残碑可回收珍贵金属燃料，并直接获得跨时代科学线索！",
+				"action_id": "excavate_ruin:%d" % r_zid,
+				"action_label": "🏛 立即考古发掘",
+			}
+	var has_active_expedition := false
+	if region_movement_system != null:
+		for op_val in region_movement_system.operations.values():
+			var op: Dictionary = op_val
+			if int(op.get("status", -1)) in [
+				RegionMovementSystemScript.OperationStatus.TRAVELLING,
+				RegionMovementSystemScript.OperationStatus.RETURNING,
+			]:
+				has_active_expedition = true
+				break
+	if not has_active_expedition and entities.get_idle_population() >= 8 and food_net >= 0.0:
+		for r_val in visible_ruins:
+			var r2: Dictionary = r_val
+			if str(r2.get("stage", "")) == "rumor":
+				var rumor_zid := int(r2.get("zone_id", -1))
+				return {
+					"phase_tag": "踏勘遗迹",
+					"title": "派勘探队查明区域 #%02d 的远古巨构轮廓" % rumor_zid,
+					"why": "邻近地平线上隐约可见前代三体文明遗留的石阵轮廓，派 5 人小队踏勘即可揭晓真容。",
+					"action_id": "open_zone_expedition:%d" % rumor_zid,
+					"action_label": "🧭 前往派遣勘探",
+				}
+
+	if astrodynamics != null:
+		var astro_view: Dictionary = astrodynamics.get_public_view(entities, planet_zones, satellite_network, knowledge_system, tech_tree, developer_mode)
+		if bool(astro_view.get("unlocked_propulsion", false)) and int(astro_view.get("built_engines", 0)) <= 0:
+			return {
+				"phase_tag": "移山计划",
+				"title": "建造首座重聚变行星发动机",
+				"why": "文明已掌握撼动星球的物理钥匙！在电力充沛的区域竖起行星发动机，准备接管母星航向。",
+				"action_id": "open_zone_build",
+				"action_label": "🚀 前往建造巨构",
+			}
+		if int(astro_view.get("built_engines", 0)) > 0 and str(astro_view.get("orbital_mode", "off")) == "off":
+			return {
+				"phase_tag": "执掌星辰",
+				"title": "进入 3D 星图领航台，点燃行星发动机！",
+				"why": "重聚变行星发动机已待命！切换顺轨抬升、恒温带锚定或星际逃逸，亲手操控星球运动。",
+				"action_id": "open_starmap",
+				"action_label": "🌌 打开星图领航台",
+			}
+		if bool(astro_view.get("unlocked_orbital_flight", false)) and int(astro_view.get("online_satellites", 0)) < 2:
+			var can_sat: Dictionary = astrodynamics.can_launch_satellite(entities, satellite_network, knowledge_system, tech_tree, developer_mode)
+			if bool(can_sat.get("success", false)):
+				return {
+					"phase_tag": "天眼巡天",
+					"title": "发射近地遥测卫星，消除地表盲区",
+					"why": "发射场与运载物资已就绪！部署在轨卫星可大幅提升三体轨道预警精度。",
+					"action_id": "launch_satellite",
+					"action_label": "🛰 立即发射卫星",
+				}
+
+	var obj_view: Dictionary = get_objectives_view()
+	var cur_obj: Dictionary = obj_view.get("current", {})
+	return {
+		"phase_tag": str(obj_view.get("era", {}).get("name", "文明演进")),
+		"title": str(cur_obj.get("title", "稳步壮大文明规模")),
+		"why": str(cur_obj.get("hint", cur_obj.get("description", "继续平衡口粮、能源、科研与庇护网络。"))),
+		"action_id": "open_objectives",
+		"action_label": "🎯 查看纪元目标",
+	}

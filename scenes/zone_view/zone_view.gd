@@ -125,7 +125,11 @@ func _get_detail_structure_signature() -> String:
 	var settlement_type := "none"
 	if selected_zone_id >= 0 and GameState.settlement_system != null:
 		settlement_type = str(GameState.settlement_system.get_settlement(selected_zone_id).get("type", "none"))
-	return "%d:%s:%s:%s" % [selected_zone_id, settlement_type, ",".join(building_ids), ",".join(operation_parts)]
+	var ruin_stage := "none"
+	if selected_zone_id >= 0:
+		var rv: Dictionary = GameState.get_zone_ruin_view(selected_zone_id)
+		ruin_stage = "%s:%s" % [str(rv.get("stage", "none")), str(rv.get("can_excavate", false))]
+	return "%d:%s:%s:%s:%s" % [selected_zone_id, settlement_type, ruin_stage, ",".join(building_ids), ",".join(operation_parts)]
 
 
 func _rebuild_detail() -> void:
@@ -202,6 +206,7 @@ func _rebuild_detail() -> void:
 			region_box.add_child(_label("当前没有人口提供观察覆盖。地形记录仍保留，但温度、辐射、光照、大气状态与地方库存均为未知。"))
 		else:
 			region_box.add_child(_label("文明尚未观察或踏足此地。地形、环境、资源和路线均保持未知。"))
+		_add_ruin_card_if_available(region_box)
 		_add_expedition_button_if_available(region_box)
 		detail.add_child(region_card)
 		_detail_structure_signature = _get_detail_structure_signature()
@@ -211,6 +216,7 @@ func _rebuild_detail() -> void:
 
 	for key in ["coordinates_terrain", "zone_environment", "work_efficiency", "deposits", "fertility", "local_inventory"]:
 		_add_detail_label(region_box, key)
+	_add_ruin_card_if_available(region_box)
 	detail.add_child(region_card)
 
 	# ── Facilities & Workforce Section ──
@@ -290,6 +296,55 @@ func _apply_tab_visibility() -> void:
 		_tab_sections["logistics"].visible = _active_tab in ["all", "logistics"]
 	if _tab_sections.has("ops"):
 		_tab_sections["ops"].visible = _active_tab in ["all", "logistics"]
+
+
+func _add_ruin_card_if_available(p_parent: VBoxContainer) -> void:
+	if selected_zone_id < 0:
+		return
+	var ruin: Dictionary = GameState.get_zone_ruin_view(selected_zone_id)
+	if ruin.is_empty():
+		return
+	var stage := str(ruin.get("stage", "rumor"))
+	var accent := UIStyleKitScript.COLOR_CYAN
+	if stage == "located":
+		accent = UIStyleKitScript.COLOR_AMBER
+	elif stage == "excavated":
+		accent = UIStyleKitScript.COLOR_EMERALD
+	var card := PanelContainer.new()
+	card.add_theme_stylebox_override("panel", UIStyleKitScript.make_card_style(accent, Color(0.08, 0.09, 0.14, 0.94), 3))
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 5)
+	card.add_child(box)
+	box.add_child(UIStyleKitScript.make_section_header("🏛 %s" % str(ruin.get("name", "前代遗迹")), accent))
+	if stage == "rumor":
+		box.add_child(_label(str(ruin.get("hint", ""))))
+	elif stage == "located":
+		box.add_child(_label("断代：%s  ·  需求能力：%s\n发掘补给：%.0f 食物（需至少 3 名闲置劳力）" % [
+			str(ruin.get("era_hint", "")),
+			str(ruin.get("required_capability_name", "")),
+			float(ruin.get("food_cost", 20.0)),
+		]))
+		var exc_btn := Button.new()
+		exc_btn.name = "ExcavateRuinZoneBtn"
+		exc_btn.custom_minimum_size = Vector2(0.0, 40.0)
+		var can_exc := bool(ruin.get("can_excavate", false))
+		exc_btn.text = "🏛 组织考古发掘与破译" if can_exc else ("🔒 需掌握：%s" % str(ruin.get("required_capability_name", "")))
+		exc_btn.disabled = not can_exc
+		if can_exc:
+			UIStyleKitScript.apply_button_accent(exc_btn, UIStyleKitScript.COLOR_AMBER, 0.24)
+		exc_btn.pressed.connect(_excavate_selected_zone_ruin)
+		box.add_child(exc_btn)
+	else:
+		box.add_child(_label("%s\n%s" % [str(ruin.get("chronicle_title", "")), str(ruin.get("chronicle_text", ""))]))
+	p_parent.add_child(card)
+
+
+func _excavate_selected_zone_ruin() -> void:
+	if selected_zone_id < 0:
+		return
+	var res: Dictionary = GameState.excavate_zone_ruin(selected_zone_id)
+	_show_message(str(res.get("message", "")), bool(res.get("success", false)))
+	_refresh_data(true)
 
 
 func _add_expedition_button_if_available(p_parent: VBoxContainer) -> void:

@@ -177,10 +177,34 @@ const _DEFAULT_BUILDINGS: Dictionary = {
 		"consumption": {"electricity": 5.0}, "build_time": 4.0, "storage_capacity": 0,
 	},
 	"observatory_station": {
-		"name": "建造天文观测站", "description": "持续积累带时间戳的测角资料；只有实际运转的观测站才能提高轨道预测层级。",
+		"name": "建造天文观测站", "description": "持续积累带时间戳的测角资料并贡献理论天体物理洞察；实际运转后提升轨道预测层级。",
 		"resource_cost": {"iron": 250, "copper": 100}, "tech_requirement": "observatory", "requires_zone": true,
 		"worker_capacity": 4, "per_worker_output": {},
 		"consumption": {"electricity": 8.0}, "build_time": 7.0, "storage_capacity": 0,
+	},
+	"geothermal_plant": {
+		"name": "建造地热深井电站", "description": "钻透地壳汲取行星内热发电（额定 36 kW）并温暖所在区域；无视永夜与大气液化，在峡谷/山地出力尤佳。",
+		"resource_cost": {"iron": 220, "copper": 80}, "tech_requirement": "geothermal_power", "requires_zone": true,
+		"worker_capacity": 4, "per_worker_output": {"electricity": 9.0},
+		"consumption": {}, "build_time": 6.0, "storage_capacity": 0,
+	},
+	"orbital_launch_pad": {
+		"name": "建造轨道发射中心", "description": "组装并发射天体遥测卫星进入近地环绕轨道，构建全天候天基预警与领航星座。",
+		"resource_cost": {"iron": 450, "copper": 180, "rare_mineral": 30}, "tech_requirement": "orbital_flight", "requires_zone": true,
+		"worker_capacity": 6, "per_worker_output": {},
+		"consumption": {"electricity": 12.0}, "build_time": 8.0, "storage_capacity": 0,
+	},
+	"planetary_engine": {
+		"name": "建造重聚变行星发动机", "description": "移山计划核心巨构！消耗巨量电力与稀有矿物向深空喷射蓝白等离子束，直接推动行星变轨并产生废热暖区。",
+		"resource_cost": {"iron": 1800, "copper": 650, "rare_mineral": 220}, "tech_requirement": "planetary_propulsion", "requires_zone": true,
+		"worker_capacity": 15, "per_worker_output": {},
+		"consumption": {"electricity": 90.0, "rare_mineral": 0.25}, "build_time": 12.0, "storage_capacity": 0,
+	},
+	"equatorial_torque_ring": {
+		"name": "建造赤道自转扭矩站", "description": "沿纬线布置的切向等离子喷口阵列，高效加速或制动行星自转（越靠近赤道力臂效率越高）。",
+		"resource_cost": {"iron": 900, "copper": 360, "rare_mineral": 90}, "tech_requirement": "planetary_propulsion", "requires_zone": true,
+		"worker_capacity": 8, "per_worker_output": {},
+		"consumption": {"electricity": 40.0}, "build_time": 9.0, "storage_capacity": 0,
 	},
 }
 

@@ -42,6 +42,80 @@ unique_name_in_owner = true
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 500)
 fov = 60.0
 
+[node name="Overlay2D" type="Control" parent="."]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 15
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="BodyInspectorPanel" type="PanelContainer" parent="."]
+unique_name_in_owner = true
+layout_mode = 1
+offset_left = 24.0
+offset_top = 86.0
+offset_right = 336.0
+offset_bottom = 386.0
+
+[node name="InspectorMargin" type="MarginContainer" parent="BodyInspectorPanel"]
+layout_mode = 2
+theme_override_constants/margin_left = 14
+theme_override_constants/margin_top = 12
+theme_override_constants/margin_right = 14
+theme_override_constants/margin_bottom = 12
+
+[node name="InspectorVBox" type="VBoxContainer" parent="BodyInspectorPanel/InspectorMargin"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="BodyTitleLabel" type="Label" parent="BodyInspectorPanel/InspectorMargin/InspectorVBox"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "✦ 天体遥测档案"
+theme_override_colors/font_color = Color(0.55, 0.88, 1.0, 1)
+theme_override_font_sizes/font_size = 18
+
+[node name="BodyDetailLabel" type="Label" parent="BodyInspectorPanel/InspectorMargin/InspectorVBox"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 3
+text = "单击 3D 星图中的任意恒星或母星，可检视其引力参数、辐射贡献与轨道态势。"
+autowrap_mode = 2
+theme_override_colors/font_color = Color(0.82, 0.88, 0.98, 1)
+theme_override_font_sizes/font_size = 14
+
+[node name="FlightDeckPanel" type="PanelContainer" parent="."]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 11
+anchor_left = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -364.0
+offset_top = 86.0
+offset_right = -24.0
+offset_bottom = -70.0
+grow_horizontal = 0
+grow_vertical = 2
+
+[node name="DeckMargin" type="MarginContainer" parent="FlightDeckPanel"]
+layout_mode = 2
+theme_override_constants/margin_left = 14
+theme_override_constants/margin_top = 12
+theme_override_constants/margin_right = 14
+theme_override_constants/margin_bottom = 12
+
+[node name="DeckScroll" type="ScrollContainer" parent="FlightDeckPanel/DeckMargin"]
+layout_mode = 2
+horizontal_scroll_mode = 0
+
+[node name="FlightDeckVBox" type="VBoxContainer" parent="FlightDeckPanel/DeckMargin/DeckScroll"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 8
+
 [node name="Toolbar" type="HBoxContainer" parent="."]
 layout_mode = 1
 anchors_preset = 10
@@ -139,9 +213,10 @@ theme_override_font_sizes/font_size = 28
 [node name="HelpText" type="Label" parent="HelpPanel/HelpVBox"]
 layout_mode = 2
 size_flags_vertical = 3
-text = "左键拖拽：旋转视角\n鼠标滚轮 / W S：拉近拉远\nA D / 方向键：水平环绕\nQ E：垂直俯仰\n空格：暂停 / 继续\n\n研发望远镜解锁星图；计算机技术和混沌预测模型会逐步延长预测轨迹。"
+text = "左键拖拽：旋转视角  |  单击天体：检视恒星/母星档案\n鼠标滚轮 / W S：拉近拉远  |  A D / 方向键：水平环绕  |  Q E：垂直俯仰\n空格：暂停 / 继续\n\n右侧「移山驭星领航台」可发射遥测卫星、调控行星自转，并直接点燃重聚变行星发动机变轨；悬停或启用推进模式将实时绘制青金色受控预测航线！"
 horizontal_alignment = 1
 vertical_alignment = 1
+autowrap_mode = 2
 
 [node name="CloseHelpButton" type="Button" parent="HelpPanel/HelpVBox"]
 unique_name_in_owner = true

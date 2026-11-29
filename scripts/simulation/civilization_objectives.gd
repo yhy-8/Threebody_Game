@@ -6,7 +6,7 @@ extends RefCounted
 
 const STATE_VERSION := 1
 
-const ERAS: Array[String] = ["survival", "knowledge", "industry", "planetary", "interstellar"]
+const ERAS: Array[String] = ["survival", "knowledge", "industry", "planetary", "interstellar", "astrodynamic"]
 
 const ERA_NAMES: Dictionary = {
 	"survival": "求生纪元",
@@ -14,6 +14,7 @@ const ERA_NAMES: Dictionary = {
 	"industry": "工业纪元",
 	"planetary": "行星纪元",
 	"interstellar": "星际纪元",
+	"astrodynamic": "驭星纪元",
 }
 
 const ERA_NOTES: Dictionary = {
@@ -22,6 +23,7 @@ const ERA_NOTES: Dictionary = {
 	"industry": "电力、实验设施与规模生产开始互相支撑。",
 	"planetary": "文明能系统观测天空，并为主要人口提供长期庇护。",
 	"interstellar": "聚变与重工业让文明拥有跨时代的能量基础。",
+	"astrodynamic": "文明不再只是躲避三颗太阳，而是亲手操控母星的自转与轨道航向。",
 }
 
 const OBJECTIVES: Array[Dictionary] = [
@@ -132,6 +134,33 @@ const OBJECTIVES: Array[Dictionary] = [
 		"target_text": "聚变反应堆完工、配员、供料并发电",
 		"hint": "受控聚变需要知识院、高强度合金和自动控制；聚变堆需要rare矿物持续供料。",
 	},
+	{
+		"id": "orbital_eye",
+		"target_scene": "res://scenes/starmap/starmap_view.tscn",
+		"era": "interstellar",
+		"title": "天眼巡天",
+		"description": "建造轨道发射中心并至少部署 1 颗近地遥测卫星，让文明之眼跨越大气盲区。",
+		"target_text": "在轨遥测卫星 ≥ 1 颗",
+		"hint": "完成「火箭与轨道航天」工程化后建造轨道发射中心，在主界面或 3D 星图领航台发射卫星。",
+	},
+	{
+		"id": "earth_mover",
+		"target_scene": "res://scenes/zone_view/zone_view.tscn",
+		"era": "astrodynamic",
+		"title": "移山之火",
+		"description": "完成「重聚变行星推进」工程化，并让至少 1 座重聚变行星发动机真实运转。",
+		"target_text": "重聚变行星发动机完工、配员、供电并运转",
+		"hint": "行星发动机需消耗 90 kW 电力与稀有矿物，建议依托聚变反应堆保障电网。",
+	},
+	{
+		"id": "master_of_stars",
+		"target_scene": "res://scenes/starmap/starmap_view.tscn",
+		"era": "astrodynamic",
+		"title": "移山驭星",
+		"description": "操控母星达成《恒纪元永铸：驯服三体》或《新家园远航：流浪行星》终极文明丰碑。",
+		"target_text": "完成任一驭星终局丰碑（恒温锚定满 45 天 或 突破星系逃逸机械能）",
+		"hint": "完成「多体引力领航」工程化后，在 3D 星图领航台启动「恒温锚定」或「星际逃逸」。",
+	},
 ]
 
 var completed_ids: Array[String] = []
@@ -233,7 +262,13 @@ func get_era(p_context: Dictionary) -> Dictionary:
 	var power: float = float(p_context.get("power_generation", 0.0))
 	var advanced: int = int(p_context.get("knowledge_advanced", 0))
 	var era := "survival"
-	if capabilities.has("nuclear_fusion") or bool(p_context.get("fusion_reactor_running", false)):
+	if (
+		capabilities.has("planetary_propulsion")
+		or bool(p_context.get("planetary_engine_running", false))
+		or bool(p_context.get("victory_achieved", false))
+	):
+		era = "astrodynamic"
+	elif capabilities.has("nuclear_fusion") or bool(p_context.get("fusion_reactor_running", false)):
 		era = "interstellar"
 	elif (
 		capabilities.has("observatory")
@@ -404,5 +439,36 @@ func _evaluate(p_objective_id: String, p_context: Dictionary) -> Dictionary:
 					"已掌握" if fusion_capability else "未掌握",
 					"运行中" if reactor_running else "未运行",
 				],
+			}
+		"orbital_eye":
+			var sats: int = int(p_context.get("online_satellites", 0))
+			var flight_cap: bool = capabilities.has("orbital_flight")
+			return {
+				"progress": 1.0 if sats >= 1 else (0.45 if flight_cap else 0.0),
+				"complete": sats >= 1,
+				"detail": "当前在轨遥测卫星 %d 颗" % sats,
+			}
+		"earth_mover":
+			var prop_cap: bool = capabilities.has("planetary_propulsion")
+			var engine_running: bool = bool(p_context.get("planetary_engine_running", false))
+			return {
+				"progress": (0.5 if prop_cap else 0.0) + (0.5 if engine_running else 0.0),
+				"complete": engine_running,
+				"detail": "行星推进%s；行星发动机%s" % [
+					"已工程化" if prop_cap else "未掌握",
+					"运行中" if engine_running else "未运行",
+				],
+			}
+		"master_of_stars":
+			var won: bool = bool(p_context.get("victory_achieved", false))
+			var nav_cap: bool = capabilities.has("gravitational_navigation")
+			var stab_days: float = float(p_context.get("habitable_stabilized_days", 0.0))
+			var partial := clampf(stab_days / 45.0, 0.0, 0.95)
+			if nav_cap:
+				partial = maxf(0.25, partial)
+			return {
+				"progress": 1.0 if won else partial,
+				"complete": won,
+				"detail": "终极丰碑已达成" if won else ("恒温带锚定已累积 %.1f / 45 天" % stab_days),
 			}
 	return {"progress": 0.0, "complete": false, "detail": ""}
