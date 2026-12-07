@@ -1,0 +1,282 @@
+{
+  "version": 1,
+  "categories": [
+    {"id": "food", "name": "食物"},
+    {"id": "living", "name": "居住"},
+    {"id": "resource", "name": "资源"},
+    {"id": "industry", "name": "工业"},
+    {"id": "energy", "name": "能源"},
+    {"id": "science", "name": "科研"},
+    {"id": "space", "name": "航天"}
+  ],
+  "buildings": [
+    {
+      "id": "algae_gatherer", "name": "藻类采集点", "category": "food", "era": 0, "tech": "",
+      "terrains": ["shallow_sea"], "bonus_deposit": "algae", "bonus_mult": 1.5,
+      "cost": {}, "build_days": 3, "workers": 5, "power": 0, "outdoor": true,
+      "outputs": {"food": 4.0}, "description": "浅海人工捞藻；藻海产出 ×1.5。"
+    },
+    {
+      "id": "forager", "name": "采集营地", "category": "food", "era": 0, "tech": "",
+      "terrains": ["plains", "hills", "mountains", "ice"], "bonus_deposit": "fertile", "bonus_mult": 1.5,
+      "cost": {}, "build_days": 3, "workers": 5, "power": 0, "outdoor": true,
+      "outputs": {"food": 3.0}, "description": "陆地采集食物；沃土产出 ×1.5。"
+    },
+    {
+      "id": "farm", "name": "农田", "category": "food", "era": 1, "tech": "farming",
+      "terrains": ["plains", "hills"], "bonus_deposit": "fertile", "bonus_mult": 1.6,
+      "cost": {"stone": 15}, "build_days": 4, "workers": 6, "power": 0, "outdoor": true,
+      "outputs": {"food": 7.0}, "description": "高效耕作；沃土产出 ×1.6。"
+    },
+    {
+      "id": "algae_farm", "name": "藻类养殖场", "category": "food", "era": 1, "tech": "aquaculture",
+      "terrains": ["shallow_sea"], "bonus_deposit": "algae", "bonus_mult": 1.5,
+      "cost": {"stone": 20}, "build_days": 4, "workers": 6, "power": 0, "outdoor": true, "water_buffer": true,
+      "outputs": {"food": 8.0}, "description": "水体缓冲使耐温区间放宽 8°C；藻海 ×1.5。"
+    },
+    {
+      "id": "greenhouse", "name": "温室", "category": "food", "era": 2, "tech": "greenhouse",
+      "terrains": ["plains", "hills", "mountains", "ice"],
+      "cost": {"stone": 40, "metal": 30}, "build_days": 6, "workers": 6, "power": -10, "outdoor": false,
+      "outputs": {"food": 10.0}, "description": "室内供能种植，不受户外严酷天气影响。"
+    },
+    {
+      "id": "food_synth", "name": "合成食品厂", "category": "food", "era": 3, "tech": "biochemistry",
+      "terrains": ["plains", "hills", "mountains", "ice"],
+      "cost": {"metal": 40, "alloy": 40}, "build_days": 8, "workers": 6, "power": -40, "outdoor": false,
+      "outputs": {"food": 35.0}, "description": "工业化合成口粮，极高单人产出。"
+    },
+
+    {
+      "id": "tribal_camp", "name": "部落营地", "category": "living", "era": 0, "tech": "",
+      "buildable": false, "is_settlement": true, "terrains": ["plains", "hills", "mountains", "ice"],
+      "cost": {}, "build_days": 0, "workers": 0, "power": 0,
+      "housing": 40, "shelter": 20, "shelter_quality": 0.5, "vault": 30, "vault_max_temp": 60.0,
+      "territory_radius": 30.0, "description": "文明发源地，提供初始疆域、住房、庇护与干体库容。"
+    },
+    {
+      "id": "village", "name": "村落", "category": "living", "era": 1, "tech": "settlement",
+      "is_settlement": true, "scaling_settlement": true, "terrains": ["plains", "hills", "mountains", "ice"],
+      "cost": {"stone": 60}, "build_days": 6, "workers": 0, "power": 0,
+      "housing": 30, "shelter": 20, "shelter_quality": 0.5, "vault": 30, "vault_max_temp": 60.0,
+      "territory_radius": 25.0, "upgrade_to": "town", "upgrade_tech": "urban_planning",
+      "description": "扩张 25° 疆域的聚落核心（每多建一座成本 ×1.5）。"
+    },
+    {
+      "id": "town", "name": "城镇", "category": "living", "era": 2, "tech": "urban_planning",
+      "buildable": false, "is_settlement": true, "terrains": ["plains", "hills", "mountains", "ice"],
+      "cost": {"stone": 120, "metal": 60}, "build_days": 8, "workers": 0, "power": 0,
+      "housing": 80, "shelter": 60, "shelter_quality": 0.6, "vault": 80, "vault_max_temp": 75.0,
+      "territory_radius": 30.0, "upgrade_to": "city", "upgrade_tech": "modern_city",
+      "description": "升级后的城镇，疆域扩大至 30°。"
+    },
+    {
+      "id": "city", "name": "城市", "category": "living", "era": 3, "tech": "modern_city",
+      "buildable": false, "is_settlement": true, "terrains": ["plains", "hills", "mountains", "ice"],
+      "cost": {"metal": 200, "alloy": 100}, "build_days": 10, "workers": 0, "power": -20,
+      "housing": 250, "shelter": 250, "shelter_quality": 0.85, "vault": 200, "vault_max_temp": 100.0,
+      "territory_radius": 35.0, "description": "现代都市，提供 35° 疆域与高标准庇护。"
+    },
+    {
+      "id": "hut", "name": "茅屋", "category": "living", "era": 0, "tech": "",
+      "terrains": ["plains", "hills", "mountains", "ice"],
+      "cost": {"stone": 5}, "build_days": 2, "workers": 0, "power": 0,
+      "housing": 15, "description": "基础居所，增加 15 住房容量。"
+    },
+    {
+      "id": "stone_house", "name": "石屋", "category": "living", "era": 1, "tech": "architecture",
+      "terrains": ["plains", "hills", "mountains", "ice"],
+      "cost": {"stone": 25}, "build_days": 4, "workers": 0, "power": 0,
+      "housing": 40, "description": "坚固石质住宅，提供 40 住房容量。"
+    },
+    {
+      "id": "apartment", "name": "公寓楼", "category": "living", "era": 2, "tech": "urban_planning",
+      "terrains": ["plains", "hills", "mountains", "ice"],
+      "cost": {"stone": 40, "metal": 40}, "build_days": 6, "workers": 0, "power": -4,
+      "housing": 120, "description": "密集居民楼，提供 120 住房容量。"
+    },
+    {
+      "id": "dry_cave", "name": "岩洞脱水库", "category": "living", "era": 0, "tech": "",
+      "terrains": ["plains", "hills", "mountains", "ice"], "vault_terrain_bonus": ["hills", "mountains"],
+      "cost": {"stone": 15}, "build_days": 3, "workers": 0, "power": 0,
+      "vault": 60, "vault_max_temp": 60.0, "description": "干体库容 60（丘陵/山地 ×1.5），耐热 60°C。"
+    },
+    {
+      "id": "cellar", "name": "地窖", "category": "living", "era": 1, "tech": "architecture",
+      "terrains": ["plains", "hills", "mountains", "ice"],
+      "cost": {"stone": 30}, "build_days": 4, "workers": 0, "power": 0,
+      "shelter": 40, "shelter_quality": 0.6, "description": "庇护 40 名清醒人口（防护质量 60%）。"
+    },
+    {
+      "id": "bunker", "name": "地下掩体", "category": "living", "era": 2, "tech": "underground_eng",
+      "terrains": ["plains", "hills", "mountains", "ice"],
+      "cost": {"stone": 80, "metal": 60}, "build_days": 7, "workers": 2, "power": -5,
+      "shelter": 150, "shelter_quality": 0.85, "description": "供能掩体，庇护 150 人（防护质量 85%）。"
+    },
+    {
+      "id": "dry_warehouse", "name": "脱水仓库", "category": "living", "era": 2, "tech": "underground_eng",
+      "terrains": ["plains", "hills", "mountains", "ice"],
+      "cost": {"stone": 40, "metal": 40}, "build_days": 5, "workers": 0, "power": 0,
+      "vault": 300, "vault_max_temp": 90.0, "description": "大型干体库容 300，耐热 90°C。"
+    },
+    {
+      "id": "deep_city", "name": "恒温地下城", "category": "living", "era": 3, "tech": "thermal_materials",
+      "terrains": ["plains", "hills", "mountains", "ice"],
+      "cost": {"metal": 150, "alloy": 150}, "build_days": 10, "workers": 4, "power": -40,
+      "housing": 200, "shelter": 500, "shelter_quality": 0.97, "description": "住房 200，庇护 500 人（防护质量 97%）。"
+    },
+    {
+      "id": "deep_vault", "name": "深层脱水库", "category": "living", "era": 3, "tech": "thermal_materials",
+      "terrains": ["plains", "hills", "mountains", "ice"],
+      "cost": {"metal": 60, "alloy": 60}, "build_days": 7, "workers": 1, "power": -5,
+      "vault": 2000, "vault_max_temp": 200.0, "vault_rad_proof": true,
+      "description": "库容 2000，耐热 200°C 且防辐射。"
+    },
+
+    {
+      "id": "quarry", "name": "采石场", "category": "resource", "era": 0, "tech": "",
+      "terrains": ["plains", "hills", "mountains", "ice"], "bonus_terrains": ["hills", "mountains"], "bonus_terrain_mult": 1.5,
+      "cost": {}, "build_days": 4, "workers": 5, "power": 0, "outdoor": true,
+      "outputs": {"stone": 3.0}, "description": "开采石材；丘陵/山地 ×1.5。"
+    },
+    {
+      "id": "mine", "name": "金属矿场", "category": "resource", "era": 1, "tech": "metallurgy",
+      "terrains": ["plains", "hills", "mountains", "ice"], "require_deposit": "metal",
+      "cost": {"stone": 20}, "build_days": 5, "workers": 6, "power": 0, "outdoor": true,
+      "outputs": {"metal": 2.5}, "description": "需建在金属矿脉上，开采金属。"
+    },
+    {
+      "id": "charcoal", "name": "炭窑", "category": "resource", "era": 1, "tech": "metallurgy",
+      "terrains": ["plains", "hills", "mountains", "ice"],
+      "cost": {"stone": 15}, "build_days": 3, "workers": 4, "power": 0, "outdoor": false,
+      "outputs": {"fuel": 1.5}, "description": "烧制早期燃料。"
+    },
+    {
+      "id": "fuel_well", "name": "煤矿/油井", "category": "resource", "era": 2, "tech": "fossil_fuel",
+      "terrains": ["plains", "hills", "mountains", "ice", "shallow_sea"], "require_deposit": "fuel",
+      "cost": {"metal": 30}, "build_days": 5, "workers": 6, "power": 0, "outdoor": true,
+      "outputs": {"fuel": 6.0}, "description": "需建在化石燃料点上，大规模产燃料。"
+    },
+    {
+      "id": "rare_mine", "name": "稀有元素矿", "category": "resource", "era": 3, "tech": "elemental_chem",
+      "terrains": ["plains", "hills", "mountains", "ice"], "require_deposit": "rare",
+      "cost": {"metal": 60, "alloy": 20}, "build_days": 7, "workers": 8, "power": -10, "outdoor": false,
+      "outputs": {"rare": 1.0}, "description": "需建在稀有元素矿脉上，供核电与航天。"
+    },
+
+    {
+      "id": "smelter", "name": "冶炼厂", "category": "industry", "era": 2, "tech": "steelmaking",
+      "terrains": ["plains", "hills", "mountains", "ice"],
+      "cost": {"stone": 40, "metal": 40}, "build_days": 6, "workers": 8, "power": -10, "outdoor": false,
+      "inputs": {"metal": 3.0, "fuel": 1.5}, "outputs": {"alloy": 1.5},
+      "description": "消耗金属与燃料冶炼高级合金。"
+    },
+    {
+      "id": "auto_factory", "name": "自动化工厂", "category": "industry", "era": 4, "tech": "automation",
+      "terrains": ["plains", "hills", "mountains", "ice"],
+      "cost": {"alloy": 100, "rare": 10}, "build_days": 8, "workers": 3, "power": -40, "outdoor": false,
+      "inputs": {"metal": 6.0, "fuel": 2.0}, "outputs": {"alloy": 4.0},
+      "description": "极少人力高速量产合金。"
+    },
+
+    {
+      "id": "steam_plant", "name": "蒸汽电站", "category": "energy", "era": 2, "tech": "steam_engine",
+      "terrains": ["plains", "hills", "mountains", "ice"],
+      "cost": {"metal": 40}, "build_days": 5, "workers": 5, "power": 30, "outdoor": false,
+      "inputs": {"fuel": 2.0}, "description": "燃耗燃料提供 30 kW 稳定电力。"
+    },
+    {
+      "id": "solar", "name": "太阳能阵列", "category": "energy", "era": 3, "tech": "photovoltaics",
+      "terrains": ["plains", "hills", "mountains", "ice"],
+      "cost": {"metal": 20, "alloy": 20}, "build_days": 4, "workers": 1, "power": 25, "solar_scale": true, "outdoor": true,
+      "description": "零燃料；出力 25 kW × 全球光照指数。"
+    },
+    {
+      "id": "geothermal", "name": "地热电站", "category": "energy", "era": 3, "tech": "geophysics",
+      "terrains": ["plains", "hills", "mountains", "ice"], "require_deposit": "geothermal",
+      "cost": {"metal": 80, "alloy": 20}, "build_days": 7, "workers": 4, "power": 80, "outdoor": false,
+      "description": "需建在地热点上；无视天象稳定发 80 kW。"
+    },
+    {
+      "id": "fission", "name": "核电站", "category": "energy", "era": 3, "tech": "nuclear_power",
+      "terrains": ["plains", "hills", "mountains", "ice"],
+      "cost": {"metal": 100, "alloy": 80}, "build_days": 8, "workers": 8, "power": 200, "outdoor": false,
+      "inputs": {"rare": 0.3}, "description": "消耗少量稀有元素发 200 kW。"
+    },
+    {
+      "id": "fusion", "name": "聚变堆", "category": "energy", "era": 5, "tech": "controlled_fusion",
+      "terrains": ["plains", "hills", "mountains", "ice"],
+      "cost": {"alloy": 400, "rare": 100}, "build_days": 12, "workers": 10, "power": 800, "outdoor": false,
+      "inputs": {"rare": 0.2}, "description": "终极能源 800 kW，支撑行星发动机。"
+    },
+
+    {
+      "id": "elder_circle", "name": "长老讲坛", "category": "science", "era": 0, "tech": "",
+      "terrains": ["plains", "hills", "mountains", "ice"],
+      "cost": {"stone": 10}, "build_days": 3, "workers": 3, "power": 0, "outdoor": false,
+      "outputs": {"knowledge": 1.2}, "description": "口述传承，产出早期知识。"
+    },
+    {
+      "id": "stargazer", "name": "观星台", "category": "science", "era": 0, "tech": "",
+      "terrains": ["plains", "hills", "mountains", "ice"],
+      "cost": {"stone": 10}, "build_days": 3, "workers": 2, "power": 0, "outdoor": false,
+      "outputs": {"astro_data": 0.5}, "description": "记录恒星轨迹，积累天象数据。"
+    },
+    {
+      "id": "academy", "name": "书院", "category": "science", "era": 1, "tech": "writing",
+      "terrains": ["plains", "hills", "mountains", "ice"],
+      "cost": {"stone": 30, "metal": 5}, "build_days": 5, "workers": 5, "power": 0, "outdoor": false,
+      "outputs": {"knowledge": 3.0}, "description": "系统记录与授课，产出知识 +3/天。"
+    },
+    {
+      "id": "calendar_tower", "name": "历法塔", "category": "science", "era": 1, "tech": "calendar",
+      "terrains": ["plains", "hills", "mountains", "ice"],
+      "cost": {"stone": 40}, "build_days": 5, "workers": 3, "power": 0, "outdoor": false,
+      "outputs": {"astro_data": 1.5}, "description": "精密日晷与浑仪，天象数据 +1.5/天。"
+    },
+    {
+      "id": "university", "name": "大学", "category": "science", "era": 2, "tech": "university",
+      "terrains": ["plains", "hills", "mountains", "ice"],
+      "cost": {"stone": 50, "metal": 50}, "build_days": 7, "workers": 10, "power": -8, "outdoor": false,
+      "outputs": {"knowledge": 10.0}, "description": "近代科研中心，知识 +10/天。"
+    },
+    {
+      "id": "observatory", "name": "天文台", "category": "science", "era": 2, "tech": "telescope",
+      "terrains": ["plains", "hills", "mountains", "ice"],
+      "cost": {"metal": 40}, "build_days": 6, "workers": 4, "power": -4, "outdoor": false,
+      "outputs": {"astro_data": 4.0}, "description": "光学望远镜阵列，天象数据 +4/天。"
+    },
+    {
+      "id": "lab", "name": "研究所", "category": "science", "era": 3, "tech": "electromagnetism",
+      "terrains": ["plains", "hills", "mountains", "ice"],
+      "cost": {"metal": 40, "alloy": 40}, "build_days": 7, "workers": 12, "power": -20, "outdoor": false,
+      "outputs": {"knowledge": 25.0}, "description": "原子时代实验机构，知识 +25/天。"
+    },
+    {
+      "id": "radio_telescope", "name": "射电望远镜", "category": "science", "era": 4, "tech": "radio_astronomy",
+      "terrains": ["plains", "hills", "mountains", "ice"],
+      "cost": {"alloy": 50}, "build_days": 8, "workers": 6, "power": -25, "outdoor": false,
+      "outputs": {"astro_data": 12.0}, "description": "深空射电监测，天象数据 +12/天。"
+    },
+    {
+      "id": "computer_center", "name": "计算中心", "category": "science", "era": 4, "tech": "computing",
+      "terrains": ["plains", "hills", "mountains", "ice"],
+      "cost": {"alloy": 80, "rare": 10}, "build_days": 8, "workers": 8, "power": -50, "outdoor": false,
+      "outputs": {"knowledge": 20.0}, "forecast_bonus": 15,
+      "description": "知识 +20/天，每座延长乱纪元预报 +15 天（最多 +60）。"
+    },
+
+    {
+      "id": "launch_pad", "name": "发射场", "category": "space", "era": 5, "tech": "rocketry",
+      "terrains": ["plains", "hills", "mountains", "ice"], "is_launch_pad": true,
+      "cost": {"alloy": 200, "rare": 30}, "build_days": 10, "workers": 10, "power": -30, "outdoor": false,
+      "description": "用于发射近地遥测卫星（每颗延长乱纪元预报 +10 天，3 颗探明全球）。"
+    },
+    {
+      "id": "planetary_engine", "name": "行星发动机", "category": "space", "era": 6, "tech": "planetary_propulsion",
+      "terrains": ["plains", "hills", "mountains", "ice"], "is_engine": true,
+      "cost": {"alloy": 1500, "rare": 400}, "build_days": 20, "workers": 30, "power": -600, "outdoor": false,
+      "inputs": {"rare": 1.0}, "description": "重聚变移山推力装置，直接驱动行星变轨。"
+    }
+  ]
+}

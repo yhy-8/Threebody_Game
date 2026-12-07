@@ -1,0 +1,129 @@
+{
+  "version": 1,
+  "events": [
+    {
+      "id": "first_cold_warning", "once": true, "cooldown": 0,
+      "title": "寒意先于冬天到来",
+      "body": "日影拉长，寒风掠过聚落。人们望着逐渐暗淡的主星，争论是否应该提前储备干体或生起更多篝火。",
+      "choices": [
+        {"id": "burn_fuel", "label": "集中取暖（消耗 20 燃料，30 天寒冷伤亡减半）", "cost": {"fuel": 20}, "buff": {"id": "warm_fires", "days": 30}},
+        {"id": "pre_dehydrate", "label": "组织半数族人提前脱水（目标清醒率设为 50%）", "set_awake_target": 0.5},
+        {"id": "hold", "label": "继续劳作，靠现有储粮硬扛"}
+      ]
+    },
+    {
+      "id": "exposed_dried_heat", "once": false, "cooldown": 250,
+      "title": "晒干的祖先",
+      "body": "大量干体仍堆放在露天晒场，而灼人的热浪正在逼近。长老们请求立刻开凿临时岩穴。",
+      "choices": [
+        {"id": "dig_cave", "label": "紧急凿洞（消耗 40 石材，30 天内临时 +60 库容）", "cost": {"stone": 40}, "buff": {"id": "temp_vault", "days": 30}},
+        {"id": "leave", "label": "人手紧缺，只能听天由命"}
+      ]
+    },
+    {
+      "id": "calendar_broken", "once": true, "cooldown": 0,
+      "title": "历法学者的争论",
+      "body": "恒星不再遵守世代相传的历法！两颗游星的引力彻底打乱了轨道，观星塔上的学者们陷入激烈争执。",
+      "choices": [
+        {"id": "admit", "label": "公开承认历法失效，重新测绘天空（天象数据 +50）", "grant": {"astro_data": 50}},
+        {"id": "insist", "label": "坚持旧历稳住人心（30 天知识 +20%，但消耗 20 天象数据）", "cost": {"astro_data": 20}, "buff": {"id": "old_calendar_morale", "days": 30}}
+      ]
+    },
+    {
+      "id": "flying_star_marvel", "once": true, "cooldown": 0,
+      "title": "飞星掠境",
+      "body": "一颗外来太阳在天幕上骤然放大，比主星更为刺目！这是极为罕见的近掠观测窗口。",
+      "choices": [
+        {"id": "observe", "label": "全力记录轨道参数（天象数据 +80，消耗 30 食物）", "cost": {"food": 30}, "grant": {"astro_data": 80}},
+        {"id": "shelter", "label": "命令众人撤入掩体（目标清醒率设为 20%）", "set_awake_target": 0.2}
+      ]
+    },
+    {
+      "id": "tri_solar_day", "once": true, "cooldown": 0,
+      "title": "三日凌空",
+      "body": "三颗太阳同时高悬天际！大地如铁板般滚烫，天空呈现出令人敬畏的苍白光焰。",
+      "choices": [
+        {"id": "record", "label": "冒着酷热刻下奇观（天象数据 +120）", "grant": {"astro_data": 120}},
+        {"id": "all_dry", "label": "立刻拉响全民脱水警报（目标清醒率设为 0%）", "set_awake_target": 0.0}
+      ]
+    },
+    {
+      "id": "tri_solar_syzygy", "once": true, "cooldown": 0,
+      "title": "三日连珠",
+      "body": "三颗太阳连成一线，巨大的潮汐与引力叠加席卷星球——这是千载难逢的天体力学实证。",
+      "choices": [
+        {"id": "measure", "label": "测定潮汐与引力偏折（知识 +150，天象数据 +150）", "grant": {"knowledge": 150, "astro_data": 150}}
+      ]
+    },
+    {
+      "id": "nomad_tribe", "once": false, "cooldown": 400,
+      "title": "外来部落请求加入",
+      "body": "一支在荒野中艰难求生的流浪部落循着炊烟来到疆域边缘，他们带着少量石料，请求分得口粮并加入聚落。",
+      "choices": [
+        {"id": "accept", "label": "接纳他们（清醒人口 +15，消耗 100 食物，获得 25 石材）", "cost": {"food": 100}, "pop_delta": 15, "grant": {"stone": 25}},
+        {"id": "decline", "label": "储备有限，礼貌谢绝"}
+      ]
+    },
+    {
+      "id": "bumper_harvest", "once": false, "cooldown": 380,
+      "title": "罕见的丰收季",
+      "body": "温和的日照让藻池与农田迎来大丰收，粮仓堆得满满当当。人们询问如何处置这批盈余。",
+      "choices": [
+        {"id": "feast", "label": "举办丰收庆典（消耗 120 食物，20 天全体产出 +15%）", "cost": {"food": 120}, "buff": {"id": "festival", "days": 20}},
+        {"id": "stockpile", "label": "全部入库以备乱纪元（额外整理获得 60 食物）", "grant": {"food": 60}}
+      ]
+    },
+    {
+      "id": "miner_discovery", "once": false, "cooldown": 420,
+      "title": "矿脉深处的异样矿石",
+      "body": "矿工在岩层深处发现了一段致密的金属脉络，工匠们提议停下部分开采进行熔炼试验。",
+      "choices": [
+        {"id": "study", "label": "资助熔炼试验（消耗 30 金属，知识 +120）", "cost": {"metal": 30}, "grant": {"knowledge": 120}},
+        {"id": "extract", "label": "直接开采入库（金属 +45）", "grant": {"metal": 45}}
+      ]
+    },
+    {
+      "id": "power_overload", "once": false, "cooldown": 300,
+      "title": "电网负荷告急",
+      "body": "用电需求超出了发电上限，室内设施效率下滑。工程师建议临时超频或紧急调配燃料。",
+      "choices": [
+        {"id": "burn_reserve", "label": "投入储备燃料稳压（消耗 40 燃料，20 天发电 +25%）", "cost": {"fuel": 40}, "buff": {"id": "grid_boost", "days": 20}},
+        {"id": "accept_brownout", "label": "按比例降载，优先筹建新电站"}
+      ]
+    },
+    {
+      "id": "damaged_facilities", "once": false, "cooldown": 260,
+      "title": "严酷天气磨损设施",
+      "body": "连日来的极端气候在建筑外壳上留下了裂痕。工程队请求集中拨付材料进行抢修。",
+      "choices": [
+        {"id": "quick_patch", "label": "紧急加固（消耗 40 石材 + 20 金属，全体受损建筑耐久 +35%）", "cost": {"stone": 40, "metal": 20}, "repair_all": 0.35},
+        {"id": "defer", "label": "暂缓，稍后逐座处理"}
+      ]
+    },
+    {
+      "id": "scholars_debate", "once": false, "cooldown": 450,
+      "title": "学派之争",
+      "body": "聚落中的学者分成两派：一派主张专注实用工艺，另一派主张观测天空寻找三体规律。",
+      "choices": [
+        {"id": "support_craft", "label": "支持工艺学派（25 天知识产出 +20%）", "buff": {"id": "craft_focus", "days": 25}},
+        {"id": "support_astro", "label": "支持天文观测派（25 天天象数据产出 +35%）", "buff": {"id": "astro_focus", "days": 25}}
+      ]
+    },
+    {
+      "id": "ruin_signal", "once": true, "cooldown": 0,
+      "title": "残碑的指引",
+      "body": "疆域边缘发现了一处前代文明留下的石碑与金属残骸。在星球上点击这处遗迹，即可发掘其中封存的知识。",
+      "choices": [
+        {"id": "note", "label": "记下坐标，准备发掘（天象数据 +25）", "grant": {"astro_data": 25}}
+      ]
+    }
+  ],
+  "ruin_lore": [
+    {"cycle": 37, "title": "第 37 号轮回·石刻日晷", "text": "『我们曾以为日出日落永不改变，直到第二颗太阳从海平线升起。』", "knowledge": 80, "astro_data": 40},
+    {"cycle": 92, "title": "第 92 号轮回·干体地窖", "text": "『把书卷刻在石板上，把族人脱水藏进山腹。只要还有人醒来，文明就没有死。』", "knowledge": 150, "astro_data": 60},
+    {"cycle": 134, "title": "第 134 号轮回·青铜浑仪", "text": "『历法在第七个百年彻底崩塌。三颗太阳没有周期，只有无尽的博弈。』", "knowledge": 280, "astro_data": 160},
+    {"cycle": 161, "title": "第 161 号轮回·深井电枢", "text": "『地表冻结的那一年，地热与裂变救下了最后两千人。别把希望全寄托在阳光上。』", "knowledge": 600, "astro_data": 240},
+    {"cycle": 178, "title": "第 178 号轮回·钨金黑匣", "text": "『我们的计算机算出了未来九十天，却来不及造出逃离的引擎。』", "knowledge": 1400, "astro_data": 600},
+    {"cycle": 184, "title": "第 184 号轮回·赤道推力基座", "text": "『既然无法驯服三颗太阳，那就点燃整颗母星，带它离开这里！』", "knowledge": 2600, "astro_data": 1200}
+  ]
+}

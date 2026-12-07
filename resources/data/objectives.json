@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "objectives": [
+    {"id": "found_civ", "era": 0, "title": "点燃第一簇篝火", "desc": "在星球上点击一块陆地，确立文明发源地。", "reward_knowledge": 0, "reward_astro": 0},
+    {"id": "two_food", "era": 0, "title": "稳住口粮", "desc": "建成 2 座食物生产建筑（藻类采集点或采集营地）。", "reward_knowledge": 15, "reward_astro": 0},
+    {"id": "first_hut", "era": 0, "title": "遮风挡雨", "desc": "建成 1 座茅屋，让部落人口继续增长。", "reward_knowledge": 15, "reward_astro": 0},
+    {"id": "first_research", "era": 0, "title": "薪火相传", "desc": "建成长老讲坛，并完成任意 1 项科技研究。", "reward_knowledge": 20, "reward_astro": 10},
+    {"id": "first_vault", "era": 0, "title": "未雨绸缪", "desc": "建成 1 座岩洞脱水库，应对即将到来的寒季。", "reward_knowledge": 20, "reward_astro": 0},
+    {"id": "store_food_200", "era": 0, "title": "寒季备粮", "desc": "食物库存达到 200。", "reward_knowledge": 25, "reward_astro": 0},
+    {"id": "survive_cold", "era": 0, "title": "熬过第一个寒季", "desc": "经历一次低于 5°C 的寒季并保持文明存续。", "reward_knowledge": 40, "reward_astro": 15},
+
+    {"id": "pop_100", "era": 1, "title": "百人聚落", "desc": "文明总人口达到 100。", "reward_knowledge": 50, "reward_astro": 0},
+    {"id": "first_village", "era": 1, "title": "走出摇篮", "desc": "在疆域边缘建成第 1 座村落，扩张疆域。", "reward_knowledge": 60, "reward_astro": 0},
+    {"id": "learn_calendar", "era": 1, "title": "掌握四季", "desc": "研究「历法」，看清整整一年的恒纪元季节。", "reward_knowledge": 0, "reward_astro": 50},
+    {"id": "excavate_ruin", "era": 1, "title": "前代的回响", "desc": "发掘 1 处前代文明遗迹。", "reward_knowledge": 80, "reward_astro": 40},
+
+    {"id": "power_30", "era": 2, "title": "点亮电网", "desc": "总发电功率达到 30 kW。", "reward_knowledge": 150, "reward_astro": 0},
+    {"id": "first_alloy", "era": 2, "title": "百炼成钢", "desc": "库存拥有至少 20 单位合金。", "reward_knowledge": 180, "reward_astro": 0},
+    {"id": "shelter_half", "era": 2, "title": "深挖洞", "desc": "运行庇护容量覆盖总人口的 50%。", "reward_knowledge": 200, "reward_astro": 0},
+
+    {"id": "chaos_ready", "era": 3, "title": "迎接乱纪元", "desc": "干体库容与庇护容量之和不小于总人口。", "reward_knowledge": 400, "reward_astro": 150},
+    {"id": "survive_chaos_heat", "era": 3, "title": "烈日留守", "desc": "在乱纪元的高温或严寒下完成一次脱水/留守调度并存活。", "reward_knowledge": 500, "reward_astro": 200},
+
+    {"id": "forecast_90", "era": 4, "title": "窥见混沌", "desc": "乱纪元天象预报达到 90 天以上。", "reward_knowledge": 800, "reward_astro": 300},
+    {"id": "pop_1000", "era": 4, "title": "千人都市", "desc": "文明总人口达到 1000。", "reward_knowledge": 1000, "reward_astro": 0},
+
+    {"id": "satellites_3", "era": 5, "title": "天眼组网", "desc": "成功发射并运行至少 3 颗遥测卫星，探明全球资源点。", "reward_knowledge": 2000, "reward_astro": 1000},
+    {"id": "fusion_online", "era": 5, "title": "人造太阳", "desc": "建成并运转 1 座聚变堆。", "reward_knowledge": 2500, "reward_astro": 0},
+
+    {"id": "engine_ignite", "era": 6, "title": "移山之火", "desc": "建成行星发动机并切换至任意推进模式。", "reward_knowledge": 0, "reward_astro": 0},
+    {"id": "victory", "era": 6, "title": "移山驭星", "desc": "达成《恒纪元永铸》或《新家园远航》任一终局。", "reward_knowledge": 0, "reward_astro": 0}
+  ]
+}
