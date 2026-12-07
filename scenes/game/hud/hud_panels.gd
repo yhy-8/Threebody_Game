@@ -1,0 +1,354 @@
+class_name HudPanels
+extends RefCounted
+## 构建并刷新主界面的覆盖层大面板：科技树 (T)、编年史 (L)、待决事件、胜负结局与开发者工具。
+
+const UIStyleKitScript = preload("res://scripts/ui/ui_style_kit.gd")
+const GameDataScript = preload("res://scripts/sim/game_data.gd")
+
+
+static func make_overlay_shell(p_name: String, p_title: String, p_size: Vector2, p_on_close: Callable) -> Dictionary:
+	var root := ColorRect.new()
+	root.name = p_name
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.color = Color(0.02, 0.04, 0.08, 0.72)
+	root.visible = false
+	root.mouse_filter = Control.MOUSE_FILTER_STOP
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.add_child(center)
+
+	var panel := PanelContainer.new()
+	panel.custom_minimum_size = p_size
+	panel.add_theme_stylebox_override("panel", UIStyleKitScript.make_card_style(Color(0.32, 0.62, 0.90, 0.9), Color(0.055, 0.085, 0.15, 0.96), 0))
+	center.add_child(panel)
+
+	var margin := MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 18)
+	margin.add_theme_constant_override("margin_right", 18)
+	margin.add_theme_constant_override("margin_top", 14)
+	margin.add_theme_constant_override("margin_bottom", 14)
+	panel.add_child(margin)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 10)
+	margin.add_child(vbox)
+
+	var header := HBoxContainer.new()
+	var title := Label.new()
+	title.name = "TitleLabel"
+	title.text = p_title
+	title.add_theme_font_size_override("font_size", 22)
+	title.add_theme_color_override("font_color", UIStyleKitScript.COLOR_CYAN)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(title)
+
+	var close_btn := Button.new()
+	close_btn.text = "关闭 (Esc)"
+	close_btn.pressed.connect(p_on_close)
+	header.add_child(close_btn)
+	vbox.add_child(header)
+
+	var body := VBoxContainer.new()
+	body.name = "Body"
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_theme_constant_override("separation", 10)
+	vbox.add_child(body)
+
+	return {"root": root, "panel": panel, "title": title, "body": body, "close": close_btn}
+
+
+static func rebuild_tech_overlay(p_body: VBoxContainer, p_on_queue: Callable, p_on_dequeue: Callable) -> void:
+	for c in p_body.get_children():
+		c.queue_free()
+	var rv: Dictionary = GameState.get_research_view()
+	if rv.is_empty():
+		return
+
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 16)
+	var era_lbl := Label.new()
+	era_lbl.text = "当前时代：%s（已完成 %d / %d）" % [str(rv["current_era_name"]), int(rv["completed_count"]), int(rv["total_count"])]
+	era_lbl.add_theme_color_override("font_color", UIStyleKitScript.COLOR_TEXT)
+	top.add_child(era_lbl)
+
+	var banked_lbl := Label.new()
+	banked_lbl.text = "积累知识：%.0f · 产出：%.1f/天 · 天象数据：%.0f" % [
+		float(rv["banked"]),
+		GameState.economy.knowledge_rate,
+		float(GameState.economy.resources.get("astro_data", 0.0)),
+	]
+	banked_lbl.add_theme_color_override("font_color", UIStyleKitScript.COLOR_CYAN)
+	top.add_child(banked_lbl)
+	p_body.add_child(top)
+
+	var hbox := HBoxContainer.new()
+	hbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	hbox.add_theme_constant_override("separation", 12)
+	p_body.add_child(hbox)
+
+	# 左侧：按时代分列的科技树画布
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	hbox.add_child(scroll)
+
+	var cols := HBoxContainer.new()
+	cols.add_theme_constant_override("separation", 12)
+	scroll.add_child(cols)
+
+	var by_era: Dictionary = {}
+	for item in rv["items"]:
+		var e := int(item["era"])
+		if not by_era.has(e):
+			by_era[e] = []
+		(by_era[e] as Array).append(item)
+
+	var era_keys: Array = by_era.keys()
+	era_keys.sort()
+	for era_id in era_keys:
+		var col := VBoxContainer.new()
+		col.custom_minimum_size = Vector2(215, 0)
+		col.add_theme_constant_override("separation", 8)
+		var hdr := Label.new()
+		var unlocked := GameState.research.is_era_unlocked(int(era_id))
+		hdr.text = "%s%s" % [GameState.data.get_era_name(int(era_id)), "" if unlocked else "（剪影）"]
+		hdr.add_theme_font_size_override("font_size", 15)
+		hdr.add_theme_color_override("font_color", UIStyleKitScript.COLOR_CYAN if unlocked else UIStyleKitScript.COLOR_MUTED)
+		col.add_child(hdr)
+
+		for item in by_era[era_id]:
+			col.add_child(_make_tech_card(item, p_on_queue, p_on_dequeue))
+		cols.add_child(col)
+
+	# 右侧：研究队列
+	var q_panel := PanelContainer.new()
+	q_panel.custom_minimum_size = Vector2(250, 0)
+	q_panel.add_theme_stylebox_override("panel", UIStyleKitScript.make_card_style(UIStyleKitScript.COLOR_CYAN, Color(0.06, 0.10, 0.18, 0.92), 2))
+	hbox.add_child(q_panel)
+
+	var q_box := VBoxContainer.new()
+	q_box.add_theme_constant_override("separation", 8)
+	q_panel.add_child(q_box)
+
+	var q_title := Label.new()
+	q_title.text = "研究队列"
+	q_title.add_theme_font_size_override("font_size", 16)
+	q_title.add_theme_color_override("font_color", UIStyleKitScript.COLOR_AMBER)
+	q_box.add_child(q_title)
+
+	var queue: Array = rv["queue"]
+	if queue.is_empty():
+		var empty_l := Label.new()
+		empty_l.text = "队列为空。\n点击左侧可研究科技加入队列；空闲时产出的知识会自动存入「积累知识」。"
+		empty_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		empty_l.add_theme_color_override("font_color", UIStyleKitScript.COLOR_MUTED)
+		q_box.add_child(empty_l)
+	else:
+		for idx in queue.size():
+			var tid := str(queue[idx])
+			var def := GameState.data.get_tech(tid)
+			var row := HBoxContainer.new()
+			var lbl := Label.new()
+			var prog := float(GameState.research.progress.get(tid, 0.0))
+			var cost := float(def.get("knowledge", 100.0))
+			var eta := ""
+			if idx == 0 and float(rv["active_eta_days"]) >= 0.0:
+				eta = " · 约 %.0f 天" % float(rv["active_eta_days"])
+			lbl.text = "%d. %s (%.0f%%)%s" % [idx + 1, str(def.get("name", tid)), (prog / maxf(1.0, cost)) * 100.0, eta]
+			lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			row.add_child(lbl)
+			var rm := Button.new()
+			rm.text = "×"
+			rm.pressed.connect(func(): p_on_dequeue.call(tid))
+			row.add_child(rm)
+			q_box.add_child(row)
+
+
+static func _make_tech_card(p_item: Dictionary, p_on_queue: Callable, p_on_dequeue: Callable) -> PanelContainer:
+	var status := str(p_item["status"])
+	var accent := Color(0.24, 0.36, 0.54, 0.7)
+	var bg := Color(0.06, 0.09, 0.16, 0.90)
+	match status:
+		"done":
+			accent = UIStyleKitScript.COLOR_EMERALD
+			bg = Color(0.06, 0.16, 0.14, 0.92)
+		"active":
+			accent = UIStyleKitScript.COLOR_CYAN
+			bg = Color(0.07, 0.16, 0.25, 0.95)
+		"queued":
+			accent = UIStyleKitScript.COLOR_AMBER
+			bg = Color(0.14, 0.13, 0.10, 0.92)
+		"locked":
+			accent = Color(0.20, 0.25, 0.34, 0.55)
+			bg = Color(0.04, 0.06, 0.10, 0.65)
+
+	var card := PanelContainer.new()
+	card.add_theme_stylebox_override("panel", UIStyleKitScript.make_card_style(accent, bg, 3))
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 4)
+	card.add_child(vb)
+
+	var name_l := Label.new()
+	name_l.text = str(p_item["name"])
+	name_l.add_theme_font_size_override("font_size", 14)
+	name_l.add_theme_color_override("font_color", UIStyleKitScript.COLOR_MUTED if status == "locked" else UIStyleKitScript.COLOR_TEXT)
+	vb.add_child(name_l)
+
+	var cost_txt := "知识 %.0f" % float(p_item["knowledge"])
+	if float(p_item["astro_data"]) > 0.0:
+		cost_txt += " · 天象 %.0f" % float(p_item["astro_data"])
+	var cost_l := Label.new()
+	cost_l.text = cost_txt
+	cost_l.add_theme_font_size_override("font_size", 11)
+	cost_l.add_theme_color_override("font_color", UIStyleKitScript.COLOR_AMBER if float(p_item["astro_data"]) > 0.0 else UIStyleKitScript.COLOR_MUTED)
+	vb.add_child(cost_l)
+
+	var eff_l := Label.new()
+	eff_l.text = str(p_item["effect"])
+	eff_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	eff_l.add_theme_font_size_override("font_size", 12)
+	eff_l.add_theme_color_override("font_color", Color(0.76, 0.85, 0.96) if status != "locked" else Color(0.48, 0.54, 0.64))
+	vb.add_child(eff_l)
+
+	var tid := str(p_item["id"])
+	if status == "active" or status == "queued":
+		var bar := ProgressBar.new()
+		bar.max_value = float(p_item["knowledge"])
+		bar.value = float(p_item["progress"])
+		bar.custom_minimum_size = Vector2(0, 8)
+		bar.show_percentage = false
+		vb.add_child(bar)
+		var btn := Button.new()
+		btn.text = "移出队列"
+		btn.pressed.connect(func(): p_on_dequeue.call(tid))
+		vb.add_child(btn)
+	elif status == "available":
+		var btn := Button.new()
+		btn.text = "加入队列" if bool(p_item["can_queue"]) else str(p_item["block_reason"])
+		btn.disabled = not bool(p_item["can_queue"])
+		btn.pressed.connect(func(): p_on_queue.call(tid))
+		vb.add_child(btn)
+	elif status == "done":
+		var tag := Label.new()
+		tag.text = "✓ 已掌握"
+		tag.add_theme_font_size_override("font_size", 12)
+		tag.add_theme_color_override("font_color", UIStyleKitScript.COLOR_EMERALD)
+		vb.add_child(tag)
+
+	return card
+
+
+static func rebuild_chronicle_overlay(p_body: VBoxContainer) -> void:
+	for c in p_body.get_children():
+		c.queue_free()
+	var ch: Dictionary = GameState.get_chronicle()
+	if ch.is_empty():
+		return
+	var stats := Label.new()
+	stats.text = "宇宙：%s  |  已发掘前代遗迹：%d / %d  |  经历乱纪元危机：%d 次  |  累计逝去：%d 人" % [
+		GameState.universe_name,
+		int(ch["ruins_excavated"]), int(ch["ruins_total"]),
+		int(ch["chaos_episodes"]), int(ch["total_deaths"]),
+	]
+	stats.add_theme_color_override("font_color", UIStyleKitScript.COLOR_CYAN)
+	p_body.add_child(stats)
+
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	p_body.add_child(scroll)
+
+	var list := VBoxContainer.new()
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list.add_theme_constant_override("separation", 6)
+	scroll.add_child(list)
+
+	var entries: Array = ch.get("entries", [])
+	for i in range(entries.size() - 1, -1, -1):
+		var e: Dictionary = entries[i]
+		var card := PanelContainer.new()
+		var col := UIStyleKitScript.COLOR_MUTED
+		match str(e.get("kind", "")):
+			"ruin": col = UIStyleKitScript.COLOR_AMBER
+			"chaos", "gameover": col = UIStyleKitScript.COLOR_CORAL
+			"victory", "era", "tech": col = UIStyleKitScript.COLOR_EMERALD
+		card.add_theme_stylebox_override("panel", UIStyleKitScript.make_card_style(col, Color(0.06, 0.09, 0.16, 0.88), 3))
+		var vb := VBoxContainer.new()
+		card.add_child(vb)
+		var t := Label.new()
+		t.text = "第 %d 天 · %s" % [int(e.get("day", 0)), str(e.get("title", ""))]
+		t.add_theme_color_override("font_color", col)
+		vb.add_child(t)
+		var b := Label.new()
+		b.text = str(e.get("text", ""))
+		b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		vb.add_child(b)
+		list.add_child(card)
+
+
+static func rebuild_event_overlay(p_body: VBoxContainer, p_event: Dictionary, p_on_choose: Callable) -> void:
+	for c in p_body.get_children():
+		c.queue_free()
+	if p_event.is_empty():
+		return
+	var text := Label.new()
+	text.text = str(p_event.get("body", ""))
+	text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	text.add_theme_font_size_override("font_size", 15)
+	p_body.add_child(text)
+
+	for ch in p_event.get("choices", []):
+		var cid := str(ch["id"])
+		var cost: Dictionary = ch.get("cost", {})
+		var ok := GameState.economy.can_afford(cost)
+		var btn := Button.new()
+		btn.text = str(ch["label"]) + ("" if ok else "（资源不足）")
+		btn.disabled = not ok
+		btn.custom_minimum_size = Vector2(0, 42)
+		btn.pressed.connect(func(): p_on_choose.call(cid))
+		p_body.add_child(btn)
+
+
+static func rebuild_ending_overlay(p_body: VBoxContainer, p_is_victory: bool, p_on_continue: Callable, p_on_menu: Callable) -> void:
+	for c in p_body.get_children():
+		c.queue_free()
+	var ch: Dictionary = GameState.get_chronicle()
+	var headline := Label.new()
+	if p_is_victory:
+		var vt := GameState.progression.victory_type
+		headline.text = "《恒纪元永铸：驯服三体》" if vt == "tamed" else "《新家园远航：流浪行星》"
+		headline.add_theme_color_override("font_color", UIStyleKitScript.COLOR_EMERALD)
+	else:
+		headline.text = GameState.get_game_over_reason()
+		headline.add_theme_color_override("font_color", UIStyleKitScript.COLOR_CORAL)
+	headline.add_theme_font_size_override("font_size", 20)
+	headline.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	p_body.add_child(headline)
+
+	var stats := Label.new()
+	stats.text = "宇宙：%s\n存续时间：第 %.0f 天（第 %d 年）\n最高时代：%s\n经历乱纪元危机：%d 次\n遗迹发掘：%d / %d" % [
+		GameState.universe_name,
+		GameState.game_time,
+		int(floor(GameState.game_time / 1000.0)) + 1,
+		GameState.data.get_era_name(GameState.research.get_current_era()),
+		int(ch.get("chaos_episodes", 0)),
+		int(ch.get("ruins_excavated", 0)),
+		int(ch.get("ruins_total", 6)),
+	]
+	p_body.add_child(stats)
+
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	if p_is_victory:
+		var cont := Button.new()
+		cont.text = "继续无尽沙盒"
+		cont.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		cont.pressed.connect(p_on_continue)
+		row.add_child(cont)
+	var menu := Button.new()
+	menu.text = "返回主菜单"
+	menu.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	menu.pressed.connect(p_on_menu)
+	row.add_child(menu)
+	p_body.add_child(row)

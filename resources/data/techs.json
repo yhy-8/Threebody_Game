@@ -1,0 +1,59 @@
+{
+  "version": 1,
+  "eras": [
+    {"id": 0, "name": "原始时代", "req_prev_count": 0},
+    {"id": 1, "name": "农耕时代", "req_prev_count": 3},
+    {"id": 2, "name": "工业时代", "req_prev_count": 5},
+    {"id": 3, "name": "原子时代", "req_prev_count": 6},
+    {"id": 4, "name": "信息时代", "req_prev_count": 5},
+    {"id": 5, "name": "太空时代", "req_prev_count": 3},
+    {"id": 6, "name": "驭星时代", "req_techs": ["rocketry", "controlled_fusion"]}
+  ],
+  "techs": [
+    {"id": "stargazing", "name": "仰望星空", "era": 0, "knowledge": 90, "astro_data": 10, "effect": "恒纪元预报 30 天"},
+    {"id": "stone_tools", "name": "石器加工", "era": 0, "knowledge": 90, "astro_data": 0, "effect": "采石场、采集营地产出 +25%"},
+    {"id": "fire_taming", "name": "火的驯化", "era": 0, "knowledge": 120, "astro_data": 0, "effect": "寒冷导致的暴露伤亡 ×0.7"},
+    {"id": "oral_tradition", "name": "口述传统", "era": 0, "knowledge": 120, "astro_data": 0, "effect": "长老讲坛产出 +50%"},
+
+    {"id": "farming", "name": "农耕", "era": 1, "knowledge": 280, "astro_data": 0, "effect": "解锁 农田"},
+    {"id": "settlement", "name": "定居", "era": 1, "knowledge": 280, "astro_data": 0, "effect": "解锁 村落（扩张疆域）"},
+    {"id": "metallurgy", "name": "冶金", "era": 1, "knowledge": 340, "astro_data": 0, "effect": "解锁 金属矿场、炭窑"},
+    {"id": "architecture", "name": "建筑学", "era": 1, "knowledge": 340, "astro_data": 0, "effect": "解锁 石屋、地窖"},
+    {"id": "aquaculture", "name": "水产", "era": 1, "knowledge": 340, "astro_data": 0, "effect": "解锁 藻类养殖场"},
+    {"id": "writing", "name": "文字", "era": 1, "knowledge": 400, "astro_data": 0, "effect": "解锁 书院"},
+    {"id": "calendar", "name": "历法", "era": 1, "knowledge": 460, "astro_data": 60, "effect": "解锁 历法塔；恒纪元预报一整年"},
+
+    {"id": "fossil_fuel", "name": "化石燃料", "era": 2, "knowledge": 950, "astro_data": 0, "effect": "解锁 煤矿/油井"},
+    {"id": "steam_engine", "name": "蒸汽机", "era": 2, "knowledge": 1100, "astro_data": 0, "effect": "解锁 蒸汽电站"},
+    {"id": "steelmaking", "name": "炼钢", "era": 2, "knowledge": 1300, "astro_data": 0, "effect": "解锁 冶炼厂"},
+    {"id": "urban_planning", "name": "城市规划", "era": 2, "knowledge": 1100, "astro_data": 0, "effect": "解锁 城镇升级、公寓楼"},
+    {"id": "underground_eng", "name": "地下工程", "era": 2, "knowledge": 1300, "astro_data": 0, "effect": "解锁 地下掩体、脱水仓库"},
+    {"id": "greenhouse", "name": "玻璃温室", "era": 2, "knowledge": 1100, "astro_data": 0, "effect": "解锁 温室"},
+    {"id": "university", "name": "大学", "era": 2, "knowledge": 1500, "astro_data": 0, "effect": "解锁 大学"},
+    {"id": "telescope", "name": "望远镜", "era": 2, "knowledge": 1300, "astro_data": 200, "effect": "解锁 天文台；乱纪元预报 15 天"},
+    {"id": "weatherproof", "name": "耐候建筑", "era": 2, "knowledge": 1100, "astro_data": 0, "effect": "全体建筑耐候 +0.5"},
+
+    {"id": "electromagnetism", "name": "电磁学", "era": 3, "knowledge": 2000, "astro_data": 0, "effect": "解锁 研究所"},
+    {"id": "celestial_mechanics", "name": "天体力学", "era": 3, "knowledge": 2200, "astro_data": 600, "effect": "乱纪元预报 40 天；星图显示预测轨道"},
+    {"id": "nuclear_power", "name": "原子能", "era": 3, "knowledge": 3000, "astro_data": 0, "effect": "解锁 核电站"},
+    {"id": "elemental_chem", "name": "元素化学", "era": 3, "knowledge": 2400, "astro_data": 0, "effect": "解锁 稀有元素矿"},
+    {"id": "photovoltaics", "name": "光伏", "era": 3, "knowledge": 2200, "astro_data": 0, "effect": "解锁 太阳能阵列"},
+    {"id": "geophysics", "name": "地壳物理", "era": 3, "knowledge": 2400, "astro_data": 0, "effect": "解锁 地热电站"},
+    {"id": "thermal_materials", "name": "恒温材料", "era": 3, "knowledge": 3000, "astro_data": 0, "effect": "解锁 恒温地下城、深层脱水库；耐候 +0.5"},
+    {"id": "biochemistry", "name": "生物化学", "era": 3, "knowledge": 2600, "astro_data": 0, "effect": "解锁 合成食品厂"},
+    {"id": "modern_city", "name": "现代城市", "era": 3, "knowledge": 2800, "astro_data": 0, "effect": "解锁 城市升级"},
+
+    {"id": "computing", "name": "计算机", "era": 4, "knowledge": 7000, "astro_data": 0, "effect": "解锁 计算中心；乱纪元预报 90 天"},
+    {"id": "automation", "name": "自动化", "era": 4, "knowledge": 8000, "astro_data": 0, "effect": "解锁 自动化工厂；食物与采掘工人 ×0.7"},
+    {"id": "radio_astronomy", "name": "射电天文", "era": 4, "knowledge": 7000, "astro_data": 2000, "effect": "解锁 射电望远镜"},
+    {"id": "remote_sensing", "name": "遥感测绘", "era": 4, "knowledge": 6000, "astro_data": 0, "effect": "疆域远望可见半径 +10°"},
+
+    {"id": "rocketry", "name": "火箭", "era": 5, "knowledge": 16000, "astro_data": 0, "effect": "解锁 发射场、遥测卫星"},
+    {"id": "controlled_fusion", "name": "受控聚变", "era": 5, "knowledge": 22000, "astro_data": 0, "effect": "解锁 聚变堆"},
+    {"id": "chaos_numerics", "name": "混沌数值方法", "era": 5, "knowledge": 18000, "astro_data": 6000, "effect": "乱纪元预报总长度 ×1.5"},
+    {"id": "space_materials", "name": "太空材料", "era": 5, "knowledge": 18000, "astro_data": 0, "effect": "全体建筑耐候 +1.0"},
+
+    {"id": "planetary_propulsion", "name": "行星推进", "era": 6, "knowledge": 50000, "astro_data": 10000, "effect": "解锁 行星发动机"},
+    {"id": "gravitational_nav", "name": "引力导航", "era": 6, "knowledge": 40000, "astro_data": 12000, "effect": "解锁「驯服」「流浪」推进模式与受控航线"}
+  ]
+}

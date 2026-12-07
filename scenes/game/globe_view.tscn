@@ -1,0 +1,78 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scenes/game/globe_view.gd" id="1_script"]
+
+[node name="GlobeView" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 0
+script = ExtResource("1_script")
+
+[node name="ViewportContainer" type="SubViewportContainer" parent="."]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+stretch = true
+
+[node name="SubViewport" type="SubViewport" parent="ViewportContainer"]
+unique_name_in_owner = true
+handle_input_locally = false
+msaa_3d = 1
+render_target_update_mode = 4
+
+[node name="World3D" type="Node3D" parent="ViewportContainer/SubViewport"]
+unique_name_in_owner = true
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="ViewportContainer/SubViewport/World3D"]
+unique_name_in_owner = true
+
+[node name="SkyRoot" type="Node3D" parent="ViewportContainer/SubViewport/World3D"]
+unique_name_in_owner = true
+
+[node name="Starfield" type="Node3D" parent="ViewportContainer/SubViewport/World3D/SkyRoot"]
+unique_name_in_owner = true
+
+[node name="StarsRoot" type="Node3D" parent="ViewportContainer/SubViewport/World3D/SkyRoot"]
+unique_name_in_owner = true
+
+[node name="LightsRoot" type="Node3D" parent="ViewportContainer/SubViewport/World3D/SkyRoot"]
+unique_name_in_owner = true
+
+[node name="PlanetRoot" type="Node3D" parent="ViewportContainer/SubViewport/World3D"]
+unique_name_in_owner = true
+
+[node name="PlanetMesh" type="MeshInstance3D" parent="ViewportContainer/SubViewport/World3D/PlanetRoot"]
+unique_name_in_owner = true
+
+[node name="AtmosphereMesh" type="MeshInstance3D" parent="ViewportContainer/SubViewport/World3D/PlanetRoot"]
+unique_name_in_owner = true
+
+[node name="DepositsRoot" type="Node3D" parent="ViewportContainer/SubViewport/World3D/PlanetRoot"]
+unique_name_in_owner = true
+
+[node name="RuinsRoot" type="Node3D" parent="ViewportContainer/SubViewport/World3D/PlanetRoot"]
+unique_name_in_owner = true
+
+[node name="BuildingsRoot" type="Node3D" parent="ViewportContainer/SubViewport/World3D/PlanetRoot"]
+unique_name_in_owner = true
+
+[node name="MarkersRoot" type="Node3D" parent="ViewportContainer/SubViewport/World3D/PlanetRoot"]
+unique_name_in_owner = true
+
+[node name="SatellitesRoot" type="Node3D" parent="ViewportContainer/SubViewport/World3D"]
+unique_name_in_owner = true
+
+[node name="Camera3D" type="Camera3D" parent="ViewportContainer/SubViewport/World3D"]
+unique_name_in_owner = true
+fov = 44.0
+near = 0.2
+far = 600.0
