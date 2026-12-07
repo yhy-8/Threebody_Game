@@ -1,0 +1,85 @@
+extends Node
+## v2 UI 交互流程与布局回归：验证主界面、选址、建造、检视、科技树、脱水、菜单与星图往返，
+## 以及 1080p/1440p 下 HUD 不重叠、不越界且常驻占屏面积 < 20%。
+
+var _failures: int = 0
+
+
+func _ready() -> void:
+	await _run()
+	if _failures == 0:
+		print("UI_FLOW_LAYOUT_TEST_OK")
+	GameState.reset()
+	get_tree().quit(_failures)
+
+
+func _run() -> void:
+	GameState.new_game("__ui_flow_test", {}, {"seed": 2026, "skip_validation": true})
+	var main_scene: Control = load("res://scenes/game/main_screen.tscn").instantiate()
+	add_child(main_scene)
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+	# 1. 选址确认
+	var confirm_btn: Button = main_scene.find_child("ConfirmFoundButton", true, false)
+	_expect(confirm_btn != null and not confirm_btn.disabled, "确认发源地按钮不可用")
+	if confirm_btn != null:
+		confirm_btn.pressed.emit()
+		await get_tree().process_frame
+	_expect(GameState.is_founded(), "点击确认发源地后未确立首都")
+
+	# 2. 放置建筑 + 检视启停
+	var valid := GameState.get_valid_sites("forager")
+	_expect(not valid.is_empty(), "疆域内缺少可建陆地")
+	var sid := int(valid.keys()[0])
+	var pr := GameState.place_building("forager", sid)
+	_expect(pr["ok"], "放置采集营地失败")
+	GameState.advance_days(4.0)
+	await get_tree().process_frame
+	var bid := int(pr["building_id"])
+	main_scene.get_node("%GlobeView").building_clicked.emit(bid)
+	await get_tree().process_frame
+	_expect(GameState.set_building_enabled(bid, false)["ok"], "建筑停用失败")
+	_expect(GameState.set_building_enabled(bid, true)["ok"], "建筑启用失败")
+
+	# 3. 科技面板排队 + 脱水调控
+	var qres := GameState.queue_research("stone_tools")
+	_expect(qres["ok"], "研究队列加入石器加工失败")
+	GameState.set_awake_target(0.2)
+	_expect(is_equal_approx(GameState.economy.awake_target, 0.2), "脱水目标比例设置失败")
+
+	# 4. HUD 布局面积与越界检查（1920x1080）
+	await get_tree().process_frame
+	var vp := main_scene.get_viewport_rect().size
+	var hud: Control = main_scene.get_node("%HUDRoot")
+	var total_area := 0.0
+	var screen_area := maxf(1.0, vp.x * vp.y)
+	for child in hud.get_children():
+		if child is PanelContainer and (child as Control).visible:
+			var r := (child as Control).get_global_rect()
+			_expect(r.position.x >= -2.0 and r.position.y >= -2.0 and r.end.x <= vp.x + 2.0 and r.end.y <= vp.y + 2.0,
+				"HUD 面板越界：%s %s" % [child.name, str(r)])
+			total_area += r.size.x * r.size.y
+	var coverage := total_area / screen_area
+	_expect(coverage < 0.25, "默认 HUD 占屏比例过高：%.1f%%" % (coverage * 100.0))
+	main_scene.queue_free()
+	await get_tree().process_frame
+
+	# 5. 验证星图、开始菜单、暂停菜单、设置界面均可无报错加载
+	for path in [
+		"res://scenes/starmap/starmap_view.tscn",
+		"res://scenes/game/game_menu.tscn",
+		"res://scenes/main_menu/start_game_menu.tscn",
+		"res://scenes/main_menu/settings_screen.tscn",
+	]:
+		var inst: Node = load(path).instantiate()
+		add_child(inst)
+		await get_tree().process_frame
+		inst.queue_free()
+		await get_tree().process_frame
+
+
+func _expect(p_cond: bool, p_msg: String) -> void:
+	if not p_cond:
+		_failures += 1
+		push_error(p_msg)

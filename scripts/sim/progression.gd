@@ -100,10 +100,13 @@ func step(p_dt: float, p_day: float, p_sky: SkyModelScript, p_map: PlanetMapScri
 			add_chronicle(p_day, "chaos", "第 %d 次乱纪元危机平息" % chaos_episodes,
 				"持续 %.0f 天，期间逝去约 %d 人。" % [p_day - _episode_start_day, lost])
 
-	# 1. 阶段目标判定
+	# 1. 阶段目标判定（只结算当前及之前时代的目标）
+	var current_era := p_research.get_current_era()
 	for obj in data.objectives:
 		var oid := str(obj["id"])
 		if objectives_done.has(oid):
+			continue
+		if int(obj.get("era", 0)) > current_era:
 			continue
 		if _check_objective(oid, p_sky, p_econ, p_research):
 			objectives_done[oid] = true

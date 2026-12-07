@@ -1,7 +1,7 @@
 extends Control
-## 开始游戏菜单 — 新建宇宙 / 继续游戏 / 加载存档
+## 开始游戏菜单 — 新建宇宙（含异步轨道生存窗口推演进度）/ 继续游戏 / 加载存档
 
-enum State { MAIN, NAMING, DIFFICULTY, GUIDANCE }
+enum State { MAIN, NAMING, DIFFICULTY, OPTIONS, GENERATING }
 
 const DIFFICULTY_CONFIG_PATH := "res://resources/configs/scenario_difficulties.tres"
 
@@ -11,6 +11,9 @@ var _pending_universe_name: String = ""
 var _difficulty_config
 var _difficulty_ids: Array[StringName] = []
 var _pending_scenario_snapshot: Dictionary = {}
+var _gen_panel: PanelContainer
+var _gen_bar: ProgressBar
+var _gen_label: Label
 
 @onready var main_vbox: VBoxContainer = %MainVBox
 @onready var naming_container: Control = %NamingContainer
@@ -29,20 +32,48 @@ func _ready() -> void:
 	%DifficultyOption.item_selected.connect(_on_difficulty_selected)
 	%ConfirmDifficultyBtn.pressed.connect(_on_confirm_difficulty)
 	%BackToNameBtn.pressed.connect(_on_back_to_naming)
-	%ConfirmGuidanceBtn.pressed.connect(_on_confirm_guidance)
+	%ConfirmGuidanceBtn.pressed.connect(_on_confirm_options)
 	%BackToDifficultyBtn.pressed.connect(_on_back_to_difficulty)
-	%GuidanceOption.add_item("完整引导", 0)
-	%GuidanceOption.add_item("精简提示", 1)
-	%GuidanceOption.add_item("关闭引导", 2)
-	%GuidanceOption.select(_default_guidance_index())
+
+	# 简化为“显示教学提示”二态开关
+	%GuidanceOption.clear()
+	%GuidanceOption.add_item("开启教学提示（推荐）", 1)
+	%GuidanceOption.add_item("关闭教学提示", 0)
+	%GuidanceOption.select(0 if _default_tutorial_hints() else 1)
+
 	save_browser.close_requested.connect(_on_browser_closed)
 	save_browser.save_selected.connect(_do_load_game)
+	GameState.generation_progress.connect(_on_generation_progress)
+	GameState.generation_finished.connect(_on_generation_finished)
+	_build_generating_panel()
 	_load_difficulty_config()
 	_refresh_ui()
 
 
+func _build_generating_panel() -> void:
+	_gen_panel = PanelContainer.new()
+	_gen_panel.set_anchors_preset(Control.PRESET_CENTER)
+	_gen_panel.offset_left = -240
+	_gen_panel.offset_right = 240
+	_gen_panel.offset_top = -70
+	_gen_panel.offset_bottom = 70
+	_gen_panel.visible = false
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 12)
+	_gen_label = Label.new()
+	_gen_label.text = "正在推演这个宇宙的命运（验证乱纪元 8 年生存窗口）……"
+	_gen_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vb.add_child(_gen_label)
+	_gen_bar = ProgressBar.new()
+	_gen_bar.max_value = 100.0
+	_gen_bar.custom_minimum_size = Vector2(0, 26)
+	vb.add_child(_gen_bar)
+	_gen_panel.add_child(vb)
+	add_child(_gen_panel)
+
+
 func _input(event: InputEvent) -> void:
-	if not visible or not is_inside_tree() or save_browser.visible:
+	if not visible or not is_inside_tree() or save_browser.visible or state == State.GENERATING:
 		return
 	if event is InputEventKey and event.pressed:
 		match state:
@@ -56,9 +87,9 @@ func _input(event: InputEvent) -> void:
 					_on_confirm_difficulty()
 				elif event.keycode == KEY_ESCAPE:
 					_on_back_to_naming()
-			State.GUIDANCE:
+			State.OPTIONS:
 				if event.keycode == KEY_ENTER or event.keycode == KEY_KP_ENTER:
-					_on_confirm_guidance()
+					_on_confirm_options()
 				elif event.keycode == KEY_ESCAPE:
 					_on_back_to_difficulty()
 			State.MAIN:
@@ -85,7 +116,7 @@ func _setup_main_buttons() -> void:
 
 func _on_new_game() -> void:
 	if _difficulty_config == null:
-		_show_message("场景难度配置不可用，无法创建宇宙", Color(1.0, 0.39, 0.39))
+		_show_message("场景难度配置不可用", Color(1.0, 0.39, 0.39))
 		return
 	state = State.NAMING
 	name_input.text = ""
@@ -98,7 +129,7 @@ func _on_continue_game() -> void:
 	if latest != null:
 		_do_load_game(latest.filepath)
 	else:
-		_show_message("没有可用的存档", Color(1.0, 0.59, 0.39))
+		_show_message("没有可用的当前版本存档", Color(1.0, 0.59, 0.39))
 
 
 func _on_load_game() -> void:
@@ -123,14 +154,14 @@ func _on_back_to_initial() -> void:
 
 
 func _on_confirm_name() -> void:
-	var universe_name := name_input.text.strip_edges()
-	if universe_name.is_empty():
+	var uname := name_input.text.strip_edges()
+	if uname.is_empty():
 		_show_message("请输入宇宙名称", Color(1.0, 0.59, 0.39))
 		return
-	if SaveManager.universe_exists(universe_name):
+	if SaveManager.universe_exists(uname):
 		_show_message("宇宙名称已存在，请重新命名", Color(1.0, 0.39, 0.39))
 		return
-	_pending_universe_name = universe_name
+	_pending_universe_name = uname
 	state = State.DIFFICULTY
 	_refresh_ui()
 
@@ -150,9 +181,6 @@ func _on_confirm_difficulty() -> void:
 	if _difficulty_config == null or _difficulty_ids.is_empty():
 		_show_message("场景难度配置不可用", Color(1.0, 0.39, 0.39))
 		return
-	if SaveManager.universe_exists(_pending_universe_name):
-		_show_message("宇宙名称已存在，请返回重新命名", Color(1.0, 0.39, 0.39))
-		return
 	var selected_index: int = %DifficultyOption.selected
 	if selected_index < 0 or selected_index >= _difficulty_ids.size():
 		_show_message("请选择难度", Color(1.0, 0.59, 0.39))
@@ -162,7 +190,7 @@ func _on_confirm_difficulty() -> void:
 	if difficulty_id == &"custom":
 		var text: String = %CustomYearsInput.text.strip_edges()
 		if not text.is_valid_float():
-			_show_message("请输入有效的自定义稳定年数", Color(1.0, 0.59, 0.39))
+			_show_message("请输入有效的自定义恒纪元年数", Color(1.0, 0.59, 0.39))
 			return
 		custom_years = text.to_float()
 	var result: Dictionary = _difficulty_config.create_snapshot(difficulty_id, custom_years)
@@ -170,7 +198,7 @@ func _on_confirm_difficulty() -> void:
 		_show_message("；".join(result.get("errors", PackedStringArray(["难度配置无效"]))), Color(1.0, 0.39, 0.39))
 		return
 	_pending_scenario_snapshot = result["snapshot"].duplicate(true)
-	state = State.GUIDANCE
+	state = State.OPTIONS
 	_refresh_ui()
 
 
@@ -179,21 +207,31 @@ func _on_back_to_difficulty() -> void:
 	_refresh_ui()
 
 
-func _on_confirm_guidance() -> void:
+func _on_confirm_options() -> void:
 	if _pending_scenario_snapshot.is_empty():
-		_show_message("场景快照不可用，请返回重新选择难度", Color(1.0, 0.39, 0.39))
+		_show_message("场景快照不可用", Color(1.0, 0.39, 0.39))
 		return
-	var guidance_mode: int = %GuidanceOption.get_item_id(%GuidanceOption.selected)
-	_do_start_new_game(_pending_universe_name, _pending_scenario_snapshot, guidance_mode)
+	var hints: bool = %GuidanceOption.get_item_id(%GuidanceOption.selected) == 1
+	state = State.GENERATING
+	_gen_bar.value = 5.0
+	_refresh_ui()
+	GameState.begin_universe_generation(_pending_universe_name, _pending_scenario_snapshot, {"tutorial_hints": hints})
 
 
-func _do_start_new_game(universe_name: String, p_scenario_snapshot: Dictionary, p_guidance_mode: int) -> void:
-	if not GameState.new_game(universe_name, {}, p_scenario_snapshot, {"guidance_mode": p_guidance_mode}):
-		_show_message("场景初始化失败，请检查难度配置", Color(1.0, 0.39, 0.39))
+func _on_generation_progress(p_fraction: float) -> void:
+	if _gen_bar != null:
+		_gen_bar.value = clampf(p_fraction * 100.0, 2.0, 100.0)
+
+
+func _on_generation_finished(p_ok: bool) -> void:
+	if state != State.GENERATING:
 		return
-	if not SaveManager.save_game(GameState, "初始存档", universe_name):
-		_show_message("创建存档失败：%s" % SaveManager.get_save_directory(), Color(1.0, 0.39, 0.39))
+	if not p_ok:
+		state = State.MAIN
+		_refresh_ui()
+		_show_message("宇宙初始化失败", Color(1.0, 0.39, 0.39))
 		return
+	SaveManager.save_game(GameState, "初始存档", _pending_universe_name)
 	get_tree().change_scene_to_file("res://scenes/game/main_screen.tscn")
 
 
@@ -201,7 +239,7 @@ func _do_load_game(filepath: String) -> void:
 	if SaveManager.load_game(filepath):
 		get_tree().change_scene_to_file("res://scenes/game/main_screen.tscn")
 	else:
-		_show_message("加载存档失败", Color(1.0, 0.39, 0.39))
+		_show_message("加载存档失败（可能为旧版格式）", Color(1.0, 0.39, 0.39))
 
 
 func _show_message(text: String, color: Color) -> void:
@@ -215,21 +253,16 @@ func _refresh_ui() -> void:
 	main_vbox.visible = state == State.MAIN
 	naming_container.visible = state == State.NAMING
 	difficulty_container.visible = state == State.DIFFICULTY
-	guidance_container.visible = state == State.GUIDANCE
+	guidance_container.visible = state == State.OPTIONS
+	_gen_panel.visible = state == State.GENERATING
 	save_browser.visible = false
 
 
-func _default_guidance_index() -> int:
+func _default_tutorial_hints() -> bool:
 	if not FileAccess.file_exists(GameState.SETTINGS_PATH):
-		return 0
-	var file := FileAccess.open(GameState.SETTINGS_PATH, FileAccess.READ)
-	if file == null:
-		return 0
-	var parsed = JSON.parse_string(file.get_as_text())
-	file.close()
-	if not parsed is Dictionary:
-		return 0
-	return {"full": 0, "compact": 1, "off": 2}.get(str(parsed.get("guidance_mode", "full")), 0)
+		return true
+	var parsed = JSON.parse_string(FileAccess.get_file_as_string(GameState.SETTINGS_PATH))
+	return bool(parsed.get("tutorial_hints", true)) if parsed is Dictionary else true
 
 
 func _load_difficulty_config() -> void:
@@ -252,7 +285,11 @@ func _load_difficulty_config() -> void:
 			selected_index = _difficulty_ids.size() - 1
 	if _difficulty_config.custom_enabled:
 		_difficulty_ids.append(&"custom")
-		%DifficultyOption.add_item(_difficulty_config.custom_display_name)
+		%DifficultyOption.add_item("%s（%.0f~%.0f 年）" % [
+			_difficulty_config.custom_display_name,
+			_difficulty_config.custom_min_years,
+			_difficulty_config.custom_max_years,
+		])
 	%DifficultyOption.select(selected_index)
 	_on_difficulty_selected(selected_index)
 
@@ -260,16 +297,11 @@ func _load_difficulty_config() -> void:
 func _on_difficulty_selected(p_index: int) -> void:
 	if _difficulty_config == null or p_index < 0 or p_index >= _difficulty_ids.size():
 		return
-	var difficulty_id := _difficulty_ids[p_index]
-	var is_custom := difficulty_id == &"custom"
+	var did := _difficulty_ids[p_index]
+	var is_custom := did == &"custom"
 	%CustomYearsRow.visible = is_custom
 	if is_custom:
-		%DifficultyDescription.text = "%s\n允许范围：%.0f 至 %.0f 年。" % [
-			_difficulty_config.custom_description,
-			_difficulty_config.custom_min_years,
-			_difficulty_config.custom_max_years,
-		]
-		%CustomYearsInput.placeholder_text = "%.0f - %.0f" % [_difficulty_config.custom_min_years, _difficulty_config.custom_max_years]
+		%DifficultyDescription.text = _difficulty_config.custom_description
 	else:
-		var preset = _difficulty_config.get_preset(difficulty_id)
-		%DifficultyDescription.text = preset.description
+		var preset = _difficulty_config.get_preset(did)
+		%DifficultyDescription.text = preset.description if preset != null else ""

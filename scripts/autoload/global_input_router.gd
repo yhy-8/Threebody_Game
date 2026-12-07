@@ -1,45 +1,38 @@
 extends Node
-## 游戏内全局输入路由：统一处理暂停与返回，局部弹窗仍由所在场景关闭。
+## 全局输入路由：空格暂停/继续，Esc 返回上一界面（局部弹窗与建造模式由主界面优先处理）。
 
-const PAUSE_SCREENS: Array[String] = [
-	"main_screen", "zone_view", "knowledge_tree", "knowledge_policy", "decision", "starmap",
-]
+const PAUSE_SCREENS: Array[String] = ["main_screen", "starmap"]
 
 const BACK_TARGETS: Dictionary = {
 	"main_screen": "res://scenes/game/game_menu.tscn",
 	"game_menu": "res://scenes/game/main_screen.tscn",
-	"zone_view": "res://scenes/game/main_screen.tscn",
-	"knowledge_tree": "res://scenes/game/main_screen.tscn",
-	"knowledge_policy": "res://scenes/tech_tree/tech_tree.tscn",
-	"decision": "res://scenes/game/main_screen.tscn",
 	"starmap": "res://scenes/game/main_screen.tscn",
 }
 
 const LOCAL_MODAL_NAMES: Array[String] = [
-	"DeveloperOverlay", "GuidanceControlOverlay", "BuildOverlay", "QuickBuildOverlay",
-	"HelpPanel", "SaveOverlay", "SaveBrowser", "EventLogOverlay", "ProjectOverlay",
-	"ObjectivesOverlay", "CivilizationEventOverlay", "HazardResponseOverlay",
+	"TechOverlay", "ChronicleOverlay", "EventOverlay", "VictoryOverlay",
+	"GameOverOverlay", "DeveloperOverlay", "SaveOverlay", "SaveBrowser",
 ]
 
 
-func _input(event: InputEvent) -> void:
+func _unhandled_key_input(event: InputEvent) -> void:
 	if not event is InputEventKey:
 		return
-	var key_event := event as InputEventKey
-	if not key_event.pressed or key_event.echo:
+	var ke := event as InputEventKey
+	if not ke.pressed or ke.echo:
 		return
 
-	if _is_space(key_event) and can_toggle_pause(GameState.current_screen):
-		GameState.toggle_pause()
-		get_viewport().set_input_as_handled()
+	if _is_space(ke) and can_toggle_pause(GameState.current_screen):
+		if GameState.is_founded():
+			GameState.toggle_pause()
+			get_viewport().set_input_as_handled()
 		return
 
-	if not _is_cancel(key_event) or _has_visible_local_modal():
+	if not _is_cancel(ke) or _has_visible_local_modal():
 		return
 	var target := resolve_back_target(GameState.current_screen)
 	if target.is_empty():
 		return
-
 	if GameState.current_screen == "main_screen" and not GameState.paused:
 		GameState.toggle_pause()
 	elif GameState.current_screen == "game_menu" and GameState.paused:
