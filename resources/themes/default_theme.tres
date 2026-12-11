@@ -1,4 +1,4 @@
-[gd_resource type="Theme" load_steps=11 format=3]
+[gd_resource type="Theme" load_steps=12 format=3]
 
 [ext_resource type="StyleBox" path="res://resources/themes/panel_style.tres" id="1_panel"]
 [ext_resource type="StyleBox" path="res://resources/themes/button_normal.tres" id="2_btn_normal"]
@@ -9,8 +9,10 @@
 [ext_resource type="StyleBox" path="res://resources/themes/input_normal.tres" id="7_input_normal"]
 [ext_resource type="StyleBox" path="res://resources/themes/progress_bg.tres" id="8_progress_bg"]
 [ext_resource type="StyleBox" path="res://resources/themes/progress_fill.tres" id="9_progress_fill"]
+[ext_resource type="Font" path="res://resources/themes/ui_font.tres" id="10_font"]
 
 [resource]
+default_font = ExtResource("10_font")
 default_font_size = 16
 Button/colors/font_color = Color(0.84, 0.90, 0.99, 1.0)
 Button/colors/font_disabled_color = Color(0.42, 0.48, 0.60, 0.85)
@@ -54,4 +56,6 @@ ProgressBar/styles/background = ExtResource("8_progress_bg")
 ProgressBar/styles/fill = ExtResource("9_progress_fill")
 RichTextLabel/colors/default_color = Color(0.84, 0.90, 0.99, 1.0)
 RichTextLabel/font_sizes/normal_font_size = 15
+TooltipLabel/colors/font_color = Color(0.90, 0.94, 1.0, 1.0)
+TooltipLabel/font_sizes/font_size = 14
 TooltipPanel/styles/panel = ExtResource("1_panel")

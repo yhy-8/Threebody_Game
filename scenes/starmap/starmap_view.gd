@@ -238,7 +238,11 @@ func _refresh_inspector() -> void:
 	%BodyTitleLabel.text = "✦ %s" % str(b["name"])
 	var metrics: Dictionary = GameState.sky.get_orbit_metrics()
 	if bool(b["is_planet"]):
-		var eng_txt := "未点火" if GameState.sky.engine_mode == "off" else GameState.sky.engine_mode
+		var eng_txt := "未点火"
+		for item in ENGINE_MODE_META:
+			if str(item["id"]) == GameState.sky.engine_mode and GameState.sky.engine_mode != "off":
+				eng_txt = str(item["name"])
+				break
 		%BodyDetailLabel.text = "质量：%.1f\n距三体质心：%.0f\n距最近恒星：%.0f\n比机械能：%.3f（>0 即逃逸）\n行星发动机：%.1f 单位 · 模式：%s" % [
 			float(b["mass"]), float(metrics["barycenter_distance"]), float(metrics["nearest_star_distance"]),
 			float(metrics["specific_energy"]), float(GameState.economy.active_engine_units), eng_txt
@@ -249,6 +253,13 @@ func _refresh_inspector() -> void:
 		%BodyDetailLabel.text = "质量：%.0f\n半径：%.1f\n距母星距离：%.0f\n相对速度：%.2f" % [
 			float(b["mass"]), float(b["radius"]), dist, (b["velocity"] as Vector3).length()
 		]
+	call_deferred("_fit_panel_height", %BodyInspectorPanel)
+
+
+func _fit_panel_height(p_panel: PanelContainer) -> void:
+	var w := maxf(p_panel.custom_minimum_size.x, p_panel.size.x)
+	if w > 1.0:
+		p_panel.size = Vector2(w, 1.0)
 
 
 func _refresh_flight_deck(p_sv: Dictionary) -> void:
@@ -261,20 +272,23 @@ func _refresh_flight_deck(p_sv: Dictionary) -> void:
 	_deck_signature = sig
 	var vbox: VBoxContainer = %FlightDeckVBox
 	for c in vbox.get_children():
+		vbox.remove_child(c)
 		c.queue_free()
 
 	var hdr := Label.new()
 	hdr.text = "移山驭星领航台"
-	hdr.add_theme_font_size_override("font_size", 18)
+	hdr.add_theme_font_size_override("font_size", 19)
 	hdr.add_theme_color_override("font_color", UIStyleKitScript.COLOR_CYAN)
 	vbox.add_child(hdr)
 
 	var sat_lbl := Label.new()
 	sat_lbl.text = "在轨遥测卫星：%d / 12（3 颗探明全球资源，每颗延长乱纪元预报 +10 天）" % int(p_sv["satellites"])
 	sat_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	sat_lbl.add_theme_font_size_override("font_size", 14)
 	vbox.add_child(sat_lbl)
 
 	var sat_btn := Button.new()
+	UIStyleKitScript.apply_compact_button(sat_btn, 15, 12.0, 7.0)
 	if bool(p_sv["satellite_building"]):
 		sat_btn.text = "卫星制造中 %.0f%%" % (float(p_sv["satellite_progress"]) * 100.0)
 		sat_btn.disabled = true
@@ -290,6 +304,7 @@ func _refresh_flight_deck(p_sv: Dictionary) -> void:
 	vbox.add_child(HSeparator.new())
 	var ehdr := Label.new()
 	ehdr.text = "行星发动机（当前运转 %.1f 单位）" % float(p_sv["engine_units"])
+	ehdr.add_theme_font_size_override("font_size", 15)
 	ehdr.add_theme_color_override("font_color", UIStyleKitScript.COLOR_AMBER)
 	vbox.add_child(ehdr)
 
@@ -299,7 +314,10 @@ func _refresh_flight_deck(p_sv: Dictionary) -> void:
 		var btn := Button.new()
 		btn.text = ("● " if mid == cur_mode else "") + str(item["name"])
 		if mid == cur_mode:
-			UIStyleKitScript.apply_button_accent(btn, UIStyleKitScript.COLOR_CYAN, 0.30)
+			btn.add_theme_font_size_override("font_size", 15)
+			UIStyleKitScript.apply_button_accent(btn, UIStyleKitScript.COLOR_CYAN, 0.30, 12.0, 7.0)
+		else:
+			UIStyleKitScript.apply_compact_button(btn, 15, 12.0, 7.0)
 		btn.pressed.connect(func():
 			var res := GameState.set_engine_mode(mid)
 			if not res["ok"]:
@@ -308,3 +326,4 @@ func _refresh_flight_deck(p_sv: Dictionary) -> void:
 			_refresh_ui()
 		)
 		vbox.add_child(btn)
+	call_deferred("_fit_panel_height", %FlightDeckPanel)

@@ -53,22 +53,29 @@ func _ready() -> void:
 func _build_generating_panel() -> void:
 	_gen_panel = PanelContainer.new()
 	_gen_panel.set_anchors_preset(Control.PRESET_CENTER)
-	_gen_panel.offset_left = -240
-	_gen_panel.offset_right = 240
-	_gen_panel.offset_top = -70
-	_gen_panel.offset_bottom = 70
+	_gen_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_gen_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	_gen_panel.custom_minimum_size = Vector2(560, 0)
 	_gen_panel.visible = false
+	var pad := MarginContainer.new()
+	pad.add_theme_constant_override("margin_left", 24)
+	pad.add_theme_constant_override("margin_right", 24)
+	pad.add_theme_constant_override("margin_top", 20)
+	pad.add_theme_constant_override("margin_bottom", 20)
 	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 12)
+	vb.add_theme_constant_override("separation", 16)
 	_gen_label = Label.new()
 	_gen_label.text = "正在推演这个宇宙的命运（验证乱纪元 8 年生存窗口）……"
 	_gen_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_gen_label.add_theme_font_size_override("font_size", 18)
 	vb.add_child(_gen_label)
 	_gen_bar = ProgressBar.new()
 	_gen_bar.max_value = 100.0
-	_gen_bar.custom_minimum_size = Vector2(0, 26)
+	_gen_bar.custom_minimum_size = Vector2(0, 30)
+	_gen_bar.add_theme_font_size_override("font_size", 15)
 	vb.add_child(_gen_bar)
-	_gen_panel.add_child(vb)
+	pad.add_child(vb)
+	_gen_panel.add_child(pad)
 	add_child(_gen_panel)
 
 

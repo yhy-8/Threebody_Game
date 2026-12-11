@@ -4,12 +4,12 @@
 [ext_resource type="Theme" path="res://resources/themes/default_theme.tres" id="2_theme"]
 
 [sub_resource type="LabelSettings" id="1_settings_title"]
-font_size = 36
+font_size = 40
 font_color = Color(0.863, 0.902, 1.0, 1.0)
 
 [sub_resource type="LabelSettings" id="2_hint"]
-font_size = 16
-font_color = Color(0.65, 0.71, 0.88, 1.0)
+font_size = 15
+font_color = Color(0.65, 0.72, 0.88, 1.0)
 
 [node name="SettingsScreen" type="Control"]
 layout_mode = 3
@@ -56,24 +56,28 @@ unique_name_in_owner = true
 layout_mode = 2
 text = "游戏"
 custom_minimum_size = Vector2(180, 52)
+theme_override_font_sizes/font_size = 18
 
 [node name="TabDisplayBtn" type="Button" parent="TabBar"]
 unique_name_in_owner = true
 layout_mode = 2
 text = "显示"
 custom_minimum_size = Vector2(180, 52)
+theme_override_font_sizes/font_size = 18
 
 [node name="TabAudioBtn" type="Button" parent="TabBar"]
 unique_name_in_owner = true
 layout_mode = 2
 text = "音频"
 custom_minimum_size = Vector2(180, 52)
+theme_override_font_sizes/font_size = 18
 
 [node name="TabControlsBtn" type="Button" parent="TabBar"]
 unique_name_in_owner = true
 layout_mode = 2
 text = "控制"
 custom_minimum_size = Vector2(180, 52)
+theme_override_font_sizes/font_size = 18
 
 [node name="ContentPanel" type="Panel" parent="."]
 layout_mode = 1
@@ -116,24 +120,28 @@ theme_override_constants/separation = 30
 unique_name_in_owner = true
 layout_mode = 2
 text = "应用"
-custom_minimum_size = Vector2(160, 54)
+custom_minimum_size = Vector2(180, 54)
+theme_override_font_sizes/font_size = 18
 
 [node name="BackBtn" type="Button" parent="BottomBar"]
 unique_name_in_owner = true
 layout_mode = 2
 text = "返回"
-custom_minimum_size = Vector2(160, 54)
+custom_minimum_size = Vector2(180, 54)
+theme_override_font_sizes/font_size = 18
 
 [node name="HintLabel" type="Label" parent="."]
 layout_mode = 1
-anchors_preset = 5
+anchors_preset = 7
 anchor_left = 0.5
+anchor_top = 1.0
 anchor_right = 0.5
 anchor_bottom = 1.0
 offset_left = -360.0
-offset_top = -54.0
+offset_top = -62.0
 offset_right = 360.0
-offset_bottom = -18.0
+offset_bottom = -22.0
 text = "* 部分设置需要重启游戏才能生效"
 horizontal_alignment = 1
+vertical_alignment = 1
 label_settings = SubResource("2_hint")

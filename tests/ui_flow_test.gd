@@ -48,24 +48,32 @@ func _run() -> void:
 	GameState.set_awake_target(0.2)
 	_expect(is_equal_approx(GameState.economy.awake_target, 0.2), "脱水目标比例设置失败")
 
-	# 4. HUD 布局面积与越界检查（1920x1080）
+	# 4. HUD 布局面积、零重叠与越界检查（含后期全资源 + 脱水弹层 + 建造模式横幅）
+	await get_tree().process_frame
 	await get_tree().process_frame
 	var vp := main_scene.get_viewport_rect().size
 	var hud: Control = main_scene.get_node("%HUDRoot")
-	var total_area := 0.0
-	var screen_area := maxf(1.0, vp.x * vp.y)
-	for child in hud.get_children():
-		if child is PanelContainer and (child as Control).visible:
-			var r := (child as Control).get_global_rect()
-			_expect(r.position.x >= -2.0 and r.position.y >= -2.0 and r.end.x <= vp.x + 2.0 and r.end.y <= vp.y + 2.0,
-				"HUD 面板越界：%s %s" % [child.name, str(r)])
-			total_area += r.size.x * r.size.y
-	var coverage := total_area / screen_area
-	_expect(coverage < 0.25, "默认 HUD 占屏比例过高：%.1f%%" % (coverage * 100.0))
+	_check_hud_layout(hud, vp, "早期默认", 0.25)
+
+	# 4b. 压力检查：解锁全部资源与科技 + 脱水弹层 + 建造提示横幅均零重叠、零越界
+	GameState.developer_grant_resources(5000.0)
+	GameState.developer_unlock_all_techs()
+	for rid in ["food", "stone", "metal", "fuel", "alloy", "rare", "astro_data"]:
+		GameState.economy.unlocked_resources[rid] = true
+	main_scene.call("_refresh_all")
+	main_scene.call("_close_any_modal")
+	main_scene.get("_dehydrate_popover").visible = true
+	main_scene.call("_refresh_dehydrate_popover")
+	main_scene.call("_enter_placement", "forager")
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_check_hud_layout(hud, vp, "后期压力+弹层+建造提示", 0.35)
+	main_scene.call("_cancel_placement")
+	main_scene.get("_dehydrate_popover").visible = false
 	main_scene.queue_free()
 	await get_tree().process_frame
 
-	# 5. 验证星图、开始菜单、暂停菜单、设置界面均可无报错加载
+	# 5. 验证星图、开始菜单、暂停菜单、设置界面均可无报错加载且无越界控件
 	for path in [
 		"res://scenes/starmap/starmap_view.tscn",
 		"res://scenes/game/game_menu.tscn",
@@ -75,8 +83,57 @@ func _run() -> void:
 		var inst: Node = load(path).instantiate()
 		add_child(inst)
 		await get_tree().process_frame
+		await get_tree().process_frame
+		_check_controls_in_bounds(inst, vp, path)
 		inst.queue_free()
 		await get_tree().process_frame
+
+
+func _check_hud_layout(p_hud: Control, p_vp: Vector2, p_tag: String, p_max_cov: float) -> void:
+	var total_area := 0.0
+	var screen_area := maxf(1.0, p_vp.x * p_vp.y)
+	var rects: Array[Dictionary] = []
+	for child in p_hud.get_children():
+		if not (child is Control) or not (child as Control).visible:
+			continue
+		if child is ReferenceRect or child.name in ["TechOverlay", "ChronicleOverlay", "EventOverlay", "VictoryOverlay", "GameOverOverlay", "DeveloperOverlay"]:
+			continue
+		var r := (child as Control).get_global_rect()
+		if r.size.x <= 4.0 or r.size.y <= 4.0:
+			continue
+		_expect(r.position.x >= -2.0 and r.position.y >= -2.0 and r.end.x <= p_vp.x + 2.0 and r.end.y <= p_vp.y + 2.0,
+			"[%s] HUD 控件越界：%s %s" % [p_tag, child.name, str(r)])
+		rects.append({"name": child.name, "rect": r})
+		if child is PanelContainer:
+			total_area += r.size.x * r.size.y
+	for i in rects.size():
+		for j in range(i + 1, rects.size()):
+			var inter: Rect2 = (rects[i]["rect"] as Rect2).intersection(rects[j]["rect"] as Rect2)
+			_expect(inter.size.x <= 2.0 or inter.size.y <= 2.0,
+				"[%s] HUD 控件重叠：%s x %s (%.0fx%.0f)" % [p_tag, rects[i]["name"], rects[j]["name"], inter.size.x, inter.size.y])
+	var coverage := total_area / screen_area
+	_expect(coverage < p_max_cov, "[%s] HUD 占屏比例过高：%.1f%%" % [p_tag, coverage * 100.0])
+
+
+func _check_controls_in_bounds(p_node: Node, p_vp: Vector2, p_scene_tag: String) -> void:
+	if p_node is Control:
+		var c := p_node as Control
+		if not c.is_visible_in_tree():
+			return
+		var inside_scroll := false
+		var p := c.get_parent()
+		while p != null:
+			if p is ScrollContainer:
+				inside_scroll = true
+				break
+			p = p.get_parent()
+		if not inside_scroll and not (c is ReferenceRect):
+			var r := c.get_global_rect()
+			if r.size.x > 1.0 and r.size.y > 1.0:
+				_expect(r.position.x >= -2.0 and r.position.y >= -2.0 and r.end.x <= p_vp.x + 2.0 and r.end.y <= p_vp.y + 2.0,
+					"[%s] 控件越界：%s %s" % [p_scene_tag, c.name, str(r)])
+	for ch in p_node.get_children():
+		_check_controls_in_bounds(ch, p_vp, p_scene_tag)
 
 
 func _expect(p_cond: bool, p_msg: String) -> void:

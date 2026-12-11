@@ -6,20 +6,20 @@
 [ext_resource type="Script" path="res://scripts/ui/starfield_backdrop.gd" id="4_starfield"]
 
 [sub_resource type="LabelSettings" id="1_title"]
-font_size = 48
+font_size = 52
 font_color = Color(0.863, 0.902, 1.0, 1.0)
 
 [sub_resource type="LabelSettings" id="2_subtitle"]
-font_size = 18
-font_color = Color(0.549, 0.588, 0.706, 1.0)
+font_size = 19
+font_color = Color(0.608, 0.667, 0.800, 1.0)
 
 [sub_resource type="LabelSettings" id="3_naming_title"]
 font_size = 34
-font_color = Color(0.784, 0.863, 1.0, 1.0)
+font_color = Color(0.820, 0.890, 1.0, 1.0)
 
 [sub_resource type="LabelSettings" id="4_naming_hint"]
-font_size = 16
-font_color = Color(0.471, 0.549, 0.667, 1.0)
+font_size = 17
+font_color = Color(0.640, 0.720, 0.850, 1.0)
 
 [node name="StartGameMenu" type="Control"]
 layout_mode = 3
@@ -41,10 +41,10 @@ layout_mode = 1
 anchors_preset = 5
 anchor_left = 0.5
 anchor_right = 0.5
-offset_left = -200.0
-offset_top = 100.0
-offset_right = 200.0
-offset_bottom = 160.0
+offset_left = -240.0
+offset_top = 92.0
+offset_right = 240.0
+offset_bottom = 166.0
 text = "三体文明"
 horizontal_alignment = 1
 label_settings = SubResource("1_title")
@@ -54,10 +54,10 @@ layout_mode = 1
 anchors_preset = 5
 anchor_left = 0.5
 anchor_right = 0.5
-offset_left = -200.0
-offset_top = 170.0
-offset_right = 200.0
-offset_bottom = 210.0
+offset_left = -260.0
+offset_top = 174.0
+offset_right = 260.0
+offset_bottom = 212.0
 text = "选择一个选项开始你的旅程"
 horizontal_alignment = 1
 label_settings = SubResource("2_subtitle")
@@ -78,21 +78,25 @@ theme_override_constants/separation = 16
 layout_mode = 2
 text = "新游戏"
 custom_minimum_size = Vector2(420, 64)
+theme_override_font_sizes/font_size = 20
 
 [node name="ContinueBtn" type="Button" parent="MainVBox"]
 layout_mode = 2
 text = "继续游戏"
 custom_minimum_size = Vector2(420, 64)
+theme_override_font_sizes/font_size = 20
 
 [node name="LoadBtn" type="Button" parent="MainVBox"]
 layout_mode = 2
 text = "加载存档"
 custom_minimum_size = Vector2(420, 64)
+theme_override_font_sizes/font_size = 20
 
 [node name="BackBtn" type="Button" parent="MainVBox"]
 layout_mode = 2
 text = "返回"
 custom_minimum_size = Vector2(420, 64)
+theme_override_font_sizes/font_size = 20
 
 [node name="NamingContainer" type="Control" parent="."]
 unique_name_in_owner = true
@@ -120,11 +124,11 @@ layout_mode = 1
 anchors_preset = 5
 anchor_left = 0.5
 anchor_right = 0.5
-offset_left = -300.0
-offset_top = 320.0
-offset_right = 300.0
-offset_bottom = 378.0
-text = "为这个三体世界起一个名字\n开始后可在顶部进入科技树、区域与星图"
+offset_left = -360.0
+offset_top = 318.0
+offset_right = 360.0
+offset_bottom = 380.0
+text = "为这个三体世界起一个名字\n开始后可在 3D 星球上选址建城并观察天象预报"
 horizontal_alignment = 1
 label_settings = SubResource("4_naming_hint")
 
@@ -135,11 +139,12 @@ anchors_preset = 5
 anchor_left = 0.5
 anchor_right = 0.5
 offset_left = -280.0
-offset_top = 396.0
+offset_top = 398.0
 offset_right = 280.0
-offset_bottom = 454.0
+offset_bottom = 456.0
 placeholder_text = "输入宇宙名称..."
 max_length = 16
+theme_override_font_sizes/font_size = 18
 
 [node name="NamingButtonRow" type="HBoxContainer" parent="NamingContainer"]
 layout_mode = 1
@@ -147,9 +152,9 @@ anchors_preset = 5
 anchor_left = 0.5
 anchor_right = 0.5
 offset_left = -280.0
-offset_top = 480.0
+offset_top = 482.0
 offset_right = 280.0
-offset_bottom = 536.0
+offset_bottom = 538.0
 theme_override_constants/separation = 20
 
 [node name="ConfirmNameBtn" type="Button" parent="NamingContainer/NamingButtonRow"]
@@ -158,6 +163,7 @@ layout_mode = 2
 size_flags_horizontal = 3
 text = "开始"
 custom_minimum_size = Vector2(260, 54)
+theme_override_font_sizes/font_size = 18
 
 [node name="CancelNameBtn" type="Button" parent="NamingContainer/NamingButtonRow"]
 unique_name_in_owner = true
@@ -165,6 +171,7 @@ layout_mode = 2
 size_flags_horizontal = 3
 text = "取消"
 custom_minimum_size = Vector2(260, 54)
+theme_override_font_sizes/font_size = 18
 
 [node name="DifficultyContainer" type="Control" parent="."]
 unique_name_in_owner = true
@@ -211,6 +218,7 @@ offset_left = -280.0
 offset_top = 370.0
 offset_right = 280.0
 offset_bottom = 428.0
+theme_override_font_sizes/font_size = 18
 
 [node name="DifficultyDescription" type="Label" parent="DifficultyContainer"]
 unique_name_in_owner = true
@@ -244,12 +252,14 @@ theme_override_constants/separation = 16
 layout_mode = 2
 text = "稳定年数"
 vertical_alignment = 1
+theme_override_font_sizes/font_size = 17
 
 [node name="CustomYearsInput" type="LineEdit" parent="DifficultyContainer/CustomYearsRow"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
-placeholder_text = "0 - 500"
+placeholder_text = "0 - 30"
+theme_override_font_sizes/font_size = 18
 
 [node name="DifficultyButtonRow" type="HBoxContainer" parent="DifficultyContainer"]
 layout_mode = 1
@@ -268,6 +278,7 @@ layout_mode = 2
 size_flags_horizontal = 3
 custom_minimum_size = Vector2(260, 54)
 text = "创建宇宙"
+theme_override_font_sizes/font_size = 18
 
 [node name="BackToNameBtn" type="Button" parent="DifficultyContainer/DifficultyButtonRow"]
 unique_name_in_owner = true
@@ -275,6 +286,7 @@ layout_mode = 2
 size_flags_horizontal = 3
 custom_minimum_size = Vector2(260, 54)
 text = "返回命名"
+theme_override_font_sizes/font_size = 18
 
 [node name="GuidanceContainer" type="Control" parent="."]
 unique_name_in_owner = true
@@ -322,6 +334,7 @@ offset_left = -280.0
 offset_top = 438.0
 offset_right = 280.0
 offset_bottom = 496.0
+theme_override_font_sizes/font_size = 18
 
 [node name="GuidanceButtonRow" type="HBoxContainer" parent="GuidanceContainer"]
 layout_mode = 1
@@ -340,6 +353,7 @@ layout_mode = 2
 size_flags_horizontal = 3
 custom_minimum_size = Vector2(260, 54)
 text = "进入首都选择"
+theme_override_font_sizes/font_size = 18
 
 [node name="BackToDifficultyBtn" type="Button" parent="GuidanceContainer/GuidanceButtonRow"]
 unique_name_in_owner = true
@@ -347,21 +361,25 @@ layout_mode = 2
 size_flags_horizontal = 3
 custom_minimum_size = Vector2(260, 54)
 text = "返回难度"
+theme_override_font_sizes/font_size = 18
 
 [node name="MessageLabel" type="Label" parent="."]
 unique_name_in_owner = true
 visible = false
 layout_mode = 1
-anchors_preset = 5
+anchors_preset = 7
 anchor_left = 0.5
+anchor_top = 1.0
 anchor_right = 0.5
 anchor_bottom = 1.0
-offset_left = -360.0
-offset_top = -80.0
-offset_right = 360.0
+offset_left = -380.0
+offset_top = -76.0
+offset_right = 380.0
 offset_bottom = -28.0
 text = ""
 horizontal_alignment = 1
+vertical_alignment = 1
+theme_override_font_sizes/font_size = 17
 
 [node name="SaveBrowser" parent="." instance=ExtResource("3_save_browser")]
 unique_name_in_owner = true

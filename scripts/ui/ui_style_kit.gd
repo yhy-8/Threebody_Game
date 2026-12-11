@@ -46,16 +46,16 @@ static func make_bar_fill(p_color: Color) -> StyleBoxFlat:
 	return style
 
 
-static func apply_button_accent(p_button: Button, p_accent: Color, p_fill_alpha: float = 0.20) -> void:
+static func apply_button_accent(p_button: Button, p_accent: Color, p_fill_alpha: float = 0.20, p_pad_x: float = 12.0, p_pad_y: float = 6.0) -> void:
 	var normal := StyleBoxFlat.new()
 	normal.bg_color = Color(p_accent.r, p_accent.g, p_accent.b, p_fill_alpha)
 	normal.border_color = Color(p_accent.r, p_accent.g, p_accent.b, 0.85)
 	normal.set_border_width_all(1)
 	normal.set_corner_radius_all(7)
-	normal.content_margin_left = 12.0
-	normal.content_margin_top = 7.0
-	normal.content_margin_right = 12.0
-	normal.content_margin_bottom = 7.0
+	normal.content_margin_left = p_pad_x
+	normal.content_margin_top = p_pad_y
+	normal.content_margin_right = p_pad_x
+	normal.content_margin_bottom = p_pad_y
 
 	var hover := normal.duplicate() as StyleBoxFlat
 	hover.bg_color = Color(p_accent.r, p_accent.g, p_accent.b, minf(0.42, p_fill_alpha + 0.14))
@@ -64,15 +64,47 @@ static func apply_button_accent(p_button: Button, p_accent: Color, p_fill_alpha:
 	p_button.add_theme_stylebox_override("normal", normal)
 	p_button.add_theme_stylebox_override("hover", hover)
 	p_button.add_theme_stylebox_override("pressed", hover)
+	p_button.add_theme_stylebox_override("focus", hover)
 	p_button.add_theme_color_override("font_color", Color(0.95, 0.98, 1.0))
 
 
 static func clear_button_accent(p_button: Button) -> void:
-	for style_name in ["normal", "hover", "pressed"]:
+	for style_name in ["normal", "hover", "pressed", "focus"]:
 		if p_button.has_theme_stylebox_override(style_name):
 			p_button.remove_theme_stylebox_override(style_name)
 	if p_button.has_theme_color_override("font_color"):
 		p_button.remove_theme_color_override("font_color")
+
+
+static func apply_compact_button(p_button: Button, p_font_size: int = 14, p_pad_x: float = 9.0, p_pad_y: float = 4.0) -> void:
+	p_button.add_theme_font_size_override("font_size", p_font_size)
+	var normal := StyleBoxFlat.new()
+	normal.bg_color = Color(0.085, 0.135, 0.235, 0.95)
+	normal.border_color = Color(0.24, 0.41, 0.62, 0.85)
+	normal.set_border_width_all(1)
+	normal.set_corner_radius_all(6)
+	normal.content_margin_left = p_pad_x
+	normal.content_margin_top = p_pad_y
+	normal.content_margin_right = p_pad_x
+	normal.content_margin_bottom = p_pad_y
+
+	var hover := normal.duplicate() as StyleBoxFlat
+	hover.bg_color = Color(0.13, 0.22, 0.37, 0.98)
+	hover.border_color = Color(0.42, 0.72, 0.96, 0.95)
+
+	var pressed := normal.duplicate() as StyleBoxFlat
+	pressed.bg_color = Color(0.16, 0.31, 0.50, 1.0)
+	pressed.border_color = Color(0.55, 0.84, 1.0, 1.0)
+
+	var disabled := normal.duplicate() as StyleBoxFlat
+	disabled.bg_color = Color(0.06, 0.08, 0.13, 0.72)
+	disabled.border_color = Color(0.16, 0.21, 0.31, 0.55)
+
+	p_button.add_theme_stylebox_override("normal", normal)
+	p_button.add_theme_stylebox_override("hover", hover)
+	p_button.add_theme_stylebox_override("focus", hover)
+	p_button.add_theme_stylebox_override("pressed", pressed)
+	p_button.add_theme_stylebox_override("disabled", disabled)
 
 
 static func make_badge(p_text: String, p_accent: Color) -> PanelContainer:

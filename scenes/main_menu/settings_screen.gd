@@ -1,6 +1,8 @@
 extends Control
 ## 设置界面 — 游戏 / 显示 / 音频 / 控制
 
+const UIStyleKitScript = preload("res://scripts/ui/ui_style_kit.gd")
+
 enum Tab { GAME, DISPLAY, AUDIO, CONTROLS }
 
 var current_tab: Tab = Tab.GAME
@@ -51,19 +53,31 @@ func _switch_tab(tab: Tab) -> void:
 		Tab.CONTROLS: _build_controls_tab()
 	for btn in [tab_game_btn, tab_display_btn, tab_audio_btn, tab_controls_btn]:
 		btn.flat = true
+		UIStyleKitScript.clear_button_accent(btn)
 	match current_tab:
-		Tab.GAME: tab_game_btn.flat = false
-		Tab.DISPLAY: tab_display_btn.flat = false
-		Tab.AUDIO: tab_audio_btn.flat = false
-		Tab.CONTROLS: tab_controls_btn.flat = false
+		Tab.GAME:
+			tab_game_btn.flat = false
+			UIStyleKitScript.apply_button_accent(tab_game_btn, UIStyleKitScript.COLOR_CYAN, 0.28, 14.0, 8.0)
+		Tab.DISPLAY:
+			tab_display_btn.flat = false
+			UIStyleKitScript.apply_button_accent(tab_display_btn, UIStyleKitScript.COLOR_CYAN, 0.28, 14.0, 8.0)
+		Tab.AUDIO:
+			tab_audio_btn.flat = false
+			UIStyleKitScript.apply_button_accent(tab_audio_btn, UIStyleKitScript.COLOR_CYAN, 0.28, 14.0, 8.0)
+		Tab.CONTROLS:
+			tab_controls_btn.flat = false
+			UIStyleKitScript.apply_button_accent(tab_controls_btn, UIStyleKitScript.COLOR_CYAN, 0.28, 14.0, 8.0)
 
 
 func _make_slider(label: String, min_v: float, max_v: float, value: float, decimals: int, suffix: String, callback: Callable) -> HBoxContainer:
 	var hbox := HBoxContainer.new()
 	hbox.custom_minimum_size = Vector2(0, 52)
+	hbox.add_theme_constant_override("separation", 16)
 	var lbl := Label.new()
 	lbl.text = label
-	lbl.custom_minimum_size = Vector2(200, 0)
+	lbl.custom_minimum_size = Vector2(220, 0)
+	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	lbl.add_theme_font_size_override("font_size", 17)
 	hbox.add_child(lbl)
 	var slider := HSlider.new()
 	slider.min_value = min_v
@@ -71,11 +85,14 @@ func _make_slider(label: String, min_v: float, max_v: float, value: float, decim
 	slider.value = value
 	slider.step = pow(0.1, decimals)
 	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	slider.value_changed.connect(func(v: float): callback.call(v))
 	hbox.add_child(slider)
 	var val_lbl := Label.new()
-	val_lbl.custom_minimum_size = Vector2(100, 0)
+	val_lbl.custom_minimum_size = Vector2(90, 0)
 	val_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	val_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	val_lbl.add_theme_font_size_override("font_size", 17)
 	var fmt := "%." + str(decimals) + "f%s"
 	val_lbl.text = fmt % [value, suffix]
 	slider.value_changed.connect(func(v: float): val_lbl.text = fmt % [v, suffix])
@@ -87,26 +104,32 @@ func _make_checkbox(label: String, checked: bool, callback: Callable) -> CheckBo
 	var cb := CheckBox.new()
 	cb.text = label
 	cb.button_pressed = checked
-	cb.custom_minimum_size = Vector2(0, 44)
+	cb.custom_minimum_size = Vector2(0, 48)
+	cb.add_theme_font_size_override("font_size", 17)
 	cb.toggled.connect(func(v: bool): callback.call(v))
 	return cb
 
 
 func _build_game_tab() -> void:
 	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 10)
+	vbox.add_theme_constant_override("separation", 12)
 	vbox.add_child(_make_slider("默认时间倍率", 1.0, 8.0, time_scale_val, 0, "x", func(v): time_scale_val = v))
 	var autosave_row := HBoxContainer.new()
 	autosave_row.custom_minimum_size = Vector2(0, 52)
+	autosave_row.add_theme_constant_override("separation", 16)
 	var lbl := Label.new()
 	lbl.text = "自动存档间隔（天）"
-	lbl.custom_minimum_size = Vector2(200, 0)
+	lbl.custom_minimum_size = Vector2(220, 0)
+	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	lbl.add_theme_font_size_override("font_size", 17)
 	autosave_row.add_child(lbl)
 	var spin := SpinBox.new()
 	spin.min_value = 0
 	spin.max_value = 2000
 	spin.step = 20
 	spin.value = auto_save_interval_days
+	spin.custom_minimum_size = Vector2(150, 42)
+	spin.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	spin.value_changed.connect(func(v: float): auto_save_interval_days = int(v))
 	autosave_row.add_child(spin)
 	vbox.add_child(autosave_row)
@@ -142,6 +165,8 @@ func _build_controls_tab() -> void:
 	var hint := Label.new()
 	hint.text = "快捷键：空格 暂停 · +/- 倍率 · 1~7 建造类别 · Z 脱水 · T 科技 · M 星图 · L 编年史 · V 疆域 · F 首都 · Esc 取消/菜单"
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hint.add_theme_font_size_override("font_size", 16)
+	hint.add_theme_color_override("font_color", UIStyleKitScript.COLOR_MUTED)
 	vbox.add_child(hint)
 	tab_content.add_child(vbox)
 

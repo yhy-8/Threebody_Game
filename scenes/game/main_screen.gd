@@ -13,7 +13,7 @@ var _hud: Control
 
 # 顶栏控件
 var _resource_bar: PanelContainer
-var _resource_hbox: HBoxContainer
+var _resource_rows: VBoxContainer
 var _sky_panel: PanelContainer
 var _sky_stars_lbl: Label
 var _sky_title_lbl: Label
@@ -129,11 +129,11 @@ func _process(p_delta: float) -> void:
 		var transitioning := absf(cur_r - GameState.economy.awake_target) > 0.02
 		if transitioning:
 			var glow := 0.25 + 0.25 * absf(sin(_pulse_time * 5.0))
-			UIStyleKitScript.apply_button_accent(_dehydrate_btn, UIStyleKitScript.COLOR_AMBER, glow)
+			UIStyleKitScript.apply_button_accent(_dehydrate_btn, UIStyleKitScript.COLOR_AMBER, glow, 10.0, 5.0)
 		elif GameState.economy.awake_target < 0.99:
-			UIStyleKitScript.apply_button_accent(_dehydrate_btn, UIStyleKitScript.COLOR_AMBER, 0.24)
+			UIStyleKitScript.apply_button_accent(_dehydrate_btn, UIStyleKitScript.COLOR_AMBER, 0.24, 10.0, 5.0)
 		else:
-			UIStyleKitScript.apply_button_accent(_dehydrate_btn, UIStyleKitScript.COLOR_CYAN, 0.18)
+			UIStyleKitScript.apply_button_accent(_dehydrate_btn, UIStyleKitScript.COLOR_CYAN, 0.18, 10.0, 5.0)
 
 
 func _connect_signals() -> void:
@@ -187,6 +187,7 @@ func _unhandled_key_input(p_event: InputEvent) -> void:
 		KEY_Z:
 			_dehydrate_popover.visible = not _dehydrate_popover.visible
 			_refresh_dehydrate_popover()
+			call_deferred("_sync_hud_positions")
 			get_viewport().set_input_as_handled()
 		KEY_F:
 			_globe.focus_site(GameState.economy.founded_site, false, 22.0)
@@ -221,15 +222,16 @@ func _build_hud() -> void:
 	_alert_border.visible = false
 	_hud.add_child(_alert_border)
 
-	# 1. 左上：资源条
+	# 1. 左上：资源条（自动分行，永不撞击居中天象仪）
 	_resource_bar = _make_hud_card(Color(0.24, 0.44, 0.68, 0.85))
 	_resource_bar.anchor_left = 0.0
 	_resource_bar.anchor_top = 0.0
 	_resource_bar.offset_left = 14
 	_resource_bar.offset_top = 12
-	_resource_hbox = HBoxContainer.new()
-	_resource_hbox.add_theme_constant_override("separation", 12)
-	_resource_bar.add_child(_resource_hbox)
+	_resource_rows = VBoxContainer.new()
+	_resource_rows.add_theme_constant_override("separation", 4)
+	_resource_bar.add_child(_resource_rows)
+	_resource_bar.resized.connect(_sync_hud_positions)
 	_hud.add_child(_resource_bar)
 
 	# 2. 顶部居中：天象仪 + 预报条
@@ -237,20 +239,20 @@ func _build_hud() -> void:
 	_sky_panel.anchor_left = 0.5
 	_sky_panel.anchor_right = 0.5
 	_sky_panel.anchor_top = 0.0
-	_sky_panel.offset_left = -220
-	_sky_panel.offset_right = 220
+	_sky_panel.offset_left = -250
+	_sky_panel.offset_right = 250
 	_sky_panel.offset_top = 10
 	var sky_vb := VBoxContainer.new()
-	sky_vb.add_theme_constant_override("separation", 4)
+	sky_vb.add_theme_constant_override("separation", 5)
 	_sky_panel.add_child(sky_vb)
 
 	var sky_row := HBoxContainer.new()
 	sky_row.add_theme_constant_override("separation", 10)
 	_sky_stars_lbl = Label.new()
-	_sky_stars_lbl.add_theme_font_size_override("font_size", 13)
+	_sky_stars_lbl.add_theme_font_size_override("font_size", 14)
 	sky_row.add_child(_sky_stars_lbl)
 	_sky_title_lbl = Label.new()
-	_sky_title_lbl.add_theme_font_size_override("font_size", 14)
+	_sky_title_lbl.add_theme_font_size_override("font_size", 15)
 	_sky_title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_sky_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	sky_row.add_child(_sky_title_lbl)
@@ -268,47 +270,55 @@ func _build_hud() -> void:
 	_time_panel.anchor_left = 1.0
 	_time_panel.anchor_right = 1.0
 	_time_panel.anchor_top = 0.0
-	_time_panel.offset_left = -316
+	_time_panel.offset_left = -364
 	_time_panel.offset_right = -14
 	_time_panel.offset_top = 12
 	_time_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_time_panel.resized.connect(_sync_hud_positions)
 	var tvb := VBoxContainer.new()
-	tvb.add_theme_constant_override("separation", 4)
+	tvb.add_theme_constant_override("separation", 5)
 	_time_panel.add_child(tvb)
 
 	var trow1 := HBoxContainer.new()
 	trow1.add_theme_constant_override("separation", 8)
 	_date_lbl = Label.new()
 	_date_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_date_lbl.add_theme_font_size_override("font_size", 14)
+	_date_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_date_lbl.add_theme_font_size_override("font_size", 15)
 	trow1.add_child(_date_lbl)
 	var menu_btn := Button.new()
 	menu_btn.text = "☰ 菜单"
+	UIStyleKitScript.apply_compact_button(menu_btn, 14, 10.0, 4.0)
 	menu_btn.pressed.connect(_open_game_menu)
 	trow1.add_child(menu_btn)
 	_dev_btn = Button.new()
 	_dev_btn.text = "DEV"
 	_dev_btn.visible = false
+	UIStyleKitScript.apply_compact_button(_dev_btn, 13, 8.0, 4.0)
 	_dev_btn.pressed.connect(func(): _toggle_modal(_dev_modal, _refresh_dev_modal))
 	trow1.add_child(_dev_btn)
 	tvb.add_child(trow1)
 
 	var trow2 := HBoxContainer.new()
-	trow2.add_theme_constant_override("separation", 4)
+	trow2.add_theme_constant_override("separation", 5)
 	_pause_btn = Button.new()
 	_pause_btn.text = "▶ 开始"
+	_pause_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	UIStyleKitScript.apply_compact_button(_pause_btn, 14, 10.0, 4.0)
 	_pause_btn.pressed.connect(func(): GameState.toggle_pause())
 	trow2.add_child(_pause_btn)
 	for sp in GameState.SPEED_OPTIONS:
 		var sbtn := Button.new()
 		sbtn.text = "%dx" % int(sp)
+		UIStyleKitScript.apply_compact_button(sbtn, 14, 10.0, 4.0)
 		sbtn.pressed.connect(func(): GameState.set_time_scale(sp))
 		trow2.add_child(sbtn)
 		_speed_btns[sp] = sbtn
 	tvb.add_child(trow2)
 
 	_rule_lbl = Label.new()
-	_rule_lbl.add_theme_font_size_override("font_size", 11)
+	_rule_lbl.add_theme_font_size_override("font_size", 13)
+	_rule_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_rule_lbl.add_theme_color_override("font_color", UIStyleKitScript.COLOR_MUTED)
 	tvb.add_child(_rule_lbl)
 	_hud.add_child(_time_panel)
@@ -318,8 +328,9 @@ func _build_hud() -> void:
 	_left_col.anchor_left = 0.0
 	_left_col.anchor_top = 0.0
 	_left_col.offset_left = 14
+	_left_col.offset_right = 294
 	_left_col.offset_top = 74
-	_left_col.custom_minimum_size = Vector2(265, 0)
+	_left_col.custom_minimum_size = Vector2(280, 0)
 	_left_col.add_theme_constant_override("separation", 8)
 	_left_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud.add_child(_left_col)
@@ -327,27 +338,28 @@ func _build_hud() -> void:
 	_event_alert_btn = Button.new()
 	_event_alert_btn.text = "⚠ 待决事件"
 	_event_alert_btn.visible = false
-	UIStyleKitScript.apply_button_accent(_event_alert_btn, UIStyleKitScript.COLOR_AMBER, 0.30)
+	_event_alert_btn.add_theme_font_size_override("font_size", 14)
+	UIStyleKitScript.apply_button_accent(_event_alert_btn, UIStyleKitScript.COLOR_AMBER, 0.30, 10.0, 6.0)
 	_event_alert_btn.pressed.connect(_open_event_modal)
 	_left_col.add_child(_event_alert_btn)
 
 	_obj_panel = _make_hud_card(UIStyleKitScript.COLOR_EMERALD, 3)
 	var ovb := VBoxContainer.new()
-	ovb.add_theme_constant_override("separation", 4)
+	ovb.add_theme_constant_override("separation", 5)
 	var ohdr := Label.new()
 	ohdr.text = "阶段目标"
-	ohdr.add_theme_font_size_override("font_size", 13)
+	ohdr.add_theme_font_size_override("font_size", 15)
 	ohdr.add_theme_color_override("font_color", UIStyleKitScript.COLOR_EMERALD)
 	ovb.add_child(ohdr)
 	_obj_list = VBoxContainer.new()
-	_obj_list.add_theme_constant_override("separation", 4)
+	_obj_list.add_theme_constant_override("separation", 5)
 	ovb.add_child(_obj_list)
 	_obj_panel.add_child(ovb)
 	_left_col.add_child(_obj_panel)
 
 	_msg_panel = _make_hud_card(Color(0.24, 0.38, 0.58, 0.72), 2)
 	_msg_list = VBoxContainer.new()
-	_msg_list.add_theme_constant_override("separation", 2)
+	_msg_list.add_theme_constant_override("separation", 3)
 	_msg_panel.add_child(_msg_list)
 	_msg_panel.visible = false
 	_left_col.add_child(_msg_panel)
@@ -357,12 +369,14 @@ func _build_hud() -> void:
 	_inspector_panel.anchor_left = 1.0
 	_inspector_panel.anchor_right = 1.0
 	_inspector_panel.anchor_top = 0.0
-	_inspector_panel.offset_left = -290
+	_inspector_panel.offset_left = -334
 	_inspector_panel.offset_right = -14
-	_inspector_panel.offset_top = 116
+	_inspector_panel.offset_top = 138
+	_inspector_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_inspector_panel.custom_minimum_size = Vector2(320, 0)
 	_inspector_panel.visible = false
 	_inspector_vbox = VBoxContainer.new()
-	_inspector_vbox.add_theme_constant_override("separation", 6)
+	_inspector_vbox.add_theme_constant_override("separation", 8)
 	_inspector_panel.add_child(_inspector_vbox)
 	_hud.add_child(_inspector_panel)
 
@@ -372,24 +386,27 @@ func _build_hud() -> void:
 	_pop_panel.anchor_top = 1.0
 	_pop_panel.anchor_bottom = 1.0
 	_pop_panel.offset_left = 14
-	_pop_panel.offset_top = -124
+	_pop_panel.offset_top = -12
 	_pop_panel.offset_bottom = -12
 	_pop_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_pop_panel.custom_minimum_size = Vector2(280, 0)
+	_pop_panel.custom_minimum_size = Vector2(332, 0)
+	_pop_panel.resized.connect(_sync_hud_positions)
 	var pvb := VBoxContainer.new()
-	pvb.add_theme_constant_override("separation", 4)
+	pvb.add_theme_constant_override("separation", 5)
 	_pop_line1 = Label.new()
-	_pop_line1.add_theme_font_size_override("font_size", 13)
+	_pop_line1.add_theme_font_size_override("font_size", 14)
 	pvb.add_child(_pop_line1)
 	_pop_line2 = Label.new()
-	_pop_line2.add_theme_font_size_override("font_size", 12)
+	_pop_line2.add_theme_font_size_override("font_size", 13)
 	_pop_line2.add_theme_color_override("font_color", UIStyleKitScript.COLOR_MUTED)
 	pvb.add_child(_pop_line2)
 	_dehydrate_btn = Button.new()
 	_dehydrate_btn.text = "Z 脱水调控 · 清醒 100%"
+	_dehydrate_btn.add_theme_font_size_override("font_size", 14)
 	_dehydrate_btn.pressed.connect(func():
 		_dehydrate_popover.visible = not _dehydrate_popover.visible
 		_refresh_dehydrate_popover()
+		call_deferred("_sync_hud_positions")
 	)
 	pvb.add_child(_dehydrate_btn)
 	_pop_panel.add_child(pvb)
@@ -403,14 +420,16 @@ func _build_hud() -> void:
 	_placement_banner.anchor_right = 0.5
 	_placement_banner.anchor_top = 1.0
 	_placement_banner.anchor_bottom = 1.0
-	_placement_banner.offset_left = -260
-	_placement_banner.offset_right = 260
-	_placement_banner.offset_top = -156
-	_placement_banner.offset_bottom = -120
+	_placement_banner.offset_left = -310
+	_placement_banner.offset_right = 310
+	_placement_banner.offset_top = -168
+	_placement_banner.offset_bottom = -168
+	_placement_banner.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_placement_banner.visible = false
 	_placement_lbl = Label.new()
 	_placement_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_placement_lbl.add_theme_font_size_override("font_size", 13)
+	_placement_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_placement_lbl.add_theme_font_size_override("font_size", 14)
 	_placement_banner.add_child(_placement_lbl)
 	_hud.add_child(_placement_banner)
 
@@ -419,22 +438,26 @@ func _build_hud() -> void:
 	_build_panel.anchor_right = 0.5
 	_build_panel.anchor_top = 1.0
 	_build_panel.anchor_bottom = 1.0
-	_build_panel.offset_left = -360
-	_build_panel.offset_right = 360
-	_build_panel.offset_top = -126
+	_build_panel.offset_left = -380
+	_build_panel.offset_right = 380
+	_build_panel.offset_top = -12
 	_build_panel.offset_bottom = -12
 	_build_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_build_panel.resized.connect(_sync_hud_positions)
 	var bvb := VBoxContainer.new()
 	bvb.add_theme_constant_override("separation", 6)
 	_build_cats = HBoxContainer.new()
-	_build_cats.add_theme_constant_override("separation", 4)
+	_build_cats.add_theme_constant_override("separation", 5)
 	bvb.add_child(_build_cats)
 	var bscroll := ScrollContainer.new()
 	bscroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	bscroll.custom_minimum_size = Vector2(0, 56)
+	bscroll.custom_minimum_size = Vector2(0, 74)
+	var bpad := MarginContainer.new()
+	bpad.add_theme_constant_override("margin_bottom", 4)
 	_build_cards = HBoxContainer.new()
 	_build_cards.add_theme_constant_override("separation", 6)
-	bscroll.add_child(_build_cards)
+	bpad.add_child(_build_cards)
+	bscroll.add_child(bpad)
 	bvb.add_child(bscroll)
 	_build_panel.add_child(bvb)
 	_hud.add_child(_build_panel)
@@ -445,9 +468,9 @@ func _build_hud() -> void:
 	_dock_panel.anchor_right = 1.0
 	_dock_panel.anchor_top = 1.0
 	_dock_panel.anchor_bottom = 1.0
-	_dock_panel.offset_left = -290
+	_dock_panel.offset_left = -14
 	_dock_panel.offset_right = -14
-	_dock_panel.offset_top = -108
+	_dock_panel.offset_top = -12
 	_dock_panel.offset_bottom = -12
 	_dock_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	_dock_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
@@ -457,22 +480,32 @@ func _build_hud() -> void:
 	dgrid.add_theme_constant_override("v_separation", 6)
 	var tech_btn := Button.new()
 	tech_btn.text = "T 科技"
+	tech_btn.custom_minimum_size = Vector2(88, 36)
+	UIStyleKitScript.apply_compact_button(tech_btn, 14, 10.0, 5.0)
 	tech_btn.pressed.connect(func(): _toggle_modal(_tech_modal, _refresh_tech_modal))
 	dgrid.add_child(tech_btn)
 	var star_btn := Button.new()
 	star_btn.text = "M 星图"
+	star_btn.custom_minimum_size = Vector2(88, 36)
+	UIStyleKitScript.apply_compact_button(star_btn, 14, 10.0, 5.0)
 	star_btn.pressed.connect(_open_starmap)
 	dgrid.add_child(star_btn)
 	var ch_btn := Button.new()
 	ch_btn.text = "L 编年史"
+	ch_btn.custom_minimum_size = Vector2(88, 36)
+	UIStyleKitScript.apply_compact_button(ch_btn, 14, 10.0, 5.0)
 	ch_btn.pressed.connect(func(): _toggle_modal(_chronicle_modal, _refresh_chronicle_modal))
 	dgrid.add_child(ch_btn)
 	_territory_btn = Button.new()
 	_territory_btn.text = "V 疆域"
+	_territory_btn.custom_minimum_size = Vector2(88, 36)
+	UIStyleKitScript.apply_compact_button(_territory_btn, 14, 10.0, 5.0)
 	_territory_btn.pressed.connect(_toggle_territory_view)
 	dgrid.add_child(_territory_btn)
 	var home_btn := Button.new()
 	home_btn.text = "F 首都"
+	home_btn.custom_minimum_size = Vector2(88, 36)
+	UIStyleKitScript.apply_compact_button(home_btn, 14, 10.0, 5.0)
 	home_btn.pressed.connect(func():
 		if GameState.is_founded():
 			_globe.focus_site(GameState.economy.founded_site, false, 22.0)
@@ -487,46 +520,50 @@ func _build_hud() -> void:
 	_found_panel.anchor_right = 0.5
 	_found_panel.anchor_top = 1.0
 	_found_panel.anchor_bottom = 1.0
-	_found_panel.offset_left = -280
-	_found_panel.offset_right = 280
-	_found_panel.offset_top = -142
+	_found_panel.offset_left = -340
+	_found_panel.offset_right = 340
+	_found_panel.offset_top = -20
 	_found_panel.offset_bottom = -20
+	_found_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	var fvb := VBoxContainer.new()
 	fvb.add_theme_constant_override("separation", 8)
 	var ft := Label.new()
 	ft.text = "选择你的文明发源地：点击星球上的任意陆地（蓝圈为推荐起点）"
 	ft.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ft.add_theme_font_size_override("font_size", 16)
 	ft.add_theme_color_override("font_color", UIStyleKitScript.COLOR_CYAN)
 	fvb.add_child(ft)
 	_found_info_lbl = Label.new()
 	_found_info_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_found_info_lbl.add_theme_font_size_override("font_size", 13)
+	_found_info_lbl.add_theme_font_size_override("font_size", 14)
 	fvb.add_child(_found_info_lbl)
 	_found_confirm_btn = Button.new()
 	_found_confirm_btn.name = "ConfirmFoundButton"
 	_found_confirm_btn.text = "在此点燃篝火，确立发源地"
-	UIStyleKitScript.apply_button_accent(_found_confirm_btn, UIStyleKitScript.COLOR_EMERALD, 0.28)
+	_found_confirm_btn.custom_minimum_size = Vector2(0, 42)
+	_found_confirm_btn.add_theme_font_size_override("font_size", 16)
+	UIStyleKitScript.apply_button_accent(_found_confirm_btn, UIStyleKitScript.COLOR_EMERALD, 0.28, 14.0, 8.0)
 	_found_confirm_btn.pressed.connect(_on_confirm_found)
 	fvb.add_child(_found_confirm_btn)
 	_found_panel.add_child(fvb)
 	_hud.add_child(_found_panel)
 
 	# 10. 覆盖层大面板
-	_tech_modal = HudPanelsScript.make_overlay_shell("TechOverlay", "文明科技树", Vector2(1260, 740), func(): _tech_modal["root"].visible = false)
+	_tech_modal = HudPanelsScript.make_overlay_shell("TechOverlay", "文明科技树", Vector2(1460, 780), func(): _tech_modal["root"].visible = false)
 	_hud.add_child(_tech_modal["root"])
-	_chronicle_modal = HudPanelsScript.make_overlay_shell("ChronicleOverlay", "三体文明编年史", Vector2(820, 620), func(): _chronicle_modal["root"].visible = false)
+	_chronicle_modal = HudPanelsScript.make_overlay_shell("ChronicleOverlay", "三体文明编年史", Vector2(920, 660), func(): _chronicle_modal["root"].visible = false)
 	_hud.add_child(_chronicle_modal["root"])
-	_event_modal = HudPanelsScript.make_overlay_shell("EventOverlay", "文明抉择", Vector2(620, 380), func(): _event_modal["root"].visible = false)
+	_event_modal = HudPanelsScript.make_overlay_shell("EventOverlay", "文明抉择", Vector2(660, 0), func(): _event_modal["root"].visible = false)
 	_hud.add_child(_event_modal["root"])
-	_victory_modal = HudPanelsScript.make_overlay_shell("VictoryOverlay", "文明丰碑", Vector2(560, 340), func():
+	_victory_modal = HudPanelsScript.make_overlay_shell("VictoryOverlay", "文明丰碑", Vector2(580, 0), func():
 		GameState.acknowledge_victory()
 		_victory_modal["root"].visible = false
 	)
 	_hud.add_child(_victory_modal["root"])
-	_gameover_modal = HudPanelsScript.make_overlay_shell("GameOverOverlay", "文明纪元终结", Vector2(540, 320), func(): pass)
+	_gameover_modal = HudPanelsScript.make_overlay_shell("GameOverOverlay", "文明纪元终结", Vector2(560, 0), func(): pass)
 	(_gameover_modal["close"] as Button).visible = false
 	_hud.add_child(_gameover_modal["root"])
-	_dev_modal = HudPanelsScript.make_overlay_shell("DeveloperOverlay", "开发者工具", Vector2(420, 300), func(): _dev_modal["root"].visible = false)
+	_dev_modal = HudPanelsScript.make_overlay_shell("DeveloperOverlay", "开发者工具", Vector2(440, 0), func(): _dev_modal["root"].visible = false)
 	_hud.add_child(_dev_modal["root"])
 
 
@@ -536,12 +573,13 @@ func _build_dehydrate_popover() -> void:
 	_dehydrate_popover.anchor_top = 1.0
 	_dehydrate_popover.anchor_bottom = 1.0
 	_dehydrate_popover.offset_left = 14
-	_dehydrate_popover.offset_top = -410
-	_dehydrate_popover.offset_bottom = -124
-	_dehydrate_popover.custom_minimum_size = Vector2(310, 0)
+	_dehydrate_popover.offset_top = -134
+	_dehydrate_popover.offset_bottom = -134
+	_dehydrate_popover.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_dehydrate_popover.custom_minimum_size = Vector2(332, 0)
 	_dehydrate_popover.visible = false
 	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 6)
+	vb.add_theme_constant_override("separation", 5)
 	_dehydrate_popover.add_child(vb)
 
 	var hdr := Label.new()
@@ -556,6 +594,7 @@ func _build_dehydrate_popover() -> void:
 		var btn := Button.new()
 		btn.text = str(entry[0])
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		UIStyleKitScript.apply_compact_button(btn, 13, 6.0, 4.0)
 		var ratio: float = entry[1]
 		btn.pressed.connect(func():
 			GameState.set_awake_target(ratio)
@@ -575,21 +614,58 @@ func _build_dehydrate_popover() -> void:
 
 	_dehydrate_info = Label.new()
 	_dehydrate_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_dehydrate_info.add_theme_font_size_override("font_size", 12)
+	_dehydrate_info.add_theme_font_size_override("font_size", 13)
 	vb.add_child(_dehydrate_info)
 
 	var sep := HSeparator.new()
 	vb.add_child(sep)
 	var phdr := Label.new()
 	phdr.text = "行业用工优先级（由高到低）"
-	phdr.add_theme_font_size_override("font_size", 12)
+	phdr.add_theme_font_size_override("font_size", 13)
 	phdr.add_theme_color_override("font_color", UIStyleKitScript.COLOR_CYAN)
 	vb.add_child(phdr)
 
 	_priority_vbox = VBoxContainer.new()
-	_priority_vbox.add_theme_constant_override("separation", 2)
+	_priority_vbox.add_theme_constant_override("separation", 3)
 	vb.add_child(_priority_vbox)
 	_hud.add_child(_dehydrate_popover)
+
+
+func _sync_hud_positions() -> void:
+	if _resource_bar != null and _left_col != null:
+		var res_h := _resource_bar.get_combined_minimum_size().y
+		if absf(_resource_bar.size.y - res_h) > 1.0:
+			_resource_bar.reset_size()
+		var res_bottom := _resource_bar.offset_top + _resource_bar.size.y if _resource_bar.visible else 12.0
+		_left_col.offset_top = res_bottom + 10.0
+	if _time_panel != null and _inspector_panel != null:
+		_inspector_panel.offset_top = _time_panel.offset_top + _time_panel.size.y + 10.0
+		if _inspector_panel.visible:
+			_fit_panel_height(_inspector_panel)
+	if _pop_panel != null and _dehydrate_popover != null:
+		var pop_h := maxf(_pop_panel.size.y, _pop_panel.get_combined_minimum_size().y)
+		var btm := -pop_h - 22.0
+		_dehydrate_popover.offset_bottom = btm
+		_dehydrate_popover.offset_top = btm
+		_fit_panel_height(_dehydrate_popover)
+	if _build_panel != null and _placement_banner != null:
+		var build_h := maxf(_build_panel.size.y, _build_panel.get_combined_minimum_size().y)
+		var btm := -build_h - 22.0
+		_placement_banner.offset_bottom = btm
+		_placement_banner.offset_top = btm
+		_fit_panel_height(_placement_banner)
+
+
+func _fit_panel_height(p_panel: PanelContainer) -> void:
+	var w := maxf(p_panel.custom_minimum_size.x, p_panel.size.x)
+	if w > 1.0:
+		p_panel.size = Vector2(w, 1.0)
+
+
+static func _clear_children(p_node: Node) -> void:
+	for c in p_node.get_children():
+		p_node.remove_child(c)
+		c.queue_free()
 
 
 func _make_hud_card(p_accent: Color, p_left_bar: int = 0) -> PanelContainer:
@@ -626,6 +702,7 @@ func _refresh_all() -> void:
 	_refresh_time_hud()
 	if not founded:
 		_refresh_founding_hud()
+		call_deferred("_sync_hud_positions")
 		return
 
 	_refresh_resource_bar()
@@ -641,6 +718,7 @@ func _refresh_all() -> void:
 		_refresh_chronicle_modal()
 	_refresh_pending_event()
 	_refresh_endings()
+	call_deferred("_sync_hud_positions")
 
 
 func _refresh_sky_hud() -> void:
@@ -691,9 +769,10 @@ func _refresh_time_hud() -> void:
 	for sp in _speed_btns:
 		var btn: Button = _speed_btns[sp]
 		if absf(float(sp) - GameState.time_scale) < 0.2:
-			UIStyleKitScript.apply_button_accent(btn, UIStyleKitScript.COLOR_CYAN, 0.30)
+			UIStyleKitScript.apply_button_accent(btn, UIStyleKitScript.COLOR_CYAN, 0.30, 10.0, 4.0)
 		else:
 			UIStyleKitScript.clear_button_accent(btn)
+			UIStyleKitScript.apply_compact_button(btn, 14, 10.0, 4.0)
 	if bool(sv.get("is_chaotic", false)):
 		_rule_lbl.text = "真实三体乱纪元 · %s" % GameState.data.get_era_name(GameState.research.get_current_era())
 		_rule_lbl.add_theme_color_override("font_color", UIStyleKitScript.COLOR_AMBER)
@@ -703,8 +782,8 @@ func _refresh_time_hud() -> void:
 
 
 func _refresh_resource_bar() -> void:
-	for c in _resource_hbox.get_children():
-		c.queue_free()
+	_clear_children(_resource_rows)
+	var items: Array[Label] = []
 	var econ = GameState.economy
 	for rid in ["food", "stone", "metal", "fuel", "alloy", "rare", "astro_data"]:
 		if not econ.unlocked_resources.has(rid) and float(econ.resources.get(rid, 0.0)) <= 0.01:
@@ -715,7 +794,7 @@ func _refresh_resource_bar() -> void:
 		lbl.mouse_filter = Control.MOUSE_FILTER_STOP
 		var sign_txt := "+%.1f" % net if net >= 0.0 else "%.1f" % net
 		lbl.text = "%s %.0f (%s)" % [GameDataScript.RESOURCE_NAMES.get(rid, rid), stock, sign_txt]
-		lbl.add_theme_font_size_override("font_size", 13)
+		lbl.add_theme_font_size_override("font_size", 14)
 		var col := UIStyleKitScript.COLOR_TEXT
 		if rid == "food" and net < -0.05 and econ.get_food_days_left() < 20.0:
 			col = UIStyleKitScript.COLOR_CORAL
@@ -723,16 +802,16 @@ func _refresh_resource_bar() -> void:
 			col = UIStyleKitScript.COLOR_AMBER
 		lbl.add_theme_color_override("font_color", col)
 		lbl.tooltip_text = _format_resource_tooltip(rid)
-		_resource_hbox.add_child(lbl)
+		items.append(lbl)
 
 	if econ.power_gen > 0.01 or econ.power_demand > 0.01:
 		var plbl := Label.new()
 		plbl.mouse_filter = Control.MOUSE_FILTER_STOP
 		plbl.text = "⚡ %.0f/%.0f kW" % [econ.power_gen, econ.power_demand]
-		plbl.add_theme_font_size_override("font_size", 13)
+		plbl.add_theme_font_size_override("font_size", 14)
 		plbl.add_theme_color_override("font_color", UIStyleKitScript.COLOR_AMBER if econ.power_ratio < 0.99 else UIStyleKitScript.COLOR_CYAN)
 		plbl.tooltip_text = "全球电网：发电 %.1f kW / 需求 %.1f kW（满足率 %.0f%%）" % [econ.power_gen, econ.power_demand, econ.power_ratio * 100.0]
-		_resource_hbox.add_child(plbl)
+		items.append(plbl)
 
 	if econ.knowledge_rate > 0.01 or GameState.research.banked > 0.01 or not GameState.research.queue.is_empty():
 		var klbl := Label.new()
@@ -744,9 +823,29 @@ func _refresh_resource_bar() -> void:
 			klbl.text = "研究：%s (+%.1f/天)" % [tname, econ.knowledge_rate]
 		else:
 			klbl.text = "知识 +%.1f/天（积累 %.0f）" % [econ.knowledge_rate, GameState.research.banked]
-		klbl.add_theme_font_size_override("font_size", 13)
+		klbl.add_theme_font_size_override("font_size", 14)
 		klbl.add_theme_color_override("font_color", UIStyleKitScript.COLOR_CYAN)
-		_resource_hbox.add_child(klbl)
+		items.append(klbl)
+
+	# 按最大宽度 645px 自动分行，保证永远不与居中天象仪重叠
+	var font: Font = _resource_bar.get_theme_font("font", "Label")
+	if font == null:
+		font = ThemeDB.fallback_font
+	const MAX_ROW_W := 645.0
+	const SEP_W := 14.0
+	var cur_row: HBoxContainer = null
+	var cur_w := 0.0
+	for lbl in items:
+		var lw := font.get_string_size(lbl.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+		if cur_row == null or (cur_w > 0.0 and cur_w + SEP_W + lw > MAX_ROW_W):
+			cur_row = HBoxContainer.new()
+			cur_row.add_theme_constant_override("separation", int(SEP_W))
+			_resource_rows.add_child(cur_row)
+			cur_w = lw
+		else:
+			cur_w += SEP_W + lw
+		cur_row.add_child(lbl)
+	_resource_bar.reset_size()
 
 
 func _format_resource_tooltip(p_rid: String) -> String:
@@ -773,27 +872,25 @@ func _refresh_objectives_and_messages() -> void:
 	var ov: Dictionary = GameState.get_objectives_view()
 	var active: Array = ov.get("active", [])
 	_obj_panel.visible = GameState.tutorial_hints and not active.is_empty()
-	for c in _obj_list.get_children():
-		c.queue_free()
+	_clear_children(_obj_list)
 	for obj in active:
 		var lbl := Label.new()
 		lbl.text = "◆ %s\n   %s" % [str(obj["title"]), str(obj["desc"])]
 		lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		lbl.add_theme_font_size_override("font_size", 12)
+		lbl.add_theme_font_size_override("font_size", 13)
 		lbl.add_theme_color_override("font_color", UIStyleKitScript.COLOR_TEXT)
 		_obj_list.add_child(lbl)
 
 	var msgs: Array = GameState.recent_messages
 	_msg_panel.visible = not msgs.is_empty()
-	for c in _msg_list.get_children():
-		c.queue_free()
+	_clear_children(_msg_list)
 	var start_i := maxi(0, msgs.size() - 3)
 	for i in range(start_i, msgs.size()):
 		var m: Dictionary = msgs[i]
 		var ml := Label.new()
 		ml.text = "D%d %s" % [int(m["day"]), str(m["text"])]
 		ml.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		ml.add_theme_font_size_override("font_size", 11)
+		ml.add_theme_font_size_override("font_size", 13)
 		var col := UIStyleKitScript.COLOR_MUTED
 		match str(m.get("level", "info")):
 			"good": col = UIStyleKitScript.COLOR_EMERALD
@@ -825,8 +922,7 @@ func _refresh_dehydrate_popover() -> void:
 		float(pv["food_need_day"]), fd_txt, float(pv["exposed_dried"])
 	]
 
-	for c in _priority_vbox.get_children():
-		c.queue_free()
+	_clear_children(_priority_vbox)
 	var prio: Array = pv.get("priority", [])
 	var cat_names := {}
 	for entry in GameState.data.categories:
@@ -834,22 +930,29 @@ func _refresh_dehydrate_popover() -> void:
 	for i in prio.size():
 		var cid := str(prio[i])
 		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 4)
 		var lbl := Label.new()
 		lbl.text = "%d. %s" % [i + 1, str(cat_names.get(cid, cid))]
 		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		lbl.add_theme_font_size_override("font_size", 12)
+		lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		lbl.add_theme_font_size_override("font_size", 13)
 		row.add_child(lbl)
 		var up := Button.new()
 		up.text = "↑"
+		up.custom_minimum_size = Vector2(30, 24)
+		UIStyleKitScript.apply_compact_button(up, 13, 4.0, 1.0)
 		up.disabled = i == 0
 		up.pressed.connect(func(): _move_priority(i, -1))
 		row.add_child(up)
 		var dn := Button.new()
 		dn.text = "↓"
+		dn.custom_minimum_size = Vector2(30, 24)
+		UIStyleKitScript.apply_compact_button(dn, 13, 4.0, 1.0)
 		dn.disabled = i == prio.size() - 1
 		dn.pressed.connect(func(): _move_priority(i, 1))
 		row.add_child(dn)
 		_priority_vbox.add_child(row)
+	call_deferred("_sync_hud_positions")
 
 
 func _move_priority(p_idx: int, p_dir: int) -> void:
@@ -874,8 +977,7 @@ func _refresh_build_bar() -> void:
 		return
 	_build_signature = sig
 
-	for c in _build_cats.get_children():
-		c.queue_free()
+	_clear_children(_build_cats)
 	var cats_with_items: Dictionary = {}
 	for item in list:
 		cats_with_items[str(item["category"])] = true
@@ -886,8 +988,9 @@ func _refresh_build_bar() -> void:
 			continue
 		var btn := Button.new()
 		btn.text = "%d %s" % [i + 1, str(cat["name"])]
+		UIStyleKitScript.apply_compact_button(btn, 14, 10.0, 4.0)
 		if cid == _active_build_cat:
-			UIStyleKitScript.apply_button_accent(btn, UIStyleKitScript.COLOR_CYAN, 0.30)
+			UIStyleKitScript.apply_button_accent(btn, UIStyleKitScript.COLOR_CYAN, 0.30, 10.0, 4.0)
 		btn.pressed.connect(func():
 			_active_build_cat = cid
 			_build_signature = ""
@@ -895,17 +998,16 @@ func _refresh_build_bar() -> void:
 		)
 		_build_cats.add_child(btn)
 
-	for c in _build_cards.get_children():
-		c.queue_free()
+	_clear_children(_build_cards)
 	for item in list:
 		if str(item["category"]) != _active_build_cat:
 			continue
 		var bid := str(item["id"])
 		var btn := Button.new()
-		btn.custom_minimum_size = Vector2(118, 52)
+		btn.custom_minimum_size = Vector2(126, 56)
 		var cost_str := _format_cost_short(item["cost"])
 		btn.text = "%s\n%s" % [str(item["name"]), cost_str]
-		btn.add_theme_font_size_override("font_size", 12)
+		UIStyleKitScript.apply_compact_button(btn, 13, 8.0, 4.0)
 		var tip := "%s\n%s\n工人：%d · 电力：%+.0f kW · %s" % [
 			str(item["name"]),
 			str(item["description"]),
@@ -915,7 +1017,7 @@ func _refresh_build_bar() -> void:
 		]
 		btn.tooltip_text = tip
 		if bid == _placement_type:
-			UIStyleKitScript.apply_button_accent(btn, UIStyleKitScript.COLOR_EMERALD, 0.32)
+			UIStyleKitScript.apply_button_accent(btn, UIStyleKitScript.COLOR_EMERALD, 0.32, 8.0, 4.0)
 		elif not bool(item["affordable"]):
 			btn.add_theme_color_override("font_color", UIStyleKitScript.COLOR_CORAL)
 		btn.pressed.connect(func(): _enter_placement(bid))
@@ -945,9 +1047,11 @@ func _enter_placement(p_type_id: String) -> void:
 	_globe.set_placement_mode(p_type_id, GameState.get_valid_sites(p_type_id))
 	_placement_banner.visible = true
 	_placement_lbl.text = "建造：%s · 左键放置（Shift 连续）· 右键/Esc 取消" % str(GameState.data.get_building(p_type_id).get("name", p_type_id))
+	_placement_lbl.add_theme_color_override("font_color", UIStyleKitScript.COLOR_TEXT)
 	_build_signature = ""
 	_refresh_build_bar()
 	_refresh_inspector()
+	call_deferred("_sync_hud_positions")
 
 
 func _cancel_placement() -> void:
@@ -1042,10 +1146,10 @@ func _refresh_founding_hud() -> void:
 func _show_site_preview_in_inspector(p_site_id: int) -> void:
 	var info := GameState.describe_site(p_site_id)
 	_inspector_panel.visible = true
-	for c in _inspector_vbox.get_children():
-		c.queue_free()
+	_clear_children(_inspector_vbox)
 	var t := Label.new()
 	t.text = "着陆勘察 · %s" % str(info["terrain_name"])
+	t.add_theme_font_size_override("font_size", 17)
 	t.add_theme_color_override("font_color", UIStyleKitScript.COLOR_CYAN)
 	_inspector_vbox.add_child(t)
 	var counts: Dictionary = info["nearby_counts"]
@@ -1055,8 +1159,10 @@ func _show_site_preview_in_inspector(p_site_id: int) -> void:
 		int(counts["fertile"]), int(counts["algae"]), int(counts["metal"]),
 		int(counts["fuel"]), int(counts["rare"]), int(counts["geothermal"])
 	]
-	b.add_theme_font_size_override("font_size", 12)
+	b.add_theme_font_size_override("font_size", 14)
 	_inspector_vbox.add_child(b)
+	_fit_panel_height(_inspector_panel)
+	call_deferred("_sync_hud_positions")
 
 
 func _on_confirm_found() -> void:
@@ -1073,8 +1179,7 @@ func _on_confirm_found() -> void:
 # ── 右侧上下文检视 ──────────────────────────────────
 
 func _refresh_inspector() -> void:
-	for c in _inspector_vbox.get_children():
-		c.queue_free()
+	_clear_children(_inspector_vbox)
 
 	if _selected_building_id >= 0:
 		var bv := GameState.get_building_view(_selected_building_id)
@@ -1085,7 +1190,7 @@ func _refresh_inspector() -> void:
 		_inspector_panel.visible = true
 		var hdr := Label.new()
 		hdr.text = "%s" % str(bv["name"])
-		hdr.add_theme_font_size_override("font_size", 16)
+		hdr.add_theme_font_size_override("font_size", 17)
 		hdr.add_theme_color_override("font_color", UIStyleKitScript.COLOR_CYAN)
 		_inspector_vbox.add_child(hdr)
 
@@ -1114,29 +1219,35 @@ func _refresh_inspector() -> void:
 				lines.append("分解：" + " · ".join(factors))
 		info.text = "\n".join(lines)
 		info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		info.add_theme_font_size_override("font_size", 12)
+		info.add_theme_font_size_override("font_size", 14)
 		_inspector_vbox.add_child(info)
 
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 6)
+		var row := HFlowContainer.new()
+		row.add_theme_constant_override("h_separation", 6)
+		row.add_theme_constant_override("v_separation", 6)
+		row.custom_minimum_size = Vector2(292, 0)
 		if state in ["active", "disabled"]:
 			var tog := Button.new()
 			tog.text = "停用" if state == "active" else "启用"
+			UIStyleKitScript.apply_compact_button(tog, 14, 12.0, 5.0)
 			tog.pressed.connect(func(): GameState.set_building_enabled(_selected_building_id, state != "active"))
 			row.add_child(tog)
 		if bool(bv["can_repair"]):
 			var rep := Button.new()
 			rep.text = "修复"
+			UIStyleKitScript.apply_compact_button(rep, 14, 12.0, 5.0)
 			rep.pressed.connect(func(): GameState.repair_building(_selected_building_id))
 			row.add_child(rep)
 		if bool(bv["can_upgrade"]):
 			var up := Button.new()
 			up.text = "升为%s" % str(bv["upgrade_name"])
+			UIStyleKitScript.apply_compact_button(up, 14, 12.0, 5.0)
 			up.pressed.connect(func(): GameState.upgrade_building(_selected_building_id))
 			row.add_child(up)
 		if bool(bv["can_demolish"]):
 			var del := Button.new()
 			del.text = "拆除"
+			UIStyleKitScript.apply_compact_button(del, 14, 12.0, 5.0)
 			del.pressed.connect(func():
 				GameState.demolish_building(_selected_building_id)
 				_selected_building_id = -1
@@ -1146,6 +1257,7 @@ func _refresh_inspector() -> void:
 
 		if bool(bv["is_launch_pad"]) and state == "active":
 			var sat_btn := Button.new()
+			UIStyleKitScript.apply_compact_button(sat_btn, 14, 12.0, 6.0)
 			if GameState.economy.satellite_building:
 				sat_btn.text = "卫星制造中 %.0f%%" % (GameState.economy.satellite_progress * 100.0)
 				sat_btn.disabled = true
@@ -1155,18 +1267,29 @@ func _refresh_inspector() -> void:
 			_inspector_vbox.add_child(sat_btn)
 
 		if bool(bv["is_engine"]) and state == "active":
+			var mode_names := {"off": "待机", "prograde": "顺轨", "retrograde": "逆轨", "radial_evade": "避撞", "stabilize": "驯服", "escape": "流浪"}
 			var elbl := Label.new()
-			elbl.text = "推进模式（当前：%s）" % GameState.sky.engine_mode
-			elbl.add_theme_font_size_override("font_size", 12)
+			elbl.text = "推进模式（当前：%s）" % str(mode_names.get(GameState.sky.engine_mode, GameState.sky.engine_mode))
+			elbl.add_theme_font_size_override("font_size", 14)
 			_inspector_vbox.add_child(elbl)
-			var erow := HBoxContainer.new()
+			var erow := GridContainer.new()
+			erow.columns = 2
+			erow.add_theme_constant_override("h_separation", 6)
+			erow.add_theme_constant_override("v_separation", 6)
 			for m in [["待机", "off"], ["顺轨", "prograde"], ["驯服", "stabilize"], ["流浪", "escape"]]:
 				var mb := Button.new()
 				mb.text = str(m[0])
+				mb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 				var mode_id := str(m[1])
+				if GameState.sky.engine_mode == mode_id:
+					UIStyleKitScript.apply_button_accent(mb, UIStyleKitScript.COLOR_CYAN, 0.30, 10.0, 5.0)
+				else:
+					UIStyleKitScript.apply_compact_button(mb, 14, 10.0, 5.0)
 				mb.pressed.connect(func(): GameState.set_engine_mode(mode_id))
 				erow.add_child(mb)
 			_inspector_vbox.add_child(erow)
+		_fit_panel_height(_inspector_panel)
+		call_deferred("_sync_hud_positions")
 		return
 
 	if _selected_site_id >= 0:
@@ -1174,17 +1297,20 @@ func _refresh_inspector() -> void:
 		_inspector_panel.visible = true
 		var hdr := Label.new()
 		hdr.text = "%s（%.0f°, %.0f°）" % [str(info["terrain_name"]), float(info["lat"]), float(info["lon"])]
+		hdr.add_theme_font_size_override("font_size", 17)
 		hdr.add_theme_color_override("font_color", UIStyleKitScript.COLOR_CYAN)
 		_inspector_vbox.add_child(hdr)
 		var detail := Label.new()
 		var terr_s := "疆域内（可建造）" if bool(info["in_territory"]) else ("远望可见（建村落扩张至此）" if bool(info["visible"]) else "未知迷雾")
 		var dep_s := str(info["deposit_name"]) if bool(info["visible"]) else "未知"
 		detail.text = "状态：%s\n资源点：%s" % [terr_s, dep_s]
-		detail.add_theme_font_size_override("font_size", 12)
+		detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		detail.add_theme_font_size_override("font_size", 14)
 		_inspector_vbox.add_child(detail)
 		if bool(info["ruin"]) and bool(info["visible"]):
 			var exc := _selected_site_id in GameState.progression.ruins_excavated
 			var rbtn := Button.new()
+			UIStyleKitScript.apply_compact_button(rbtn, 14, 10.0, 6.0)
 			if exc:
 				rbtn.text = "✓ 前代遗迹已发掘"
 				rbtn.disabled = true
@@ -1195,6 +1321,8 @@ func _refresh_inspector() -> void:
 				rbtn.text = "前代遗迹（扩张疆域后可发掘）"
 				rbtn.disabled = true
 			_inspector_vbox.add_child(rbtn)
+		_fit_panel_height(_inspector_panel)
+		call_deferred("_sync_hud_positions")
 		return
 
 	_inspector_panel.visible = false
@@ -1280,8 +1408,7 @@ func _refresh_endings() -> void:
 
 func _refresh_dev_modal() -> void:
 	var body: VBoxContainer = _dev_modal["body"]
-	for c in body.get_children():
-		c.queue_free()
+	_clear_children(body)
 	for entry in [
 		["+5000 全资源与天象数据", func(): GameState.developer_grant_resources(5000.0)],
 		["解锁全部科技（含驭星）", func(): GameState.developer_unlock_all_techs()],
@@ -1298,9 +1425,10 @@ func _toggle_territory_view() -> void:
 	_territory_view_on = not _territory_view_on
 	_globe.set_territory_view(_territory_view_on)
 	if _territory_view_on:
-		UIStyleKitScript.apply_button_accent(_territory_btn, UIStyleKitScript.COLOR_EMERALD, 0.30)
+		UIStyleKitScript.apply_button_accent(_territory_btn, UIStyleKitScript.COLOR_EMERALD, 0.30, 10.0, 5.0)
 	else:
 		UIStyleKitScript.clear_button_accent(_territory_btn)
+		UIStyleKitScript.apply_compact_button(_territory_btn, 14, 10.0, 5.0)
 
 
 func _open_starmap() -> void:

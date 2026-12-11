@@ -36,12 +36,12 @@ layout_mode = 1
 anchors_preset = 10
 anchor_right = 1.0
 offset_left = 42.0
-offset_top = 28.0
+offset_top = 26.0
 offset_right = -42.0
 offset_bottom = 76.0
 text = "加载存档"
 theme_override_colors/font_color = Color(0.84, 0.9, 1, 1)
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 34
 
 [node name="SummaryLabel" type="Label" parent="BrowserPanel"]
 unique_name_in_owner = true
@@ -68,7 +68,12 @@ grow_horizontal = 2
 grow_vertical = 2
 horizontal_scroll_mode = 0
 
-[node name="ItemList" type="VBoxContainer" parent="BrowserPanel/SaveScroll"]
+[node name="ItemListPad" type="MarginContainer" parent="BrowserPanel/SaveScroll"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/margin_right = 14
+
+[node name="ItemList" type="VBoxContainer" parent="BrowserPanel/SaveScroll/ItemListPad"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
@@ -183,12 +188,13 @@ layout_mode = 1
 anchors_preset = 10
 anchor_right = 1.0
 offset_left = 34.0
-offset_top = 42.0
+offset_top = 36.0
 offset_right = -34.0
-offset_bottom = 142.0
+offset_bottom = 166.0
 text = "确认删除存档？"
 horizontal_alignment = 1
 vertical_alignment = 1
+autowrap_mode = 2
 theme_override_font_sizes/font_size = 20
 
 [node name="ButtonRow" type="HBoxContainer" parent="ConfirmOverlay/Dialog"]

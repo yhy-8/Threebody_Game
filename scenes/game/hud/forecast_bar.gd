@@ -8,7 +8,7 @@ var _hover_x: float = -1.0
 
 
 func _ready() -> void:
-	custom_minimum_size = Vector2(360, 26)
+	custom_minimum_size = Vector2(440, 28)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	mouse_exited.connect(func() -> void:
 		_hover_x = -1.0
@@ -63,18 +63,22 @@ func _draw() -> void:
 	var rect := Rect2(Vector2.ZERO, size)
 	draw_rect(rect, Color(0.05, 0.08, 0.14, 0.92), true)
 
-	var font := ThemeDB.fallback_font
+	var font: Font = get_theme_font("font", "Label")
+	if font == null:
+		font = ThemeDB.fallback_font
+	var fsize := 13
+	var baseline_y := (size.y + font.get_ascent(fsize) - font.get_descent(fsize)) * 0.5
 	if bool(_forecast.get("calendar_broken", false)):
 		draw_rect(rect, Color(0.45, 0.14, 0.12, 0.72), true)
-		draw_string(font, Vector2(10, size.y * 0.72), "⚠ 历法失效（乱纪元）— 需研究望远镜/天体力学", HORIZONTAL_ALIGNMENT_LEFT, size.x - 16, 12, Color(1.0, 0.80, 0.52))
-		draw_rect(rect, Color(0.95, 0.36, 0.28, 0.8), false, 1.0)
+		draw_string(font, Vector2(10, baseline_y), "⚠ 历法失效（乱纪元）— 需研究望远镜/天体力学", HORIZONTAL_ALIGNMENT_LEFT, size.x - 16, fsize, Color(1.0, 0.84, 0.58))
+		draw_rect(rect, Color(0.95, 0.36, 0.28, 0.85), false, 1.0)
 		return
 
 	var avail := int(_forecast.get("available", 0))
 	var horizon := int(_forecast.get("nominal_horizon", 0))
 	if avail <= 0 or horizon <= 0:
-		draw_string(font, Vector2(10, size.y * 0.72), "无预报 · 未知天象  ?  ?  ?", HORIZONTAL_ALIGNMENT_LEFT, size.x - 16, 12, Color(0.60, 0.70, 0.85))
-		draw_rect(rect, Color(0.24, 0.36, 0.54, 0.7), false, 1.0)
+		draw_string(font, Vector2(10, baseline_y), "无预报 · 未知天象  ?  ?  ?", HORIZONTAL_ALIGNMENT_LEFT, size.x - 16, fsize, Color(0.66, 0.75, 0.89))
+		draw_rect(rect, Color(0.24, 0.36, 0.54, 0.75), false, 1.0)
 		return
 
 	var span_days := maxf(float(mini(horizon, 400)), 60.0)
@@ -95,7 +99,7 @@ func _draw() -> void:
 	# 预报尽头分割线与未知区域
 	if known_w < size.x - 2.0:
 		draw_line(Vector2(known_w, 1.0), Vector2(known_w, size.y - 1.0), Color(0.86, 0.92, 1.0, 0.75), 1.5)
-		draw_string(font, Vector2(known_w + 8.0, size.y * 0.72), "?", HORIZONTAL_ALIGNMENT_LEFT, size.x - known_w - 8.0, 13, Color(0.68, 0.76, 0.90))
+		draw_string(font, Vector2(known_w + 8.0, baseline_y), "?", HORIZONTAL_ALIGNMENT_LEFT, size.x - known_w - 8.0, fsize, Color(0.72, 0.80, 0.92))
 
 	# 悬停竖线
 	if _hover_x >= 0.0 and _hover_x <= size.x:
