@@ -1,11 +1,11 @@
 class_name KeplerEphemeris
 extends RefCounted
-## 恒纪元规定星历（解析解）：行星绕主星做开普勒偏心轨道，两颗远星沿近圆轨道缓慢靠近。
-## 在转换时刻，远星的速度恰好等于圆轨道速度，交给 N 体积分后形成可存活的层级混沌。
+## v4 恒纪元保护期星历（解析解）：公转周期 400 天，偏心率 0.19~0.23 形成有痛感的四季，
+## 初始相位落在温和春季；两颗外星沿近圆/微偏心轨道平滑逼近，到达保护期末无缝切入纯四体牛顿运动。
 
-const VERSION := 1
+const VERSION := 3
 const G := 1.0
-const YEAR_DAYS := 1000.0
+const YEAR_DAYS := 400.0
 const BODY_NAMES: Array[String] = ["羲和", "望舒", "烛龙", "母星"]
 const PLANET_RADIUS := 3.0
 
@@ -14,39 +14,44 @@ var params: Dictionary = {}
 
 func create(p_seed: int, p_candidate: int, p_transition_day: float) -> void:
 	var rng := RandomNumberGenerator.new()
-	rng.seed = hash([p_seed, p_candidate, "kepler_v1"])
+	rng.seed = hash([p_seed, p_candidate, "kepler_v4"])
 	var main_mass := rng.randf_range(900.0, 1100.0)
 	var semi_major := pow(G * main_mass * pow(YEAR_DAYS / TAU, 2.0), 1.0 / 3.0)
+	var b_sign := 1.0 if rng.randf() >= 0.35 else -1.0
+	var c_sign := -1.0 if rng.randf() >= 0.35 else 1.0
 	params = {
 		"version": VERSION,
 		"transition_day": maxf(0.0, p_transition_day),
 		"main_mass": main_mass,
-		"main_radius": rng.randf_range(25.0, 32.0),
+		"main_radius": rng.randf_range(19.0, 24.0),
 		"main_color": Color(1.0, rng.randf_range(0.78, 0.88), 0.46),
 		"planet_a": semi_major,
-		"planet_e": rng.randf_range(0.13, 0.17),
-		"planet_m0": rng.randf_range(0.0, TAU),
+		"planet_e": rng.randf_range(0.18, 0.22),
+		# 初始平近点角固定在温和期（向远日点寒季过渡），保证开局宜居并在 Day 130~210 迎来首次寒季
+		"planet_m0": rng.randf_range(0.32 * PI, 0.56 * PI),
 		"planet_omega": rng.randf_range(0.0, TAU),
 		"outer": [
 			{
-				"mass": rng.randf_range(700.0, 850.0),
-				"radius": rng.randf_range(20.0, 27.0),
-				"color": Color(0.52, rng.randf_range(0.74, 0.86), 1.0),
-				"r0": rng.randf_range(2300.0, 2500.0),
-				"r1": semi_major * rng.randf_range(3.4, 3.6),
+				"mass": rng.randf_range(720.0, 1020.0),
+				"radius": rng.randf_range(17.0, 22.0),
+				"color": Color(0.52, rng.randf_range(0.74, 0.88), 1.0),
+				"r0": semi_major * rng.randf_range(8.5, 10.5),
+				"r1": semi_major * rng.randf_range(2.65, 3.65),
 				"theta0": rng.randf_range(0.0, TAU),
-				"sign": 1.0,
-				"inclination": rng.randf_range(-0.08, 0.08),
+				"sign": b_sign,
+				"v_scale": rng.randf_range(0.68, 0.94),
+				"inclination": rng.randf_range(-0.18, 0.18),
 			},
 			{
-				"mass": rng.randf_range(500.0, 650.0),
-				"radius": rng.randf_range(18.0, 24.0),
-				"color": Color(1.0, rng.randf_range(0.42, 0.52), rng.randf_range(0.36, 0.46)),
-				"r0": rng.randf_range(3100.0, 3300.0),
-				"r1": semi_major * rng.randf_range(5.6, 6.0),
+				"mass": rng.randf_range(580.0, 920.0),
+				"radius": rng.randf_range(15.0, 20.0),
+				"color": Color(1.0, rng.randf_range(0.42, 0.54), rng.randf_range(0.34, 0.46)),
+				"r0": semi_major * rng.randf_range(11.5, 13.8),
+				"r1": semi_major * rng.randf_range(4.15, 5.45),
 				"theta0": rng.randf_range(0.0, TAU),
-				"sign": -1.0,
-				"inclination": rng.randf_range(-0.3, 0.3),
+				"sign": c_sign,
+				"v_scale": rng.randf_range(0.62, 0.92),
+				"inclination": rng.randf_range(-0.24, 0.24),
 			},
 		],
 	}
@@ -81,7 +86,7 @@ static func validate_state(p_state: Dictionary) -> bool:
 	for body in p_state["outer"]:
 		if not body is Dictionary:
 			return false
-		for key in ["mass", "radius", "color", "r0", "r1", "theta0", "sign", "inclination"]:
+		for key in ["mass", "radius", "color", "r0", "r1", "theta0", "sign", "v_scale", "inclination"]:
 			if not (body as Dictionary).has(key):
 				return false
 	return float(p_state["main_mass"]) > 0.0 and float(p_state["planet_a"]) > 0.0
@@ -110,6 +115,7 @@ func snapshot_at(p_day: float) -> Array:
 		"position": Vector3.ZERO,
 		"velocity": Vector3.ZERO,
 		"is_planet": false,
+		"alive": true,
 	})
 	for index in 2:
 		result.append(_outer_at(index, p_day))
@@ -122,6 +128,7 @@ func snapshot_at(p_day: float) -> Array:
 		"position": planet[0],
 		"velocity": planet[1],
 		"is_planet": true,
+		"alive": true,
 	})
 	return result
 
@@ -180,9 +187,10 @@ func _outer_at(p_index: int, p_day: float) -> Dictionary:
 	var r0 := float(body["r0"])
 	var r1 := float(body["r1"])
 	var sign := float(body["sign"])
+	var v_scale := float(body.get("v_scale", 0.82))
 	var mu := G * (main_mass + mass)
 	var w0 := sqrt(mu / (r0 * r0 * r0))
-	var w1 := sqrt(mu / (r1 * r1 * r1))
+	var w1 := sqrt(mu / (r1 * r1 * r1)) * v_scale
 	var total := float(params["transition_day"])
 	var radius := r1
 	var radial_speed := 0.0
@@ -207,6 +215,7 @@ func _outer_at(p_index: int, p_day: float) -> Dictionary:
 		"position": tilt * (radial * radius),
 		"velocity": tilt * (radial * radial_speed + tangential * radius * theta_dot),
 		"is_planet": false,
+		"alive": true,
 	}
 
 

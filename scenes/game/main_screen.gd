@@ -46,6 +46,10 @@ var _dehydrate_btn: Button
 var _dehydrate_popover: PanelContainer
 var _dehydrate_slider: HSlider
 var _dehydrate_info: Label
+var _watcher_focus_btns: Dictionary = {}
+var _wake_mode_btn: Button
+var _human_comp_btn: Button
+var _cycle_seal_btn: Button
 var _priority_vbox: VBoxContainer
 
 # 底部中：建造栏 + 放置提示
@@ -71,6 +75,7 @@ var _chronicle_modal: Dictionary = {}
 var _event_modal: Dictionary = {}
 var _victory_modal: Dictionary = {}
 var _gameover_modal: Dictionary = {}
+var _rebirth_modal: Dictionary = {}
 var _dev_modal: Dictionary = {}
 var _alert_border: ReferenceRect
 
@@ -117,6 +122,8 @@ func _process(p_delta: float) -> void:
 	_globe.set_sky(GameState.get_bodies_snapshot(), SkyModelScript.PLANET_INDEX, GameState.sky.get_rotation_deg())
 	var climate: Dictionary = GameState.sky.get_climate()
 	_globe.set_climate(climate)
+	if GameState.economy != null:
+		_globe.set_defenses(GameState.economy.get_defense_view(), climate)
 	var sev := float(climate.get("severity", 0.0))
 	if _alert_border != null:
 		_alert_border.visible = sev > 1.0
@@ -143,7 +150,13 @@ func _connect_signals() -> void:
 			_globe.trigger_shake(0.55)
 	)
 	EventBus.game_over.connect(func(_r: String): _refresh_endings())
-	EventBus.victory_achieved.connect(func(_v: String): _refresh_endings())
+	EventBus.cycle_reborn.connect(_on_cycle_reborn)
+	EventBus.cosmic_cataclysm.connect(func(kind: String, _info: Dictionary):
+		_globe.trigger_shake(0.95 if kind == "merger" else 0.50)
+	)
+	EventBus.star_system_jumped.connect(func(_idx: int, _seed: int):
+		_globe.trigger_shake(0.65)
+	)
 	_globe.site_hovered.connect(_on_site_hovered)
 	_globe.site_clicked.connect(_on_site_clicked)
 	_globe.building_clicked.connect(_on_building_clicked)
@@ -555,14 +568,15 @@ func _build_hud() -> void:
 	_hud.add_child(_chronicle_modal["root"])
 	_event_modal = HudPanelsScript.make_overlay_shell("EventOverlay", "文明抉择", Vector2(660, 0), func(): _event_modal["root"].visible = false)
 	_hud.add_child(_event_modal["root"])
-	_victory_modal = HudPanelsScript.make_overlay_shell("VictoryOverlay", "文明丰碑", Vector2(580, 0), func():
-		GameState.acknowledge_victory()
+	_victory_modal = HudPanelsScript.make_overlay_shell("VictoryOverlay", "文明史诗碑铭", Vector2(620, 0), func():
 		_victory_modal["root"].visible = false
 	)
 	_hud.add_child(_victory_modal["root"])
-	_gameover_modal = HudPanelsScript.make_overlay_shell("GameOverOverlay", "文明纪元终结", Vector2(560, 0), func(): pass)
+	_gameover_modal = HudPanelsScript.make_overlay_shell("GameOverOverlay", "文明墓志铭", Vector2(620, 0), func(): pass)
 	(_gameover_modal["close"] as Button).visible = false
 	_hud.add_child(_gameover_modal["root"])
+	_rebirth_modal = HudPanelsScript.make_overlay_shell("RebirthOverlay", "文明轮回 · 火种苏醒", Vector2(600, 0), func(): _rebirth_modal["root"].visible = false)
+	_hud.add_child(_rebirth_modal["root"])
 	_dev_modal = HudPanelsScript.make_overlay_shell("DeveloperOverlay", "开发者工具", Vector2(440, 0), func(): _dev_modal["root"].visible = false)
 	_hud.add_child(_dev_modal["root"])
 
@@ -576,28 +590,29 @@ func _build_dehydrate_popover() -> void:
 	_dehydrate_popover.offset_top = -134
 	_dehydrate_popover.offset_bottom = -134
 	_dehydrate_popover.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_dehydrate_popover.custom_minimum_size = Vector2(332, 0)
+	_dehydrate_popover.custom_minimum_size = Vector2(344, 0)
 	_dehydrate_popover.visible = false
 	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 5)
+	vb.add_theme_constant_override("separation", 4)
 	_dehydrate_popover.add_child(vb)
 
 	var hdr := Label.new()
-	hdr.text = "脱水与岗位优先级"
-	hdr.add_theme_font_size_override("font_size", 15)
+	hdr.text = "三态脱水 · 休眠跃进与留守策略"
+	hdr.add_theme_font_size_override("font_size", 14)
 	hdr.add_theme_color_override("font_color", UIStyleKitScript.COLOR_AMBER)
 	vb.add_child(hdr)
 
 	var presets := HBoxContainer.new()
-	presets.add_theme_constant_override("separation", 6)
-	for entry in [["全民复苏", 1.0], ["留守 20%", 0.2], ["全民脱水", 0.0]]:
+	presets.add_theme_constant_override("separation", 5)
+	for entry in [["全民复苏", "awake", 1.0], ["精准留守", "watchers", 0.25], ["全民封存 32x", "hibernate", 0.0]]:
 		var btn := Button.new()
 		btn.text = str(entry[0])
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		UIStyleKitScript.apply_compact_button(btn, 13, 6.0, 4.0)
-		var ratio: float = entry[1]
+		UIStyleKitScript.apply_compact_button(btn, 12, 6.0, 4.0)
+		var st_id: String = str(entry[1])
+		var ratio: float = float(entry[2])
 		btn.pressed.connect(func():
-			GameState.set_awake_target(ratio)
+			GameState.set_stance(st_id, ratio)
 			_refresh_dehydrate_popover()
 		)
 		presets.add_child(btn)
@@ -612,22 +627,78 @@ func _build_dehydrate_popover() -> void:
 	)
 	vb.add_child(_dehydrate_slider)
 
+	var focus_row := HBoxContainer.new()
+	focus_row.add_theme_constant_override("separation", 5)
+	_watcher_focus_btns.clear()
+	for entry in [["留守:生存", "survival"], ["绝境观星×2.8", "science"], ["留守:工业", "industry"]]:
+		var fbtn := Button.new()
+		fbtn.text = str(entry[0])
+		fbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		UIStyleKitScript.apply_compact_button(fbtn, 12, 5.0, 3.0)
+		var fid := str(entry[1])
+		fbtn.pressed.connect(func():
+			GameState.set_watcher_focus(fid)
+			_refresh_dehydrate_popover()
+		)
+		focus_row.add_child(fbtn)
+		_watcher_focus_btns[fid] = fbtn
+	vb.add_child(focus_row)
+
+	var ctrl_row := HBoxContainer.new()
+	ctrl_row.add_theme_constant_override("separation", 5)
+	_wake_mode_btn = Button.new()
+	_wake_mode_btn.text = "休眠唤醒：回暖自醒"
+	_wake_mode_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	UIStyleKitScript.apply_compact_button(_wake_mode_btn, 12, 6.0, 3.0)
+	_wake_mode_btn.pressed.connect(func():
+		var next_m := "manual" if GameState.economy.hibernation_wake_mode == "habitable" else "habitable"
+		GameState.set_hibernation_wake_mode(next_m)
+		_refresh_dehydrate_popover()
+	)
+	ctrl_row.add_child(_wake_mode_btn)
+	_human_comp_btn = Button.new()
+	_human_comp_btn.text = "人列计算机"
+	_human_comp_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	UIStyleKitScript.apply_compact_button(_human_comp_btn, 12, 6.0, 3.0)
+	_human_comp_btn.tooltip_text = "消耗 80 食物（需 ≥45 清醒人口），以人列算子强行推演未来 90 天混沌预报并获得大量天象与知识。"
+	_human_comp_btn.pressed.connect(func():
+		GameState.run_human_computer()
+		_refresh_dehydrate_popover()
+	)
+	ctrl_row.add_child(_human_comp_btn)
+	vb.add_child(ctrl_row)
+
+	_cycle_seal_btn = Button.new()
+	_cycle_seal_btn.text = "⚠ 封存火种 · 跨越浩劫重启下一轮回"
+	_cycle_seal_btn.visible = false
+	UIStyleKitScript.apply_button_accent(_cycle_seal_btn, UIStyleKitScript.COLOR_CORAL, 0.28, 8.0, 4.0)
+	_cycle_seal_btn.pressed.connect(func():
+		GameState.trigger_cycle_seal()
+		_dehydrate_popover.visible = false
+	)
+	vb.add_child(_cycle_seal_btn)
+
 	_dehydrate_info = Label.new()
 	_dehydrate_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_dehydrate_info.add_theme_font_size_override("font_size", 13)
+	_dehydrate_info.add_theme_font_size_override("font_size", 12)
 	vb.add_child(_dehydrate_info)
 
 	var sep := HSeparator.new()
 	vb.add_child(sep)
 	var phdr := Label.new()
 	phdr.text = "行业用工优先级（由高到低）"
-	phdr.add_theme_font_size_override("font_size", 13)
+	phdr.add_theme_font_size_override("font_size", 12)
 	phdr.add_theme_color_override("font_color", UIStyleKitScript.COLOR_CYAN)
 	vb.add_child(phdr)
 
+	var pscroll := ScrollContainer.new()
+	pscroll.custom_minimum_size = Vector2(0, 118)
+	pscroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_priority_vbox = VBoxContainer.new()
-	_priority_vbox.add_theme_constant_override("separation", 3)
-	vb.add_child(_priority_vbox)
+	_priority_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_priority_vbox.add_theme_constant_override("separation", 2)
+	pscroll.add_child(_priority_vbox)
+	vb.add_child(pscroll)
 	_hud.add_child(_dehydrate_popover)
 
 
@@ -727,8 +798,8 @@ func _refresh_sky_hud() -> void:
 	var star_bits: Array[String] = []
 	for s in stars:
 		var f := float(s["flux"])
-		var icon := "☀" if f > 0.35 else ("●" if f > 0.08 else "·")
-		star_bits.append("%s%s" % [icon, str(s["name"])])
+		var icon := "★" if bool(s.get("merged", false)) else ("☀" if f > 0.35 else ("●" if f > 0.08 else "·"))
+		star_bits.append("%s%s%.0f" % [icon, str(s["name"]).left(2), float(s.get("distance", 0.0))])
 	_sky_stars_lbl.text = " ".join(star_bits)
 
 	var title := str(sv.get("title", "恒纪元"))
@@ -738,15 +809,31 @@ func _refresh_sky_hud() -> void:
 	_sky_title_lbl.text = title
 
 	var climate: Dictionary = sv.get("climate", {})
+	var defs: Dictionary = sv.get("defenses", {})
 	var temp := float(climate.get("temperature", 18.0))
 	var rad := float(climate.get("radiation", 1.0))
+	var light := float(climate.get("light", 1.0))
+	var tide := float(climate.get("tide", 1.0))
 	var arrow := "▲" if temp > _last_temp + 0.05 else ("▼" if temp < _last_temp - 0.05 else "·")
 	_last_temp = temp
-	_sky_temp_lbl.text = "%.0f°C %s  辐射 %.1f" % [temp, arrow, rad]
+	var extra_bits: Array[String] = []
+	if light < 0.25:
+		extra_bits.append("暗%.0f%%" % (light * 100.0))
+	if tide >= 2.2:
+		extra_bits.append("潮%.1fx" % tide)
+	if float(defs.get("shield_strength", 0.0)) > 0.05:
+		extra_bits.append("盾%.0f%%" % (float(defs["shield_strength"]) * 100.0))
+	var mm := str(defs.get("mirror_mode", "off"))
+	if mm == "shade" and float(defs.get("mirror_strength", 0.0)) > 0.05:
+		extra_bits.append("遮阳")
+	elif mm == "focus" and float(defs.get("mirror_strength", 0.0)) > 0.05:
+		extra_bits.append("聚光")
+	var extra_str := (" " + " ".join(extra_bits)) if not extra_bits.is_empty() else ""
+	_sky_temp_lbl.text = "%.0f°C%s 辐%.1f%s" % [temp, arrow, rad, extra_str]
 
 	var sev := float(climate.get("severity", 0.0))
 	var tcol := UIStyleKitScript.COLOR_EMERALD
-	if sev > 1.0:
+	if sev > 1.0 or not str(climate.get("nova_kind", "")).is_empty():
 		tcol = UIStyleKitScript.COLOR_CORAL
 	elif sev > 0.34:
 		tcol = UIStyleKitScript.COLOR_AMBER
@@ -773,12 +860,21 @@ func _refresh_time_hud() -> void:
 		else:
 			UIStyleKitScript.clear_button_accent(btn)
 			UIStyleKitScript.apply_compact_button(btn, 14, 10.0, 4.0)
-	if bool(sv.get("is_chaotic", false)):
-		_rule_lbl.text = "真实三体乱纪元 · %s" % GameState.data.get_era_name(GameState.research.get_current_era())
+	var civ_num := int(sv.get("civilization_number", 184))
+	var sys_num := int(sv.get("star_system_index", 1))
+	var alive_s := int(sv.get("alive_stars", 3))
+	var era_name := GameState.data.get_era_name(GameState.research.get_current_era())
+	var sys_prefix := ("星系#%d · " % sys_num) if sys_num > 1 else ""
+	var star_tag := ("(%d星)" % alive_s) if alive_s < 3 else ""
+	if bool(sv.get("hibernation_warp", false)):
+		_rule_lbl.text = "⚡ 32x 休眠跃进中 · %s第 %d 号文明（%s）" % [sys_prefix, civ_num, era_name]
+		_rule_lbl.add_theme_color_override("font_color", UIStyleKitScript.COLOR_AMBER)
+	elif bool(sv.get("is_chaotic", false)):
+		_rule_lbl.text = "%s第 %d 号文明 · 纯四体乱纪元%s · %s" % [sys_prefix, civ_num, star_tag, era_name]
 		_rule_lbl.add_theme_color_override("font_color", UIStyleKitScript.COLOR_AMBER)
 	else:
-		_rule_lbl.text = "规则提示：乱纪元将于第 %d 年降临（余 %.0f 天）" % [int(sv.get("chaos_year", 6)), float(sv.get("days_until_chaos", 0.0))]
-		_rule_lbl.add_theme_color_override("font_color", UIStyleKitScript.COLOR_MUTED)
+		_rule_lbl.text = "%s第 %d 号文明 · %s" % [sys_prefix, civ_num, era_name]
+		_rule_lbl.add_theme_color_override("font_color", UIStyleKitScript.COLOR_CYAN)
 
 
 func _refresh_resource_bar() -> void:
@@ -910,16 +1006,38 @@ func _refresh_population_hud() -> void:
 		float(pv["shelter"]), float(pv["shelter_quality"]) * 100.0, float(pv["dried"]), float(pv["vault"]), exp_txt
 	]
 	_pop_line2.add_theme_color_override("font_color", UIStyleKitScript.COLOR_CORAL if float(pv["exposed_dried"]) >= 1.0 else UIStyleKitScript.COLOR_MUTED)
-	_dehydrate_btn.text = "Z 脱水调控 · 目标清醒 %.0f%%" % (float(pv["awake_target"]) * 100.0)
+	var stance_names := {"awake": "全民复苏", "watchers": "精准留守", "hibernate": "全民封存 32x"}
+	var st_lbl := str(stance_names.get(str(pv.get("stance", "awake")), "清醒"))
+	var desp_tag := " ★绝境观星" if bool(pv.get("desperate_science", false)) else ""
+	_dehydrate_btn.text = "Z %s（目标 %.0f%%）%s" % [st_lbl, float(pv["awake_target"]) * 100.0, desp_tag]
 
 
 func _refresh_dehydrate_popover() -> void:
 	var pv: Dictionary = GameState.get_population_view()
 	_dehydrate_slider.set_value_no_signal(roundf(float(pv["awake_target"]) * 100.0))
+	var cur_focus := str(pv.get("watcher_focus", "survival"))
+	for fid in _watcher_focus_btns:
+		var fbtn: Button = _watcher_focus_btns[fid]
+		if fid == cur_focus:
+			UIStyleKitScript.apply_button_accent(fbtn, UIStyleKitScript.COLOR_CYAN, 0.30, 5.0, 3.0)
+		else:
+			UIStyleKitScript.clear_button_accent(fbtn)
+			UIStyleKitScript.apply_compact_button(fbtn, 12, 5.0, 3.0)
+	_wake_mode_btn.text = "唤醒：回暖自醒" if str(pv.get("hibernation_wake_mode", "habitable")) == "habitable" else "唤醒：手动控制"
+	var hc_cd := GameState.economy.human_computer_cooldown
+	if hc_cd > 0.5:
+		_human_comp_btn.text = "人列冷却(%.0f天)" % hc_cd
+		_human_comp_btn.disabled = true
+	else:
+		_human_comp_btn.text = "人列计算机(80粮)"
+		_human_comp_btn.disabled = (GameState.research.get_current_era() < 1 and not GameState.developer_mode) or float(pv["awake"]) < 45.0
+	var sev := float(GameState.sky.get_climate().get("severity", 0.0))
+	_cycle_seal_btn.visible = (sev > 0.85 or GameState.developer_mode) and float(pv.get("fire_vault", 0.0)) >= 10.0
+
 	var fd := float(pv["food_days"])
 	var fd_txt := "盈余" if not is_finite(fd) else "%.0f 天" % fd
-	_dehydrate_info.text = "清醒口粮：%.1f 食物/天 · 储备：%s\n脱水者不耗粮，寒季不伤干体；复苏需 0.5 食物/人。\n当前露天干体：%.0f 人（酷热时受损）" % [
-		float(pv["food_need_day"]), fd_txt, float(pv["exposed_dried"])
+	_dehydrate_info.text = "口粮 %.1f/天（储备 %s）· 地下火种库容 %.0f（受保干体 %.0f）\n全民封存自动开启 32x 休眠跃进；露天干体 %.0f 人。" % [
+		float(pv["food_need_day"]), fd_txt, float(pv.get("fire_vault", 0.0)), float(pv.get("protected_fire_seed", 0.0)), float(pv["exposed_dried"])
 	]
 
 	_clear_children(_priority_vbox)
@@ -1266,8 +1384,46 @@ func _refresh_inspector() -> void:
 				sat_btn.pressed.connect(func(): GameState.launch_satellite())
 			_inspector_vbox.add_child(sat_btn)
 
+		if bool(bv.get("is_shipyard", false)) and state == "active":
+			var ark: Dictionary = GameState.economy.get_ark_view()
+			var ark_btn := Button.new()
+			UIStyleKitScript.apply_compact_button(ark_btn, 14, 12.0, 6.0)
+			if bool(ark["building"]):
+				ark_btn.text = "方舟总装中：%s (%.0f%%)" % [str(ark["next_name"]), float(ark["progress"]) * 100.0]
+				ark_btn.disabled = true
+			elif int(ark["stage"]) >= int(ark["total_stages"]):
+				ark_btn.text = "✓ 星海方舟已启航"
+				ark_btn.disabled = true
+			else:
+				ark_btn.text = "推进星海方舟（%d/%d：%s）" % [int(ark["stage"]) + 1, int(ark["total_stages"]), str(ark["next_name"])]
+				ark_btn.pressed.connect(func(): GameState.advance_ark_stage())
+			_inspector_vbox.add_child(ark_btn)
+
+		if bool(bv.get("is_shield", false)) and state == "active":
+			var sh_btn := Button.new()
+			sh_btn.text = "磁层护盾：%s（点击切换）" % ("已激活" if GameState.economy.shield_enabled else "待机省电")
+			UIStyleKitScript.apply_button_accent(sh_btn, UIStyleKitScript.COLOR_CYAN if GameState.economy.shield_enabled else UIStyleKitScript.COLOR_AMBER, 0.25, 10.0, 6.0)
+			sh_btn.pressed.connect(func(): GameState.set_shield_enabled(not GameState.economy.shield_enabled))
+			_inspector_vbox.add_child(sh_btn)
+
+		if bool(bv.get("is_mirror", false)) and state == "active":
+			var mrow := HBoxContainer.new()
+			mrow.add_theme_constant_override("separation", 6)
+			for item in [["遮阳", "shade"], ["待机", "off"], ["聚光", "focus"]]:
+				var mb := Button.new()
+				mb.text = str(item[0])
+				mb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				var mid := str(item[1])
+				if GameState.economy.mirror_mode == mid:
+					UIStyleKitScript.apply_button_accent(mb, UIStyleKitScript.COLOR_CYAN, 0.30, 8.0, 5.0)
+				else:
+					UIStyleKitScript.apply_compact_button(mb, 13, 8.0, 5.0)
+				mb.pressed.connect(func(): GameState.set_mirror_mode(mid))
+				mrow.add_child(mb)
+			_inspector_vbox.add_child(mrow)
+
 		if bool(bv["is_engine"]) and state == "active":
-			var mode_names := {"off": "待机", "prograde": "顺轨", "retrograde": "逆轨", "radial_evade": "避撞", "stabilize": "驯服", "escape": "流浪"}
+			var mode_names := {"off": "待机", "evade_star": "紧急避撞", "prograde": "顺轨", "retrograde": "逆轨", "radial_evade": "径向斥离", "stabilize": "恒温锚定", "escape": "星际逃逸"}
 			var elbl := Label.new()
 			elbl.text = "推进模式（当前：%s）" % str(mode_names.get(GameState.sky.engine_mode, GameState.sky.engine_mode))
 			elbl.add_theme_font_size_override("font_size", 14)
@@ -1276,7 +1432,7 @@ func _refresh_inspector() -> void:
 			erow.columns = 2
 			erow.add_theme_constant_override("h_separation", 6)
 			erow.add_theme_constant_override("v_separation", 6)
-			for m in [["待机", "off"], ["顺轨", "prograde"], ["驯服", "stabilize"], ["流浪", "escape"]]:
+			for m in [["待机", "off"], ["紧急避撞", "evade_star"], ["恒温锚定", "stabilize"], ["星际逃逸", "escape"]]:
 				var mb := Button.new()
 				mb.text = str(m[0])
 				mb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1340,11 +1496,38 @@ func _toggle_modal(p_modal: Dictionary, p_refresh: Callable) -> void:
 
 func _close_any_modal() -> bool:
 	var closed := false
-	for m in [_tech_modal, _chronicle_modal, _event_modal, _dev_modal]:
+	for m in [_tech_modal, _chronicle_modal, _event_modal, _rebirth_modal, _dev_modal]:
 		if not m.is_empty() and m["root"].visible:
 			m["root"].visible = false
 			closed = true
 	return closed
+
+
+func _on_cycle_reborn(p_civ_num: int, p_report: Dictionary) -> void:
+	_close_any_modal()
+	(_rebirth_modal["title"] as Label).text = "第 %d 号文明在焦土中苏醒" % p_civ_num
+	var body: VBoxContainer = _rebirth_modal["body"]
+	_clear_children(body)
+	var msg := Label.new()
+	msg.text = "第 %d 号文明因「%s」封存火种。\n\n在地下火种库沉睡 %d 天后，下一段恒纪元降临，%d 名火种同胞重新浸泡苏醒。\n\n• 全部已掌握的科技认知得以延续\n• 地下掩体与深层设施幸存，地表 %d 处建筑风化或化作我方前代遗存\n• 点击地图上新出现的文明遗迹，可回收前代合金与知识！" % [
+		int(p_report.get("old_civ", p_civ_num - 1)),
+		str(p_report.get("cause", "大浩劫")),
+		int(p_report.get("slept_days", 0)),
+		int(p_report.get("survivors", 15)),
+		int(p_report.get("ruined_count", 0)),
+	]
+	msg.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	msg.add_theme_font_size_override("font_size", 16)
+	body.add_child(msg)
+	var ok_btn := Button.new()
+	ok_btn.text = "点燃第 %d 号文明的新火种" % p_civ_num
+	ok_btn.custom_minimum_size = Vector2(0, 46)
+	ok_btn.add_theme_font_size_override("font_size", 16)
+	UIStyleKitScript.apply_button_accent(ok_btn, UIStyleKitScript.COLOR_EMERALD, 0.28, 12.0, 6.0)
+	ok_btn.pressed.connect(func(): _rebirth_modal["root"].visible = false)
+	body.add_child(ok_btn)
+	_rebirth_modal["root"].visible = true
+	_refresh_all()
 
 
 func _refresh_tech_modal() -> void:
@@ -1360,7 +1543,13 @@ func _refresh_tech_modal() -> void:
 
 
 func _refresh_chronicle_modal() -> void:
-	HudPanelsScript.rebuild_chronicle_overlay(_chronicle_modal["body"])
+	HudPanelsScript.rebuild_chronicle_overlay(_chronicle_modal["body"], func():
+		_chronicle_modal["root"].visible = false
+		HudPanelsScript.rebuild_ending_overlay(_victory_modal["body"], true, func():
+			_victory_modal["root"].visible = false
+		, _return_to_menu)
+		_victory_modal["root"].visible = true
+	)
 
 
 func _refresh_pending_event() -> void:
@@ -1396,14 +1585,6 @@ func _refresh_endings() -> void:
 			_close_any_modal()
 			HudPanelsScript.rebuild_ending_overlay(_gameover_modal["body"], false, func(): pass, _return_to_menu)
 			_gameover_modal["root"].visible = true
-	elif GameState.progression != null and not GameState.progression.victory_type.is_empty() and not GameState.progression.victory_acknowledged:
-		if not _victory_modal["root"].visible:
-			_close_any_modal()
-			HudPanelsScript.rebuild_ending_overlay(_victory_modal["body"], true, func():
-				GameState.acknowledge_victory()
-				_victory_modal["root"].visible = false
-			, _return_to_menu)
-			_victory_modal["root"].visible = true
 
 
 func _refresh_dev_modal() -> void:

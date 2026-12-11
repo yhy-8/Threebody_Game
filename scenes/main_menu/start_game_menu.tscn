@@ -146,15 +146,47 @@ placeholder_text = "输入宇宙名称..."
 max_length = 16
 theme_override_font_sizes/font_size = 18
 
+[node name="SeedRow" type="HBoxContainer" parent="NamingContainer"]
+layout_mode = 1
+anchors_preset = 5
+anchor_left = 0.5
+anchor_right = 0.5
+offset_left = -280.0
+offset_top = 474.0
+offset_right = 280.0
+offset_bottom = 528.0
+theme_override_constants/separation = 12
+
+[node name="SeedLabel" type="Label" parent="NamingContainer/SeedRow"]
+layout_mode = 2
+text = "宇宙种子"
+vertical_alignment = 1
+theme_override_font_sizes/font_size = 17
+
+[node name="SeedInput" type="LineEdit" parent="NamingContainer/SeedRow"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+placeholder_text = "输入数字或文字种子（留空随机）"
+max_length = 24
+theme_override_font_sizes/font_size = 17
+
+[node name="RandomSeedBtn" type="Button" parent="NamingContainer/SeedRow"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(96, 48)
+text = "随机"
+theme_override_font_sizes/font_size = 16
+
 [node name="NamingButtonRow" type="HBoxContainer" parent="NamingContainer"]
 layout_mode = 1
 anchors_preset = 5
 anchor_left = 0.5
 anchor_right = 0.5
 offset_left = -280.0
-offset_top = 482.0
+offset_top = 550.0
 offset_right = 280.0
-offset_bottom = 538.0
+offset_bottom = 606.0
 theme_override_constants/separation = 20
 
 [node name="ConfirmNameBtn" type="Button" parent="NamingContainer/NamingButtonRow"]
@@ -190,7 +222,7 @@ offset_left = -320.0
 offset_top = 236.0
 offset_right = 320.0
 offset_bottom = 292.0
-text = "选择稳定纪元长度"
+text = "选择前期保护期长度"
 horizontal_alignment = 1
 label_settings = SubResource("3_naming_title")
 
@@ -203,7 +235,7 @@ offset_left = -420.0
 offset_top = 302.0
 offset_right = 420.0
 offset_bottom = 352.0
-text = "难度只决定何时从规定稳定星历切换为真实 N 体混沌，不改变资源与科研倍率。"
+text = "前期单星保护期结束后无缝切入纯四体真实引力，同一种子可 100% 复现地貌与三体轨道。"
 horizontal_alignment = 1
 autowrap_mode = 2
 label_settings = SubResource("4_naming_hint")

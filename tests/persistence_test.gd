@@ -1,5 +1,5 @@
 extends Node
-## v2 持久化回归：schema 13 保存 → 扫描 → 加载 → 删除往返（不触碰用户存档），且读档后推进 100 天与原局一致。
+## v4 持久化回归：schema 15 保存 → 扫描 → 加载 → 删除往返（不触碰用户存档），且读档后推进 100 天与原局一致。
 
 var _failures: int = 0
 
@@ -20,6 +20,7 @@ func _run() -> void:
 	var valid := GameState.get_valid_sites("forager")
 	_expect(not valid.is_empty(), "没有可放置采集营地的位置")
 	GameState.place_building("forager", int(valid.keys()[0]))
+	GameState.set_mirror_mode("shade")
 	GameState.advance_days(25.0)
 	_expect(GameState.game_time >= 24.9, "推进 25 天失败")
 
@@ -45,9 +46,10 @@ func _run() -> void:
 	_expect(absf(GameState.sky.live.temperature - ref_temp) < 1e-3, "读档推进后温度不一致：%.4f vs %.4f" % [GameState.sky.live.temperature, ref_temp])
 	_expect(absf(float(GameState.economy.resources["food"]) - ref_food) < 0.05, "读档推进后食物不一致")
 	_expect(absf(GameState.economy.get_total_population() - ref_pop) < 0.05, "读档推进后人口不一致")
+	_expect(GameState.economy.mirror_mode == "shade", "读档后轨道镜模式丢失")
 
 	# 拒绝旧版 schema
-	_expect(not GameState.validate_serialized_state({"schema_version": 12}), "旧版 schema 12 未被拒绝")
+	_expect(not GameState.validate_serialized_state({"schema_version": 14}), "旧版 schema 14 未被拒绝")
 
 	# 清理测试存档（不影响用户存档）
 	_expect(SaveManager.delete_save(saved_path), "删除测试存档失败")

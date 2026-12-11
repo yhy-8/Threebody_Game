@@ -1,48 +1,40 @@
-[gd_resource type="Resource" script_class="ScenarioDifficultyConfig" load_steps=7 format=3]
+[gd_resource type="Resource" script_class="ScenarioDifficultyConfig" load_steps=6 format=3]
 
 [ext_resource type="Script" path="res://resources/configs/scenario_difficulty_config.gd" id="1_config"]
 [ext_resource type="Script" path="res://resources/configs/difficulty_preset.gd" id="2_preset"]
 
-[sub_resource type="Resource" id="Difficulty_easy"]
+[sub_resource type="Resource" id="Difficulty_epic"]
 script = ExtResource("2_preset")
-id = &"easy"
-display_name = "简单"
-description = "10 年恒纪元（10000 天），乱纪元开始后保证 8 年可存活窗口。"
-stable_years = 10.0
+id = &"epic"
+display_name = "标准史诗"
+description = "推荐体验：前期享有单星稳定轨道保护期，经历四季寒冬与早期建设，随后无缝接入纯四体混沌，直面真实恒星碰撞与轨道危机。"
+stable_years = 1.5
 sort_order = 0
 
-[sub_resource type="Resource" id="Difficulty_normal"]
+[sub_resource type="Resource" id="Difficulty_harsh"]
 script = ExtResource("2_preset")
-id = &"normal"
-display_name = "普通"
-description = "6 年恒纪元（6000 天），乱纪元开始后保证 8 年可存活窗口。"
-stable_years = 6.0
+id = &"harsh"
+display_name = "严酷乱纪元"
+description = "挑战体验：单星稳定保护期异常短暂，文明刚站稳脚跟便将无缝切入真实四体引力混沌，生死取舍更为残酷。"
+stable_years = 0.85
 sort_order = 1
 
-[sub_resource type="Resource" id="Difficulty_hard"]
+[sub_resource type="Resource" id="Difficulty_abyss"]
 script = ExtResource("2_preset")
-id = &"hard"
-display_name = "困难"
-description = "3 年恒纪元（3000 天），带着农耕或早期工业迎接混沌。"
-stable_years = 3.0
-sort_order = 2
-
-[sub_resource type="Resource" id="Difficulty_extreme"]
-script = ExtResource("2_preset")
-id = &"extreme"
-display_name = "极限"
-description = "第 0 天即进入真实三体乱纪元，保证 8 年可存活窗口。"
+id = &"abyss"
+display_name = "极境混沌"
+description = "极限求生：从点燃第一簇篝火起，天空便已在三颗太阳的引力博弈中剧烈动荡，考验极限脱水与火种轮回策略。"
 stable_years = 0.0
-sort_order = 3
+sort_order = 2
 
 [resource]
 script = ExtResource("1_config")
-config_version = 2
-default_preset_id = &"normal"
-presets = Array[Resource]([SubResource("Difficulty_easy"), SubResource("Difficulty_normal"), SubResource("Difficulty_hard"), SubResource("Difficulty_extreme")])
+config_version = 3
+default_preset_id = &"epic"
+presets = Array[Resource]([SubResource("Difficulty_epic"), SubResource("Difficulty_harsh"), SubResource("Difficulty_abyss")])
 custom_enabled = true
-custom_display_name = "自定义"
-custom_description = "手动指定 0 至 30 个游戏年（每年 1000 天）后进入乱纪元。"
+custom_display_name = "自由沙盒"
+custom_description = "自由定制前期单星稳定保护期年数（0 至 20 年，每年 400 天），配合自定义宇宙种子复现或探索无尽三体演化。"
 custom_min_years = 0.0
-custom_max_years = 30.0
-days_per_year = 1000.0
+custom_max_years = 20.0
+days_per_year = 400.0

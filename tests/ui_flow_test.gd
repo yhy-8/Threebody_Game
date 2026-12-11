@@ -96,7 +96,7 @@ func _check_hud_layout(p_hud: Control, p_vp: Vector2, p_tag: String, p_max_cov: 
 	for child in p_hud.get_children():
 		if not (child is Control) or not (child as Control).visible:
 			continue
-		if child is ReferenceRect or child.name in ["TechOverlay", "ChronicleOverlay", "EventOverlay", "VictoryOverlay", "GameOverOverlay", "DeveloperOverlay"]:
+		if child is ReferenceRect or child.name in ["TechOverlay", "ChronicleOverlay", "EventOverlay", "VictoryOverlay", "GameOverOverlay", "RebirthOverlay", "DeveloperOverlay"]:
 			continue
 		var r := (child as Control).get_global_rect()
 		if r.size.x <= 4.0 or r.size.y <= 4.0:

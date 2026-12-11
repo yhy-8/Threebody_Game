@@ -4,7 +4,7 @@ extends RefCounted
 ## 坐标约定：单位球，+Y 为北极（自转轴）；经度 0 指向 +X，东经向 -Z（右手系，自北极俯视逆时针）。
 
 const SITE_COUNT := 640
-const MAP_VERSION := 1
+const MAP_VERSION := 2
 const TERRAIN_NAMES: Dictionary = {
 	"deep_sea": "深海", "shallow_sea": "浅海", "plains": "平原",
 	"hills": "丘陵", "mountains": "山地", "ice": "冰原",
@@ -28,6 +28,7 @@ var site_height := PackedFloat32Array()
 var site_in_territory := PackedByteArray()
 var site_visible := PackedByteArray()
 var ruin_sites: Array[int] = []
+var dynamic_ruin_sites: Array[int] = []
 var neighbors: Array = []
 
 var _noise := FastNoiseLite.new()
@@ -59,6 +60,7 @@ func generate(p_seed: int) -> void:
 	_build_buckets()
 	_build_neighbors()
 	_place_deposits()
+	dynamic_ruin_sites = []
 	site_in_territory = PackedByteArray()
 	site_in_territory.resize(SITE_COUNT)
 	site_visible = PackedByteArray()
@@ -125,11 +127,32 @@ func is_shallow(p_id: int) -> bool:
 
 
 func has_ruin(p_id: int) -> bool:
-	return p_id in ruin_sites
+	return (p_id in ruin_sites) or (p_id in dynamic_ruin_sites)
+
+
+func is_cycle_ruin(p_id: int) -> bool:
+	return p_id in dynamic_ruin_sites
+
+
+func add_cycle_ruin(p_id: int) -> void:
+	if p_id >= 0 and p_id < site_dirs.size() and not has_ruin(p_id):
+		dynamic_ruin_sites.append(p_id)
+
+
+func set_cycle_ruins(p_sites: Array) -> void:
+	dynamic_ruin_sites.clear()
+	for sid in p_sites:
+		var idx := int(sid)
+		if idx >= 0 and idx < site_dirs.size() and not (idx in ruin_sites) and not (idx in dynamic_ruin_sites):
+			dynamic_ruin_sites.append(idx)
 
 
 func get_ruin_sites() -> Array[int]:
-	return ruin_sites.duplicate()
+	var all := ruin_sites.duplicate()
+	for sid in dynamic_ruin_sites:
+		if not (sid in all):
+			all.append(sid)
+	return all
 
 
 func lat_lon_deg(p_id: int) -> Vector2:
@@ -264,6 +287,129 @@ func _place_deposits() -> void:
 				break
 		if far:
 			ruin_sites.append(index)
+	_ensure_graduated_rings(rng)
+
+
+## 保障起点周边呈梯度分布：内圈(≤28°)必含金属与第1幕遗迹，中圈(30°~58°)必含燃料、地热、稀有元素与中阶遗迹。
+func _ensure_graduated_rings(p_rng: RandomNumberGenerator) -> void:
+	var anchors := get_start_candidates(3)
+	if anchors.is_empty():
+		return
+	var origin_id := anchors[0]
+	var origin := site_dirs[origin_id]
+	var inner_land: Array[int] = []
+	var mid_land: Array[int] = []
+	var mid_high: Array[int] = []
+	for idx in site_dirs.size():
+		if idx == origin_id or not is_land(idx):
+			continue
+		var deg := rad_to_deg(acos(clampf(origin.dot(site_dirs[idx]), -1.0, 1.0)))
+		if deg >= 10.0 and deg <= 28.0:
+			inner_land.append(idx)
+		elif deg > 28.0 and deg <= 58.0:
+			mid_land.append(idx)
+			if site_terrain[idx] in ["hills", "mountains"]:
+				mid_high.append(idx)
+	_shuffle(inner_land, p_rng)
+	_shuffle(mid_land, p_rng)
+	_shuffle(mid_high, p_rng)
+
+	# 1. 内圈金属矿保底
+	var has_inner_metal := false
+	for idx in inner_land:
+		if site_deposit[idx] == "metal":
+			has_inner_metal = true
+			break
+	if not has_inner_metal:
+		for idx in inner_land:
+			if site_deposit[idx] == "":
+				site_deposit[idx] = "metal"
+				break
+
+	# 2. 中圈保底：化石燃料 ≥1、地热 ≥1、稀有元素 ≥2
+	_ensure_ring_deposit("fuel", 1, origin, 58.0, mid_land, mid_land)
+	_ensure_ring_deposit("geothermal", 1, origin, 58.0, mid_high, mid_land)
+	_ensure_ring_deposit("rare", 2, origin, 58.0, mid_high, mid_land)
+
+	# 3. 补齐矿脉后重新获取最终主推荐起点，确保其内圈(≤28°)必含第 1 幕遗迹、中圈(≤58°)必含稀有元素与中阶遗迹
+	var final_anchors := get_start_candidates(3)
+	if not final_anchors.is_empty():
+		origin_id = final_anchors[0]
+		origin = site_dirs[origin_id]
+		inner_land.clear()
+		mid_land.clear()
+		mid_high.clear()
+		for idx in site_dirs.size():
+			if idx == origin_id or not is_land(idx):
+				continue
+			var deg := rad_to_deg(acos(clampf(origin.dot(site_dirs[idx]), -1.0, 1.0)))
+			if deg >= 10.0 and deg <= 28.0:
+				inner_land.append(idx)
+			elif deg > 28.0 and deg <= 58.0:
+				mid_land.append(idx)
+				if site_terrain[idx] in ["hills", "mountains"]:
+					mid_high.append(idx)
+		_shuffle(inner_land, p_rng)
+		_shuffle(mid_land, p_rng)
+		_shuffle(mid_high, p_rng)
+		_ensure_ring_deposit("rare", 2, origin, 58.0, mid_high, mid_land)
+
+	var has_inner_ruin := false
+	for sid in ruin_sites:
+		var deg := rad_to_deg(acos(clampf(origin.dot(site_dirs[sid]), -1.0, 1.0)))
+		if deg <= 28.0:
+			has_inner_ruin = true
+			break
+	if not has_inner_ruin and not inner_land.is_empty():
+		var pick := inner_land[0]
+		for idx in inner_land:
+			if site_deposit[idx] == "":
+				pick = idx
+				break
+		if ruin_sites.size() >= 6:
+			ruin_sites[ruin_sites.size() - 1] = pick
+		else:
+			ruin_sites.append(pick)
+
+	# 4. 中圈遗迹保底 ≥1
+	var has_mid_ruin := false
+	for sid in ruin_sites:
+		var deg := rad_to_deg(acos(clampf(origin.dot(site_dirs[sid]), -1.0, 1.0)))
+		if deg > 28.0 and deg <= 58.0:
+			has_mid_ruin = true
+			break
+	if not has_mid_ruin and not mid_land.is_empty():
+		for idx in mid_land:
+			if not (idx in ruin_sites):
+				if ruin_sites.size() >= 6:
+					# 替换距离最远的那座遗迹
+					var far_i := 0
+					var far_d := -1.0
+					for ri in ruin_sites.size():
+						var d := rad_to_deg(acos(clampf(origin.dot(site_dirs[ruin_sites[ri]]), -1.0, 1.0)))
+						if d > far_d:
+							far_d = d
+							far_i = ri
+					ruin_sites[far_i] = idx
+				else:
+					ruin_sites.append(idx)
+				break
+
+
+func _ensure_ring_deposit(p_type: String, p_min_count: int, p_origin: Vector3, p_max_deg: float,
+		p_pref: Array[int], p_fallback: Array[int]) -> void:
+	var cur := 0
+	var cos_lim := cos(deg_to_rad(p_max_deg))
+	for idx in site_dirs.size():
+		if site_deposit[idx] == p_type and site_dirs[idx].dot(p_origin) >= cos_lim:
+			cur += 1
+	for pool in [p_pref, p_fallback]:
+		for idx in pool:
+			if cur >= p_min_count:
+				return
+			if site_deposit[idx] == "":
+				site_deposit[idx] = p_type
+				cur += 1
 
 
 func _touches(p_id: int, p_terrain: String) -> bool:
@@ -423,8 +569,9 @@ func update_territory(p_settlements: Array, p_visible_margin_deg: float, p_revea
 	for settlement in p_settlements:
 		var center: Vector3 = site_dirs[int(settlement["site"])]
 		var radius := float(settlement["radius_deg"])
+		var extra_vis := float(settlement.get("extra_vision_deg", 0.0))
 		var inner := cos(deg_to_rad(radius))
-		var outer := cos(deg_to_rad(radius + p_visible_margin_deg))
+		var outer := cos(deg_to_rad(radius + p_visible_margin_deg + extra_vis))
 		for index in site_dirs.size():
 			var dot := site_dirs[index].dot(center)
 			if dot >= inner:

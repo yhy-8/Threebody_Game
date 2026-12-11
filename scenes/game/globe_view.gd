@@ -129,9 +129,29 @@ void fragment() {
 }
 """
 
+const SHIELD_SHADER_CODE := """
+shader_type spatial;
+render_mode blend_add, depth_draw_never, cull_front, unshaded;
+
+uniform vec4 shield_color : source_color = vec4(0.42, 0.72, 1.0, 0.36);
+uniform float anim_time = 0.0;
+uniform float pulse = 0.0;
+
+void fragment() {
+	float fresnel = pow(1.0 - clamp(abs(dot(NORMAL, VIEW)), 0.0, 1.0), 2.1);
+	float ripple = 0.82 + 0.18 * sin(UV.y * 42.0 - anim_time * 3.2);
+	ALBEDO = shield_color.rgb * (1.1 + pulse * 1.4) * fresnel * ripple;
+	ALPHA = clamp(fresnel * shield_color.a * (1.0 + pulse * 0.9) * ripple, 0.0, 0.85);
+}
+"""
+
 var _map: PlanetMapScript
 var _planet_mat: ShaderMaterial
 var _atmo_mat: ShaderMaterial
+var _shield_mesh: MeshInstance3D
+var _shield_mat: ShaderMaterial
+var _mirror_ring: MeshInstance3D
+var _mirror_mat: StandardMaterial3D
 var _mask_image: Image
 var _mask_tex: ImageTexture
 var _settlements_cache: Array = []
@@ -199,6 +219,10 @@ func _process(p_delta: float) -> void:
 	_anim_time += p_delta
 	if _planet_mat != null:
 		_planet_mat.set_shader_parameter("anim_time", _anim_time)
+	if _shield_mat != null:
+		_shield_mat.set_shader_parameter("anim_time", _anim_time)
+	if _mirror_ring != null and _mirror_ring.visible:
+		_mirror_ring.rotation.y += p_delta * 0.25
 	_update_camera(p_delta, false)
 	_update_building_animations()
 	_update_highlights()
@@ -279,6 +303,15 @@ func set_selected_building(p_building_id: int) -> void:
 
 
 func set_ruin_excavated_sites(p_sites: Array) -> void:
+	if _map != null:
+		for sid in _map.get_ruin_sites():
+			if not _ruin_nodes.has(sid):
+				var rnode := BuildingModelsScript.create_ruin_marker(sid in p_sites)
+				rnode.transform = _surface_transform(_map.get_site_dir(sid))
+				rnode.set_meta("excavated", sid in p_sites)
+				rnode.visible = _settlements_cache.is_empty() or _map.is_visible(sid)
+				%RuinsRoot.add_child(rnode)
+				_ruin_nodes[sid] = rnode
 	for site_id in _ruin_nodes:
 		var is_exc: bool = site_id in p_sites
 		var node: Node3D = _ruin_nodes[site_id]
@@ -327,6 +360,14 @@ func set_sky(p_bodies: Array, p_planet_index: int, p_rotation_deg: float) -> voi
 		if star_slot >= _star_nodes.size():
 			break
 		var body: Dictionary = p_bodies[index]
+		var is_alive := bool(body.get("alive", true))
+		var star_node := _star_nodes[star_slot]
+		var light := _star_lights[star_slot]
+		star_node.visible = is_alive
+		if not is_alive:
+			light.light_energy = 0.0
+			star_slot += 1
+			continue
 		var rel: Vector3 = (body["position"] as Vector3) - planet_pos
 		var dist := maxf(1.0, rel.length())
 		var dir := rel / dist
@@ -334,25 +375,48 @@ func set_sky(p_bodies: Array, p_planet_index: int, p_rotation_deg: float) -> voi
 		var radius := float(body.get("radius", 25.0))
 		var col: Color = body.get("color", Color(1.0, 0.85, 0.5))
 
-		var star_node := _star_nodes[star_slot]
 		star_node.position = dir * SKY_RADIUS
-		var apparent := clampf((radius / dist) * SKY_RADIUS * 1.15, 2.2, 34.0)
+		var apparent := clampf((radius / dist) * SKY_RADIUS * 1.18, 2.2, 38.0)
 		star_node.scale = Vector3.ONE * apparent
 		var core := star_node.get_node_or_null("Core") as MeshInstance3D
 		if core != null and core.material_override is StandardMaterial3D:
 			(core.material_override as StandardMaterial3D).albedo_color = col.lerp(Color.WHITE, 0.35)
 		var corona := star_node.get_node_or_null("Corona") as MeshInstance3D
 		if corona != null and corona.material_override is ShaderMaterial:
-			(corona.material_override as ShaderMaterial).set_shader_parameter("corona_color", Color(col, 0.62))
+			(corona.material_override as ShaderMaterial).set_shader_parameter("corona_color", Color(col, 0.68))
 
-		var light := _star_lights[star_slot]
-		var lum := pow(mass / 1000.0, 3.0)
-		var energy := clampf(lum * pow(300.0 / dist, 2.0) * 1.35, 0.05, 3.2)
+		var lum := pow(mass / 1000.0, 2.2)
+		var energy := clampf(lum * pow(300.0 / dist, 2.0) * 1.35, 0.05, 3.6)
 		light.light_color = col.lerp(Color.WHITE, 0.25)
 		light.light_energy = energy
 		var up := Vector3.UP if absf(dir.y) < 0.95 else Vector3.FORWARD
 		light.basis = Basis.looking_at(-dir, up)
 		star_slot += 1
+
+
+func set_defenses(p_defenses: Dictionary, p_climate: Dictionary) -> void:
+	if _shield_mesh != null and _shield_mat != null:
+		var sstr := float(p_defenses.get("shield_strength", 0.0))
+		_shield_mesh.visible = sstr > 0.02
+		if _shield_mesh.visible:
+			var absorbed := float(p_climate.get("shield_absorbed", 0.0))
+			var pulse := clampf(absorbed / 8.0, 0.0, 1.0)
+			var base_col := Color(0.36, 0.72, 1.0, 0.22 + sstr * 0.24).lerp(Color(0.76, 0.44, 1.0, 0.58), pulse)
+			_shield_mat.set_shader_parameter("shield_color", base_col)
+			_shield_mat.set_shader_parameter("pulse", pulse)
+	if _mirror_ring != null and _mirror_mat != null:
+		var mstr := float(p_defenses.get("mirror_strength", 0.0))
+		var mmode := str(p_defenses.get("mirror_mode", "off"))
+		_mirror_ring.visible = mstr > 0.02 and mmode != "off"
+		if _mirror_ring.visible:
+			var mcol := Color(0.68, 0.94, 1.0, 0.72) if mmode == "shade" else Color(1.0, 0.82, 0.36, 0.78)
+			_mirror_mat.albedo_color = mcol
+	var tide := float(p_climate.get("tide", 1.0))
+	if tide > 3.5:
+		_shake_amp = maxf(_shake_amp, clampf((tide - 3.5) * 0.05, 0.04, 0.22))
+	var nova_rad := float(p_climate.get("nova_rad", 0.0))
+	if nova_rad > 2.0 and _atmo_mat != null:
+		_atmo_mat.set_shader_parameter("rim_color", Color(1.0, 0.65, 0.88, 0.88))
 
 
 func set_climate(p_climate: Dictionary) -> void:
@@ -624,6 +688,41 @@ func _setup_planet_meshes() -> void:
 	_atmo_mat.shader = atmo_shader
 	%AtmosphereMesh.material_override = _atmo_mat
 
+	# 行星磁层护盾穹壳（仅在建成并激活时显示）
+	_shield_mesh = MeshInstance3D.new()
+	_shield_mesh.name = "MagnetosphereShield"
+	var sh_sphere := SphereMesh.new()
+	sh_sphere.radius = PLANET_RADIUS * 1.11
+	sh_sphere.height = PLANET_RADIUS * 2.22
+	sh_sphere.radial_segments = 48
+	sh_sphere.rings = 24
+	_shield_mesh.mesh = sh_sphere
+	var sh_shader := Shader.new()
+	sh_shader.code = SHIELD_SHADER_CODE
+	_shield_mat = ShaderMaterial.new()
+	_shield_mat.shader = sh_shader
+	_shield_mesh.material_override = _shield_mat
+	_shield_mesh.visible = false
+	%AtmosphereMesh.get_parent().add_child(_shield_mesh)
+
+	# 轨道遮阳/聚光镜阵列环（仅在建成并开启遮阳/聚光模式时显示）
+	_mirror_ring = MeshInstance3D.new()
+	_mirror_ring.name = "OrbitalMirrorRing"
+	var mt := TorusMesh.new()
+	mt.inner_radius = PLANET_RADIUS * 1.34
+	mt.outer_radius = PLANET_RADIUS * 1.40
+	mt.rings = 48
+	mt.ring_segments = 10
+	_mirror_ring.mesh = mt
+	_mirror_ring.rotation_degrees = Vector3(18.0, 0.0, 12.0)
+	_mirror_mat = StandardMaterial3D.new()
+	_mirror_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_mirror_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_mirror_mat.albedo_color = Color(0.68, 0.94, 1.0, 0.72)
+	_mirror_ring.material_override = _mirror_mat
+	_mirror_ring.visible = false
+	%AtmosphereMesh.get_parent().add_child(_mirror_ring)
+
 
 func _setup_stars_and_lights() -> void:
 	var corona_shader := Shader.new()
@@ -712,11 +811,13 @@ func _rebuild_mask_texture() -> void:
 	var show_all := _settlements_cache.is_empty()
 	var s_dirs: Array[Vector3] = []
 	var s_rads: Array[float] = []
+	var s_extra_vis: Array[float] = []
 	for s in _settlements_cache:
 		var sid := int(s.get("site", -1))
 		if sid >= 0 and sid < _map.get_site_count():
 			s_dirs.append(_map.get_site_dir(sid))
 			s_rads.append(float(s.get("radius_deg", 30.0)))
+			s_extra_vis.append(float(s.get("extra_vision_deg", 0.0)))
 
 	var b_dirs: Array[Vector3] = []
 	for sid in _building_sites:
@@ -732,14 +833,18 @@ func _rebuild_mask_texture() -> void:
 			var border := 0.0
 			if not show_all:
 				var min_signed_deg := 999.0
+				var min_vis_deg := 999.0
 				for i in s_dirs.size():
 					var ang := rad_to_deg(acos(clampf(dir.dot(s_dirs[i]), -1.0, 1.0)))
 					var diff := ang - s_rads[i]
 					if diff < min_signed_deg:
 						min_signed_deg = diff
+					var vdiff := ang - (s_rads[i] + _visible_margin_cache + s_extra_vis[i])
+					if vdiff < min_vis_deg:
+						min_vis_deg = vdiff
 				if min_signed_deg <= 0.0:
 					in_terr = 1.0
-				if min_signed_deg <= _visible_margin_cache:
+				if min_vis_deg <= 0.0:
 					is_vis = 1.0
 				if absf(min_signed_deg) < 1.1:
 					border = 1.0 - absf(min_signed_deg) / 1.1
@@ -769,11 +874,9 @@ func _rebuild_placement_markers() -> void:
 	var valid_dirs: Array[Vector3] = []
 	var invalid_dirs: Array[Vector3] = []
 	for sid in _map.get_site_count():
-		if not _map.is_in_territory(sid):
-			continue
 		if _placement_valid.has(sid):
 			valid_dirs.append(_map.get_site_dir(sid))
-		else:
+		elif _map.is_in_territory(sid):
 			invalid_dirs.append(_map.get_site_dir(sid))
 	_add_hex_multimesh(_placement_markers, valid_dirs, Color(0.26, 0.96, 0.56, 0.58), 0.42)
 	_add_hex_multimesh(_placement_markers, invalid_dirs, Color(0.95, 0.34, 0.30, 0.16), 0.30)

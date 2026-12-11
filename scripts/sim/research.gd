@@ -1,14 +1,16 @@
 class_name ResearchSystem
 extends RefCounted
-## v2 科技树系统：7 时代、研究队列、积累知识、天象数据前置、时代门槛与玩法效果查询。
+## v3 科技树系统：7 时代、物理跃迁里程碑门槛（杜绝石器时代挂机点出聚变堆）、
+## 研究队列、积累知识、天象数据前置、人列计算机临时预报加成与历法失效规则。
 
 const GameDataScript = preload("res://scripts/sim/game_data.gd")
-const STATE_VERSION := 1
+const STATE_VERSION := 2
 
 var data: GameDataScript
 var completed: Dictionary = {}       # tech_id -> true
 var queue: Array[String] = []        # ordered tech_ids
 var progress: Dictionary = {}        # tech_id -> float (accumulated knowledge)
+var era_milestones: Dictionary = {}  # gate_id -> true（由现实工业/生存/天象里程碑永久点亮）
 var banked: float = 0.0
 var unlocked_era: int = 0
 
@@ -22,6 +24,7 @@ func reset() -> void:
 	completed.clear()
 	queue.clear()
 	progress.clear()
+	era_milestones.clear()
 	banked = 0.0
 	unlocked_era = 0
 
@@ -30,20 +33,63 @@ func is_done(p_tech_id: String) -> bool:
 	return completed.has(p_tech_id)
 
 
+func set_milestone(p_gate_id: String, p_met: bool = true) -> void:
+	if p_met and not p_gate_id.is_empty():
+		era_milestones[p_gate_id] = true
+
+
+func is_milestone_met(p_gate_id: String) -> bool:
+	return p_gate_id.is_empty() or era_milestones.has(p_gate_id)
+
+
+func get_era_def(p_era: int) -> Dictionary:
+	for era in data.eras:
+		if int(era.get("id", -1)) == p_era:
+			return era
+	return {}
+
+
 func is_era_unlocked(p_era: int) -> bool:
 	if p_era <= 0:
 		return true
-	for era in data.eras:
-		if int(era.get("id", -1)) != p_era:
-			continue
-		if era.has("req_techs"):
-			for tid in era["req_techs"]:
-				if not completed.has(str(tid)):
-					return false
-			return true
+	var era := get_era_def(p_era)
+	if era.is_empty():
+		return false
+	var gate_id := str(era.get("gate_id", ""))
+	if not gate_id.is_empty() and not era_milestones.has(gate_id):
+		return false
+	if era.has("req_techs"):
+		for tid in era["req_techs"]:
+			if not completed.has(str(tid)):
+				return false
+		return true
+	var req_count := int(era.get("req_prev_count", 0))
+	return count_completed_in_era(p_era - 1) >= req_count
+
+
+func get_era_block_reason(p_era: int) -> String:
+	if is_era_unlocked(p_era):
+		return ""
+	var era := get_era_def(p_era)
+	if era.is_empty():
+		return "未知时代"
+	var parts: Array[String] = []
+	if era.has("req_techs"):
+		var missing: Array[String] = []
+		for tid in era["req_techs"]:
+			if not completed.has(str(tid)):
+				missing.append(str(data.get_tech(str(tid)).get("name", str(tid))))
+		if not missing.is_empty():
+			parts.append("需研究：" + "、".join(missing))
+	else:
 		var req_count := int(era.get("req_prev_count", 0))
-		return count_completed_in_era(p_era - 1) >= req_count
-	return false
+		var have := count_completed_in_era(p_era - 1)
+		if have < req_count:
+			parts.append("需前时代科技 %d/%d" % [have, req_count])
+	var gate_id := str(era.get("gate_id", ""))
+	if not gate_id.is_empty() and not era_milestones.has(gate_id):
+		parts.append("跃迁条件：%s" % str(era.get("gate_desc", gate_id)))
+	return "；".join(parts)
 
 
 func count_completed_in_era(p_era: int) -> int:
@@ -65,7 +111,6 @@ func get_current_era() -> int:
 	return highest
 
 
-## 下一时代剪影可见规则（§10.1）。
 func is_era_visible(p_era: int) -> bool:
 	return p_era <= get_current_era() + 1
 
@@ -80,7 +125,8 @@ func can_queue(p_tech_id: String, p_astro_available: float) -> Dictionary:
 		return {"ok": false, "reason": "已在研究队列中"}
 	var era := int(def.get("era", 0))
 	if not is_era_unlocked(era):
-		return {"ok": false, "reason": "尚未解锁%s" % data.get_era_name(era)}
+		var blk := get_era_block_reason(era)
+		return {"ok": false, "reason": "未解锁%s（%s）" % [data.get_era_name(era), blk]}
 	var astro_cost := float(def.get("astro_data", 0.0))
 	if astro_cost > 0.0 and not progress.has(p_tech_id) and p_astro_available + 1e-6 < astro_cost:
 		return {"ok": false, "reason": "天象数据不足（需 %.0f）" % astro_cost}
@@ -148,6 +194,10 @@ func add_knowledge(p_amount: float) -> Array[String]:
 
 func unlock_all() -> void:
 	queue.clear()
+	for era in data.eras:
+		var gid := str(era.get("gate_id", ""))
+		if not gid.is_empty():
+			era_milestones[gid] = true
 	for tid in data.tech_order:
 		completed[tid] = true
 		progress[tid] = float(data.get_tech(tid).get("knowledge", 100.0))
@@ -164,35 +214,43 @@ func is_building_unlocked(p_building_id: String) -> bool:
 	return req.is_empty() or completed.has(req)
 
 
-## §5.6 预报长度（天）。
-func get_forecast_horizon(p_is_chaotic: bool, p_computer_centers: int, p_satellites: int) -> Dictionary:
+## 天象预报长度（天）；支持人列计算机 90 天临时覆盖。
+func get_forecast_horizon(p_is_chaotic: bool, p_computer_centers: int, p_satellites: int, p_human_computer_days: float = 0.0) -> Dictionary:
 	if not p_is_chaotic:
 		if completed.has("calendar"):
-			return {"days": 1000, "source": "历法", "calendar_broken": false}
+			return {"days": 400, "source": "历法", "calendar_broken": false}
 		if completed.has("stargazing"):
-			return {"days": 30, "source": "仰望星空", "calendar_broken": false}
+			return {"days": 40, "source": "仰望星空", "calendar_broken": false}
 		return {"days": 0, "source": "无预报", "calendar_broken": false}
 
 	var base := 0
 	var source := "无混沌预报"
 	if completed.has("computing"):
-		base = 90
+		base = 95
 		source = "计算机"
 	elif completed.has("celestial_mechanics"):
-		base = 40
+		base = 45
 		source = "天体力学"
 	elif completed.has("telescope"):
-		base = 15
+		base = 20
 		source = "望远镜"
-	var calendar_broken := base == 0 and completed.has("calendar")
-	if calendar_broken:
-		source = "历法失效"
-	var comp_bonus := mini(p_computer_centers, 4) * 15
-	var sat_bonus := mini(p_satellites, 12) * 10
+
+	var comp_bonus := mini(p_computer_centers, 4) * 20
+	var sat_bonus := mini(p_satellites, 12) * 15
 	var total := base + comp_bonus + sat_bonus
 	if completed.has("chaos_numerics"):
 		total = int(roundf(float(total) * 1.5))
 		source += "+混沌数值"
+
+	var hc_days := int(ceil(p_human_computer_days))
+	if hc_days > total:
+		total = hc_days
+		source = "人列计算机"
+
+	var calendar_broken := total == 0 and completed.has("calendar")
+	if calendar_broken:
+		source = "历法失效"
+
 	total = mini(total, 400)
 	return {"days": total, "source": source, "calendar_broken": calendar_broken}
 
@@ -249,6 +307,10 @@ func get_view(p_astro_available: float, p_knowledge_rate: float) -> Dictionary:
 			"can_queue": bool(check.get("ok", false)),
 			"block_reason": str(check.get("reason", "")),
 		})
+	var era_blocks: Dictionary = {}
+	for era in data.eras:
+		var eid := int(era.get("id", 0))
+		era_blocks[eid] = get_era_block_reason(eid)
 	var active_id := queue[0] if not queue.is_empty() else ""
 	var active_eta := -1.0
 	if not active_id.is_empty() and p_knowledge_rate > 0.001:
@@ -258,6 +320,7 @@ func get_view(p_astro_available: float, p_knowledge_rate: float) -> Dictionary:
 		"current_era": era_now,
 		"current_era_name": data.get_era_name(era_now),
 		"eras": data.eras,
+		"era_blocks": era_blocks,
 		"items": items,
 		"queue": queue.duplicate(),
 		"active_id": active_id,
@@ -276,6 +339,7 @@ func get_state() -> Dictionary:
 		"done": completed.keys(),
 		"queue": queue.duplicate(),
 		"progress": progress.duplicate(),
+		"era_milestones": era_milestones.keys(),
 		"banked": banked,
 	}
 
@@ -293,6 +357,8 @@ func load_state(p_state: Dictionary) -> bool:
 	for tid in p_state["progress"]:
 		if data.techs.has(str(tid)):
 			progress[str(tid)] = float(p_state["progress"][tid])
+	for gid in p_state["era_milestones"]:
+		era_milestones[str(gid)] = true
 	banked = float(p_state["banked"])
 	get_current_era()
 	return true
@@ -304,4 +370,5 @@ static func validate_state(p_state) -> bool:
 	var s: Dictionary = p_state
 	if int(s.get("version", 0)) != STATE_VERSION:
 		return false
-	return s.get("done", null) is Array and s.get("queue", null) is Array and s.get("progress", null) is Dictionary and s.has("banked")
+	return s.get("done", null) is Array and s.get("queue", null) is Array \
+		and s.get("progress", null) is Dictionary and s.get("era_milestones", null) is Array and s.has("banked")

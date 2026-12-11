@@ -47,15 +47,20 @@ func _update_tooltip() -> void:
 		return
 	var temps: Array = _forecast.get("temperatures", [])
 	var rads: Array = _forecast.get("radiations", [])
+	var lights: Array = _forecast.get("lights", [])
+	var tides: Array = _forecast.get("tides", [])
 	var sevs: Array = _forecast.get("severities", [])
 	var chs: Array = _forecast.get("chaotic", [])
 	var t := float(temps[day_offset])
 	var r := float(rads[day_offset])
+	var l := float(lights[day_offset]) * 100.0 if day_offset < lights.size() else 100.0
+	var td := float(tides[day_offset]) if day_offset < tides.size() else 1.0
 	var s := float(sevs[day_offset])
 	var conf := "低置信" if float(day_offset) >= float(avail) * 0.7 else "可信"
 	var cha_txt := "（乱纪元）" if bool(chs[day_offset]) else "（恒纪元）"
-	tooltip_text = "+%d 天 %s · 预计 %.1f°C · 辐射 %.2f · 严酷度 %.2f（%s，来源：%s）" % [
-		day_offset + 1, cha_txt, t, r, s, conf, source
+	var extra := _format_hazard_tooltip()
+	tooltip_text = "+%d 天 %s · 预计 %.1f°C · 光照 %.0f%% · 辐射 %.2f · 潮汐 %.1fx · 严酷 %.2f（%s，%s）%s" % [
+		day_offset + 1, cha_txt, t, l, r, td, s, conf, source, extra
 	]
 
 
@@ -96,6 +101,25 @@ func _draw() -> void:
 			col.a = lerpf(0.95, 0.32, fade)
 		draw_rect(Rect2(x0, 2.0, maxf(1.0, x1 - x0), size.y - 4.0), col, true)
 
+	# 天体危机雷达竖标（行星撞星 / 恒星融合 / 双星耀斑 / 引力逃逸）
+	var fdays: Array = _forecast.get("days", [])
+	if not fdays.is_empty():
+		var today_num := int(fdays[0]) - 1
+		var cat_day := int(_forecast.get("catastrophe_day", -1))
+		if cat_day > today_num:
+			var cx := clampf((float(cat_day - today_num) / span_days) * size.x, 4.0, size.x - 4.0)
+			draw_line(Vector2(cx, 0.0), Vector2(cx, size.y), Color(1.0, 0.24, 0.22, 0.98), 2.5)
+			draw_string(font, Vector2(maxf(4.0, cx - 22.0), baseline_y), "☄撞星", HORIZONTAL_ALIGNMENT_LEFT, 56.0, 12, Color(1.0, 0.92, 0.88))
+		var mer_day := int(_forecast.get("merger_day", -1))
+		if mer_day > today_num:
+			var mx := clampf((float(mer_day - today_num) / span_days) * size.x, 4.0, size.x - 4.0)
+			draw_line(Vector2(mx, 0.0), Vector2(mx, size.y), Color(0.95, 0.42, 1.0, 0.96), 2.5)
+			draw_string(font, Vector2(maxf(4.0, mx - 22.0), baseline_y), "☢融合", HORIZONTAL_ALIGNMENT_LEFT, 56.0, 12, Color(1.0, 0.86, 1.0))
+		var flr_day := int(_forecast.get("flare_day", -1))
+		if flr_day > today_num:
+			var fx := clampf((float(flr_day - today_num) / span_days) * size.x, 4.0, size.x - 4.0)
+			draw_line(Vector2(fx, 1.0), Vector2(fx, size.y - 1.0), Color(1.0, 0.78, 0.24, 0.90), 2.0)
+
 	# 预报尽头分割线与未知区域
 	if known_w < size.x - 2.0:
 		draw_line(Vector2(known_w, 1.0), Vector2(known_w, size.y - 1.0), Color(0.86, 0.92, 1.0, 0.75), 1.5)
@@ -106,6 +130,27 @@ func _draw() -> void:
 		draw_line(Vector2(_hover_x, 0.0), Vector2(_hover_x, size.y), Color(1.0, 1.0, 1.0, 0.85), 1.5)
 
 	draw_rect(rect, Color(0.28, 0.44, 0.66, 0.85), false, 1.0)
+
+
+func _format_hazard_tooltip() -> String:
+	var fdays: Array = _forecast.get("days", [])
+	if fdays.is_empty():
+		return ""
+	var today_num := int(fdays[0]) - 1
+	var bits: Array[String] = []
+	var cat_day := int(_forecast.get("catastrophe_day", -1))
+	if cat_day > today_num:
+		bits.append("☄ 预警：+%d 天母星将撞击「%s」！" % [cat_day - today_num, str(_forecast.get("catastrophe_star", "恒星"))])
+	var mer_day := int(_forecast.get("merger_day", -1))
+	if mer_day > today_num:
+		bits.append("☢ 预警：+%d 天发生恒星正面碰撞（%s）！" % [mer_day - today_num, str(_forecast.get("merger_label", ""))])
+	var flr_day := int(_forecast.get("flare_day", -1))
+	if flr_day > today_num:
+		bits.append("☀ 预警：+%d 天双星潮汐耀斑爆发" % (flr_day - today_num))
+	var ej_day := int(_forecast.get("ejection_day", -1))
+	if ej_day > today_num:
+		bits.append("🌌 +%d 天达到星际跃迁逃逸阈值" % (ej_day - today_num))
+	return "" if bits.is_empty() else ("\n" + "\n".join(bits))
 
 
 static func _climate_color(p_temp: float, p_rad: float) -> Color:

@@ -131,6 +131,15 @@ static func rebuild_tech_overlay(p_body: VBoxContainer, p_on_queue: Callable, p_
 		hdr.add_theme_font_size_override("font_size", 16)
 		hdr.add_theme_color_override("font_color", UIStyleKitScript.COLOR_CYAN if unlocked else UIStyleKitScript.COLOR_MUTED)
 		col.add_child(hdr)
+		if not unlocked:
+			var blk_txt := str((rv.get("era_blocks", {}) as Dictionary).get(int(era_id), ""))
+			if not blk_txt.is_empty():
+				var bl := Label.new()
+				bl.text = blk_txt
+				bl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+				bl.add_theme_font_size_override("font_size", 12)
+				bl.add_theme_color_override("font_color", UIStyleKitScript.COLOR_AMBER)
+				col.add_child(bl)
 
 		for item in by_era[era_id]:
 			col.add_child(_make_tech_card(item, p_on_queue, p_on_dequeue))
@@ -275,21 +284,57 @@ static func _make_tech_card(p_item: Dictionary, p_on_queue: Callable, p_on_deque
 	return card
 
 
-static func rebuild_chronicle_overlay(p_body: VBoxContainer) -> void:
+static func rebuild_chronicle_overlay(p_body: VBoxContainer, p_on_epitaph: Callable = Callable()) -> void:
 	_clear_children(p_body)
 	var ch: Dictionary = GameState.get_chronicle()
 	if ch.is_empty():
 		return
+	var top_row := HBoxContainer.new()
+	top_row.add_theme_constant_override("separation", 10)
 	var stats := Label.new()
-	stats.text = "宇宙：%s  |  已发掘前代遗迹：%d / %d  |  经历乱纪元危机：%d 次  |  累计逝去：%d 人" % [
+	stats.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	stats.text = "宇宙：%s（种子 %d） | 星系 #%d | 第 %d 号文明（轮回 %d 次） | 里程碑 %d/%d | 恒星融合幸存 %d | 改写撞星 %d" % [
 		GameState.universe_name,
-		int(ch["ruins_excavated"]), int(ch["ruins_total"]),
-		int(ch["chaos_episodes"]), int(ch["total_deaths"]),
+		int(ch.get("universe_seed", 0)),
+		int(ch.get("star_systems_visited", 1)),
+		int(ch.get("civilization_number", 184)),
+		int(ch.get("rebirth_count", 0)),
+		int(ch.get("milestones_done", 0)),
+		int(ch.get("milestones_total", 8)),
+		int(ch.get("mergers_survived", 0)),
+		int(ch.get("impacts_averted", 0)),
 	]
 	stats.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	stats.add_theme_font_size_override("font_size", 15)
+	stats.add_theme_font_size_override("font_size", 14)
 	stats.add_theme_color_override("font_color", UIStyleKitScript.COLOR_CYAN)
-	p_body.add_child(stats)
+	top_row.add_child(stats)
+	if p_on_epitaph.is_valid():
+		var ep_btn := Button.new()
+		ep_btn.text = "刻碑归档"
+		UIStyleKitScript.apply_compact_button(ep_btn, 13, 10.0, 5.0)
+		ep_btn.pressed.connect(p_on_epitaph)
+		top_row.add_child(ep_btn)
+	p_body.add_child(top_row)
+
+	# 宇宙里程碑徽章架（无强制通关，以永续壮举记录文明高度）
+	var m_grid := HFlowContainer.new()
+	m_grid.add_theme_constant_override("h_separation", 6)
+	m_grid.add_theme_constant_override("v_separation", 6)
+	for m in ch.get("milestones", []):
+		var ok := bool(m["achieved"])
+		var badge := PanelContainer.new()
+		var col := UIStyleKitScript.COLOR_EMERALD if ok else Color(0.24, 0.30, 0.40, 0.6)
+		var bg := Color(0.06, 0.16, 0.14, 0.92) if ok else Color(0.05, 0.07, 0.12, 0.72)
+		badge.add_theme_stylebox_override("panel", UIStyleKitScript.make_card_style(col, bg, 2))
+		var ml := Label.new()
+		ml.text = ("★ " if ok else "○ ") + str(m["title"]) + (" (D%d)" % int(m["day"]) if ok else "")
+		ml.add_theme_font_size_override("font_size", 12)
+		ml.add_theme_color_override("font_color", UIStyleKitScript.COLOR_EMERALD if ok else UIStyleKitScript.COLOR_MUTED)
+		ml.tooltip_text = str(m["desc"])
+		ml.mouse_filter = Control.MOUSE_FILTER_STOP
+		badge.add_child(ml)
+		m_grid.add_child(badge)
+	p_body.add_child(m_grid)
 
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -314,20 +359,20 @@ static func rebuild_chronicle_overlay(p_body: VBoxContainer) -> void:
 		match str(e.get("kind", "")):
 			"ruin": col = UIStyleKitScript.COLOR_AMBER
 			"chaos", "gameover": col = UIStyleKitScript.COLOR_CORAL
-			"victory", "era", "tech": col = UIStyleKitScript.COLOR_EMERALD
+			"milestone", "era", "tech", "space": col = UIStyleKitScript.COLOR_EMERALD
 		card.add_theme_stylebox_override("panel", UIStyleKitScript.make_card_style(col, Color(0.06, 0.09, 0.16, 0.88), 3))
 		var vb := VBoxContainer.new()
 		vb.add_theme_constant_override("separation", 4)
 		card.add_child(vb)
 		var t := Label.new()
-		t.text = "第 %d 天 · %s" % [int(e.get("day", 0)), str(e.get("title", ""))]
-		t.add_theme_font_size_override("font_size", 16)
+		t.text = "星系#%d · 第 %d 天 · %s" % [int(e.get("star_system", 1)), int(e.get("day", 0)), str(e.get("title", ""))]
+		t.add_theme_font_size_override("font_size", 15)
 		t.add_theme_color_override("font_color", col)
 		vb.add_child(t)
 		var b := Label.new()
 		b.text = str(e.get("text", ""))
 		b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		b.add_theme_font_size_override("font_size", 15)
+		b.add_theme_font_size_override("font_size", 14)
 		vb.add_child(b)
 		list.add_child(card)
 
@@ -356,39 +401,52 @@ static func rebuild_event_overlay(p_body: VBoxContainer, p_event: Dictionary, p_
 		p_body.add_child(btn)
 
 
-static func rebuild_ending_overlay(p_body: VBoxContainer, p_is_victory: bool, p_on_continue: Callable, p_on_menu: Callable) -> void:
+static func rebuild_ending_overlay(p_body: VBoxContainer, p_can_continue: bool, p_on_continue: Callable, p_on_menu: Callable) -> void:
 	_clear_children(p_body)
-	var ch: Dictionary = GameState.get_chronicle()
+	var ep: Dictionary = GameState.get_epitaph_summary()
 	var headline := Label.new()
-	if p_is_victory:
-		var vt := GameState.progression.victory_type
-		headline.text = "《恒纪元永铸：驯服三体》" if vt == "tamed" else "《新家园远航：流浪行星》"
-		headline.add_theme_color_override("font_color", UIStyleKitScript.COLOR_EMERALD)
-	else:
-		headline.text = GameState.get_game_over_reason()
+	if not p_can_continue:
+		headline.text = str(ep.get("reason", "母星纪元落幕"))
 		headline.add_theme_color_override("font_color", UIStyleKitScript.COLOR_CORAL)
-	headline.add_theme_font_size_override("font_size", 22)
+	else:
+		headline.text = "《第 %d 号三体文明史诗碑铭》" % int(ep.get("civilization_number", 184))
+		headline.add_theme_color_override("font_color", UIStyleKitScript.COLOR_CYAN)
+	headline.add_theme_font_size_override("font_size", 21)
 	headline.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	p_body.add_child(headline)
 
+	var ark_line := "星海方舟：✓ 已启航播火四光年外（银河血脉永续）" if bool(ep.get("ark_fleet_launched", false)) else "星海方舟：未启航"
 	var stats := Label.new()
-	stats.text = "宇宙：%s\n存续时间：第 %.0f 天（第 %d 年）\n最高时代：%s\n经历乱纪元危机：%d 次\n遗迹发掘：%d / %d" % [
-		GameState.universe_name,
-		GameState.game_time,
-		int(floor(GameState.game_time / 1000.0)) + 1,
-		GameState.data.get_era_name(GameState.research.get_current_era()),
-		int(ch.get("chaos_episodes", 0)),
-		int(ch.get("ruins_excavated", 0)),
-		int(ch.get("ruins_total", 6)),
+	stats.text = "宇宙：%s（种子：%d）\n跨越星系：%d 个 · 当前存活恒星：%d 颗\n文明历时：第 %d 天（第 %d 年） · 历经 %d 次火种轮回\n最高时代：%s（科技 %d / %d） · 存世人口：%d\n宇宙战绩：双星耀斑幸存 %d 次 · 恒星融合幸存 %d 次 · 引擎改写撞星 %d 次\n宇宙里程碑：%d / %d · 遗迹发掘：%d / %d\n%s" % [
+		str(ep.get("universe_name", "")),
+		int(ep.get("universe_seed", 0)),
+		int(ep.get("star_systems_visited", 1)),
+		int(ep.get("alive_stars", 3)),
+		int(ep.get("days_survived", 0)),
+		int(floor(float(ep.get("days_survived", 0)) / 400.0)) + 1,
+		int(ep.get("rebirth_count", 0)),
+		str(ep.get("era_name", "原始时代")),
+		int(ep.get("techs_done", 0)),
+		int(ep.get("techs_total", 41)),
+		int(ep.get("population", 0)),
+		int(ep.get("flares_survived", 0)),
+		int(ep.get("mergers_survived", 0)),
+		int(ep.get("impacts_averted", 0)),
+		int(ep.get("milestones_done", 0)),
+		int(ep.get("milestones_total", 8)),
+		int(ep.get("ruins_excavated", 0)),
+		int(ep.get("ruins_total", 6)),
+		ark_line,
 	]
-	stats.add_theme_font_size_override("font_size", 16)
+	stats.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	stats.add_theme_font_size_override("font_size", 15)
 	p_body.add_child(stats)
 
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
-	if p_is_victory:
+	if p_can_continue:
 		var cont := Button.new()
-		cont.text = "继续无尽沙盒"
+		cont.text = "继续无尽宇宙演化"
 		cont.custom_minimum_size = Vector2(0, 46)
 		cont.add_theme_font_size_override("font_size", 16)
 		cont.size_flags_horizontal = Control.SIZE_EXPAND_FILL

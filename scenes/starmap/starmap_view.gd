@@ -7,11 +7,11 @@ const SkyModelScript = preload("res://scripts/sim/sky_model.gd")
 const POSITION_SCALE := 0.5
 const ENGINE_MODE_META: Array = [
 	{"id": "off", "name": "推进待机", "nav": false},
+	{"id": "evade_star", "name": "紧急避撞（偏转远离恒星）", "nav": false},
 	{"id": "prograde", "name": "顺轨抬升（远离烈日）", "nav": false},
-	{"id": "retrograde", "name": "逆轨收缩（挽回严寒）", "nav": false},
-	{"id": "radial_evade", "name": "径向斥离（紧急避撞）", "nav": false},
-	{"id": "stabilize", "name": "恒温锚定（驯服三体）", "nav": true},
-	{"id": "escape", "name": "星际逃逸（流浪行星）", "nav": true},
+	{"id": "retrograde", "name": "逆轨收缩（捕获入轨/回暖）", "nav": false},
+	{"id": "stabilize", "name": "恒温锚定（驯服恒星）", "nav": true},
+	{"id": "escape", "name": "星际逃逸（流浪母星远航）", "nav": true},
 ]
 
 var _cam_yaw: float = 0.4
@@ -25,6 +25,7 @@ var _selected_body: int = 3
 var _trails: Array[Array] = [[], [], [], []]
 var _trail_mesh_inst: MeshInstance3D
 var _pred_mesh_inst: MeshInstance3D
+var _nova_wave_nodes: Array[MeshInstance3D] = []
 var _deck_signature: String = ""
 
 
@@ -61,6 +62,9 @@ func _process(p_delta: float) -> void:
 	var bodies := GameState.get_bodies_snapshot()
 	%CelestialBodies.update_bodies(bodies)
 	for i in mini(4, bodies.size()):
+		if not bool(bodies[i].get("alive", true)):
+			_trails[i].clear()
+			continue
 		var pt: Vector3 = (bodies[i]["position"] as Vector3) * POSITION_SCALE
 		var tr: Array = _trails[i]
 		if tr.is_empty() or (tr[-1] as Vector3).distance_to(pt) > 1.5:
@@ -68,6 +72,7 @@ func _process(p_delta: float) -> void:
 			if tr.size() > 160:
 				tr.pop_front()
 	_redraw_lines(bodies)
+	_sync_nova_waves()
 	_update_camera(p_delta, bodies)
 	%GameOverOverlay.visible = GameState.is_game_over()
 	if GameState.is_game_over():
@@ -161,6 +166,47 @@ func _redraw_lines(p_bodies: Array) -> void:
 				pmesh.surface_set_color(col)
 				pmesh.surface_add_vertex(pts[idx] * POSITION_SCALE)
 			pmesh.surface_end()
+	# 当行星发动机点火时，同时绘制无干预自然轨迹（暖红线）进行双轨对比
+	var nat_pts: PackedVector3Array = GameState.get_natural_orbit_prediction(220)
+	if nat_pts.size() >= 2:
+		pmesh.surface_begin(Mesh.PRIMITIVE_LINE_STRIP)
+		for idx in nat_pts.size():
+			pmesh.surface_set_color(Color(1.0, 0.34, 0.28, 0.85))
+			pmesh.surface_add_vertex(nat_pts[idx] * POSITION_SCALE)
+		pmesh.surface_end()
+
+
+func _sync_nova_waves() -> void:
+	var waves: Array = GameState.sky.get_active_nova_waves() if GameState.sky != null else []
+	while _nova_wave_nodes.size() < waves.size():
+		var m := MeshInstance3D.new()
+		var sp := SphereMesh.new()
+		sp.radius = 1.0
+		sp.height = 2.0
+		sp.radial_segments = 28
+		sp.rings = 14
+		m.mesh = sp
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		mat.albedo_color = Color(1.0, 0.58, 0.85, 0.16)
+		m.material_override = mat
+		%Trails.add_child(m)
+		_nova_wave_nodes.append(m)
+	for i in _nova_wave_nodes.size():
+		var node := _nova_wave_nodes[i]
+		if i >= waves.size():
+			node.visible = false
+			continue
+		var w: Dictionary = waves[i]
+		var r := maxf(2.0, float(w["radius"]) * POSITION_SCALE)
+		node.visible = true
+		node.position = (w["origin"] as Vector3) * POSITION_SCALE
+		node.scale = Vector3.ONE * r
+		var mat := node.material_override as StandardMaterial3D
+		if mat != null:
+			mat.albedo_color = Color(0.95, 0.48, 1.0, 0.16) if str(w["kind"]) == "merger" else Color(1.0, 0.72, 0.28, 0.12)
 
 
 func _update_camera(p_delta: float, p_bodies: Array) -> void:
@@ -223,8 +269,10 @@ func _refresh_ui() -> void:
 	var pred_txt := "轨道预测：%d 天（%s）" % [int(fc.get("available", 0)), str(fc.get("source", ""))]
 	if not bool(GameState.research.get_modifiers().get("orbit_prediction_unlocked", false)) and not GameState.developer_mode:
 		pred_txt = "研究「天体力学」后在星图显示预测轨道"
-	%InfoLabel.text = "第 %d 天 · %s · 全球 %.1f°C · %s · 空格暂停 · Esc 返回" % [
-		int(floor(float(sv["day"]))), str(sv["title"]), float(sv["climate"]["temperature"]), pred_txt
+	%InfoLabel.text = "星系#%d · 第 %d 天 · %s · 全球 %.1f°C · 潮汐 %.1fx · %s · 空格暂停 · Esc 返回" % [
+		int(sv.get("star_system_index", 1)),
+		int(floor(float(sv["day"]))), str(sv["title"]), float(sv["climate"]["temperature"]),
+		float(sv["climate"].get("tide", 1.0)), pred_txt
 	]
 	_refresh_inspector()
 	_refresh_flight_deck(sv)
@@ -263,9 +311,17 @@ func _fit_panel_height(p_panel: PanelContainer) -> void:
 
 
 func _refresh_flight_deck(p_sv: Dictionary) -> void:
-	var sig := "%s|%d|%s|%.1f|%s" % [
+	var ark: Dictionary = p_sv.get("ark", {})
+	var defs: Dictionary = p_sv.get("defenses", {})
+	var metrics: Dictionary = p_sv.get("metrics", {})
+	var can_jump := bool(metrics.get("can_interstellar_jump", false)) or GameState.developer_mode
+	var sig := "%s|%d|%s|%.2f|%d|%d|%s|%s|%s|%.1f|%s" % [
 		str(p_sv["engine_mode"]), int(p_sv["satellites"]), str(p_sv["satellite_building"]),
-		float(p_sv["engine_units"]), str(GameState.research.completed.size())
+		float(p_sv["engine_units"]), GameState.research.completed.size(),
+		int(ark.get("stage", 0)), str(ark.get("building", false)),
+		str(defs.get("shield_enabled", true)), str(defs.get("mirror_mode", "off")),
+		float(defs.get("shield_strength", 0.0)) + float(defs.get("mirror_strength", 0.0)),
+		str(can_jump),
 	]
 	if sig == _deck_signature:
 		return
@@ -276,24 +332,60 @@ func _refresh_flight_deck(p_sv: Dictionary) -> void:
 		c.queue_free()
 
 	var hdr := Label.new()
-	hdr.text = "移山驭星领航台"
-	hdr.add_theme_font_size_override("font_size", 19)
+	hdr.text = "行星防卫与移山领航台"
+	hdr.add_theme_font_size_override("font_size", 18)
 	hdr.add_theme_color_override("font_color", UIStyleKitScript.COLOR_CYAN)
 	vbox.add_child(hdr)
 
-	var sat_lbl := Label.new()
-	sat_lbl.text = "在轨遥测卫星：%d / 12（3 颗探明全球资源，每颗延长乱纪元预报 +10 天）" % int(p_sv["satellites"])
-	sat_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	sat_lbl.add_theme_font_size_override("font_size", 14)
-	vbox.add_child(sat_lbl)
+	# 1. 行星级能量防卫（应对恒星耀斑与正面融合新星）
+	var def_hdr := Label.new()
+	def_hdr.text = "磁层护盾 %.0f%%（%d座） · 轨道镜 %.0f%%（%d座）" % [
+		float(defs.get("shield_strength", 0.0)) * 100.0, int(defs.get("shield_count", 0)),
+		float(defs.get("mirror_strength", 0.0)) * 100.0, int(defs.get("mirror_count", 0)),
+	]
+	def_hdr.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	def_hdr.add_theme_font_size_override("font_size", 13)
+	def_hdr.add_theme_color_override("font_color", Color(0.76, 0.86, 1.0))
+	vbox.add_child(def_hdr)
 
+	var sh_row := HBoxContainer.new()
+	sh_row.add_theme_constant_override("separation", 6)
+	var sh_btn := Button.new()
+	var sh_on := bool(defs.get("shield_enabled", true))
+	sh_btn.text = "护盾：开" if sh_on else "护盾：待机"
+	sh_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	UIStyleKitScript.apply_button_accent(sh_btn, UIStyleKitScript.COLOR_CYAN if sh_on else UIStyleKitScript.COLOR_AMBER, 0.22, 8.0, 4.0)
+	sh_btn.pressed.connect(func():
+		GameState.set_shield_enabled(not sh_on)
+		_deck_signature = ""
+		_refresh_ui()
+	)
+	sh_row.add_child(sh_btn)
+	for mpair in [["遮阳", "shade"], ["关镜", "off"], ["聚光", "focus"]]:
+		var mb := Button.new()
+		mb.text = str(mpair[0])
+		var mm := str(mpair[1])
+		if str(defs.get("mirror_mode", "off")) == mm:
+			UIStyleKitScript.apply_button_accent(mb, UIStyleKitScript.COLOR_EMERALD, 0.28, 7.0, 4.0)
+		else:
+			UIStyleKitScript.apply_compact_button(mb, 13, 7.0, 4.0)
+		mb.pressed.connect(func():
+			GameState.set_mirror_mode(mm)
+			_deck_signature = ""
+			_refresh_ui()
+		)
+		sh_row.add_child(mb)
+	vbox.add_child(sh_row)
+
+	# 2. 遥测卫星与星海方舟播火
+	vbox.add_child(HSeparator.new())
 	var sat_btn := Button.new()
-	UIStyleKitScript.apply_compact_button(sat_btn, 15, 12.0, 7.0)
+	UIStyleKitScript.apply_compact_button(sat_btn, 13, 10.0, 5.0)
 	if bool(p_sv["satellite_building"]):
-		sat_btn.text = "卫星制造中 %.0f%%" % (float(p_sv["satellite_progress"]) * 100.0)
+		sat_btn.text = "卫星制造中 %.0f%%（在轨 %d/12）" % [float(p_sv["satellite_progress"]) * 100.0, int(p_sv["satellites"])]
 		sat_btn.disabled = true
 	else:
-		sat_btn.text = "发射近地遥测卫星"
+		sat_btn.text = "发射遥测卫星（在轨 %d/12）" % int(p_sv["satellites"])
 		sat_btn.pressed.connect(func():
 			GameState.launch_satellite()
 			_deck_signature = ""
@@ -301,23 +393,71 @@ func _refresh_flight_deck(p_sv: Dictionary) -> void:
 		)
 	vbox.add_child(sat_btn)
 
+	var ark_btn := Button.new()
+	UIStyleKitScript.apply_compact_button(ark_btn, 13, 10.0, 5.0)
+	if bool(ark.get("building", false)):
+		ark_btn.text = "方舟总装：%s (%.0f%%)" % [str(ark.get("next_name", "")), float(ark.get("progress", 0.0)) * 100.0]
+		ark_btn.disabled = true
+	elif int(ark.get("stage", 0)) >= int(ark.get("total_stages", 4)):
+		ark_btn.text = "★ 星海方舟已启航播火"
+		ark_btn.disabled = true
+	else:
+		ark_btn.text = "方舟(%d/%d)：%s" % [int(ark.get("stage", 0)), int(ark.get("total_stages", 4)), str(ark.get("next_name", ""))]
+		ark_btn.pressed.connect(func():
+			var res := GameState.advance_ark_stage()
+			if not res["ok"]:
+				%InfoLabel.text = "无法推进方舟：%s" % str(res.get("reason", ""))
+			_deck_signature = ""
+			_refresh_ui()
+		)
+	vbox.add_child(ark_btn)
+
+	# 3. 轨道推力与双轨变轨预演
 	vbox.add_child(HSeparator.new())
+	var dome_txt := " · 余热穹顶开启" if bool(p_sv.get("thermal_dome", false)) else ""
 	var ehdr := Label.new()
-	ehdr.text = "行星发动机（当前运转 %.1f 单位）" % float(p_sv["engine_units"])
-	ehdr.add_theme_font_size_override("font_size", 15)
+	ehdr.text = "轨道推力：%.2f 单位%s" % [float(p_sv["engine_units"]), dome_txt]
+	ehdr.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	ehdr.add_theme_font_size_override("font_size", 14)
 	ehdr.add_theme_color_override("font_color", UIStyleKitScript.COLOR_AMBER)
 	vbox.add_child(ehdr)
 
 	var cur_mode := str(p_sv["engine_mode"])
+	if float(p_sv["engine_units"]) > 0.05 or GameState.developer_mode:
+		var preview := GameState.get_maneuver_preview(cur_mode)
+		if not preview.is_empty():
+			var nat: Dictionary = preview.get("natural", {})
+			var st: Dictionary = preview.get("steered", {})
+			var p_lbl := Label.new()
+			if bool(preview.get("averted_impact", false)):
+				p_lbl.text = "✓ 移山改命！红线 +%d 天撞星 → 青线已安全避撞（最近距 %.0f）" % [int(nat["hit_star_day"]), float(st["min_star_dist"])]
+				p_lbl.add_theme_color_override("font_color", UIStyleKitScript.COLOR_EMERALD)
+			elif int(st.get("hit_star_day", -1)) > 0:
+				p_lbl.text = "☄ 危险：当前轨迹 +%d 天将撞击「%s」！请切紧急避撞或加建推力！" % [int(st["hit_star_day"]), str(st.get("hit_star_name", "恒星"))]
+				p_lbl.add_theme_color_override("font_color", UIStyleKitScript.COLOR_CORAL)
+			elif int(st.get("merger_day", -1)) > 0:
+				p_lbl.text = "☢ 预警：+%d 天将发生恒星正面碰撞！请开启磁层护盾与遮阳镜！" % int(st["merger_day"])
+				p_lbl.add_theme_color_override("font_color", UIStyleKitScript.COLOR_AMBER)
+			else:
+				var ed := int(st.get("escape_day", -1))
+				p_lbl.text = "双轨预检：未来 260 天无撞星（最近距 %.0f%s）" % [
+					float(st.get("min_star_dist", 0.0)),
+					"，+%d 天可达跃迁逃逸" % ed if ed > 0 else ""
+				]
+				p_lbl.add_theme_color_override("font_color", UIStyleKitScript.COLOR_EMERALD)
+			p_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			p_lbl.add_theme_font_size_override("font_size", 12)
+			vbox.add_child(p_lbl)
+
 	for item in ENGINE_MODE_META:
 		var mid := str(item["id"])
 		var btn := Button.new()
 		btn.text = ("● " if mid == cur_mode else "") + str(item["name"])
 		if mid == cur_mode:
-			btn.add_theme_font_size_override("font_size", 15)
-			UIStyleKitScript.apply_button_accent(btn, UIStyleKitScript.COLOR_CYAN, 0.30, 12.0, 7.0)
+			btn.add_theme_font_size_override("font_size", 13)
+			UIStyleKitScript.apply_button_accent(btn, UIStyleKitScript.COLOR_CYAN, 0.30, 10.0, 5.0)
 		else:
-			UIStyleKitScript.apply_compact_button(btn, 15, 12.0, 7.0)
+			UIStyleKitScript.apply_compact_button(btn, 13, 10.0, 5.0)
 		btn.pressed.connect(func():
 			var res := GameState.set_engine_mode(mid)
 			if not res["ok"]:
@@ -326,4 +466,21 @@ func _refresh_flight_deck(p_sv: Dictionary) -> void:
 			_refresh_ui()
 		)
 		vbox.add_child(btn)
+
+	# 4. 跨星系流浪跃迁按钮（逃逸出原星系后激活）
+	if can_jump:
+		vbox.add_child(HSeparator.new())
+		var jump_btn := Button.new()
+		jump_btn.text = "🌌 驶入第 %d 号全新三体星系" % (int(p_sv.get("star_system_index", 1)) + 1)
+		UIStyleKitScript.apply_button_accent(jump_btn, UIStyleKitScript.COLOR_EMERALD, 0.35, 10.0, 7.0)
+		jump_btn.pressed.connect(func():
+			var res := GameState.jump_to_new_star_system()
+			if res["ok"]:
+				for tr in _trails:
+					(tr as Array).clear()
+				%CelestialBodies.rebuild_bodies(GameState.get_bodies_snapshot())
+				_deck_signature = ""
+				_refresh_ui()
+		)
+		vbox.add_child(jump_btn)
 	call_deferred("_fit_panel_height", %FlightDeckPanel)

@@ -50,6 +50,17 @@ func _test_deposits_across_seeds() -> void:
 		_expect(not candidates.is_empty(), "种子 %d 缺少起点候选" % s)
 		for cid in candidates:
 			_expect(m.is_land(cid), "种子 %d 候选起点 %d 不在陆地" % [s, cid])
+		# v3 梯度分布保底：起点 28° 内必有第 1 幕遗迹，58° 内必有稀有元素
+		var origin := m.get_site_dir(candidates[0])
+		var min_ruin_deg := 999.0
+		for rsid in m.get_ruin_sites():
+			min_ruin_deg = minf(min_ruin_deg, rad_to_deg(acos(clampf(origin.dot(m.get_site_dir(rsid)), -1.0, 1.0))))
+		_expect(min_ruin_deg <= 30.0, "种子 %d 起点内圈缺少第 1 幕遗迹（最近 %.1f°）" % [s, min_ruin_deg])
+		var min_rare_deg := 999.0
+		for sid in m.get_site_count():
+			if m.get_deposit(sid) == "rare":
+				min_rare_deg = minf(min_rare_deg, rad_to_deg(acos(clampf(origin.dot(m.get_site_dir(sid)), -1.0, 1.0))))
+		_expect(min_rare_deg <= 60.0, "种子 %d 中圈缺少稀有元素矿（最近 %.1f°）" % [s, min_rare_deg])
 
 
 func _test_start_candidates_and_territory() -> void:

@@ -8,6 +8,7 @@ const DIFFICULTY_CONFIG_PATH := "res://resources/configs/scenario_difficulties.t
 var state: State = State.MAIN
 var message_timer: float = 0.0
 var _pending_universe_name: String = ""
+var _pending_seed: int = 0
 var _difficulty_config
 var _difficulty_ids: Array[StringName] = []
 var _pending_scenario_snapshot: Dictionary = {}
@@ -29,6 +30,7 @@ func _ready() -> void:
 	_setup_main_buttons()
 	%ConfirmNameBtn.pressed.connect(_on_confirm_name)
 	%CancelNameBtn.pressed.connect(_on_cancel_name)
+	%RandomSeedBtn.pressed.connect(func(): %SeedInput.text = str(GameState.generate_random_seed()))
 	%DifficultyOption.item_selected.connect(_on_difficulty_selected)
 	%ConfirmDifficultyBtn.pressed.connect(_on_confirm_difficulty)
 	%BackToNameBtn.pressed.connect(_on_back_to_naming)
@@ -65,7 +67,7 @@ func _build_generating_panel() -> void:
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 16)
 	_gen_label = Label.new()
-	_gen_label.text = "正在推演这个宇宙的命运（验证乱纪元 8 年生存窗口）……"
+	_gen_label.text = "正在按宇宙种子推演三体轨道初始态（保护期衔接纯四体）……"
 	_gen_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_gen_label.add_theme_font_size_override("font_size", 18)
 	vb.add_child(_gen_label)
@@ -127,6 +129,7 @@ func _on_new_game() -> void:
 		return
 	state = State.NAMING
 	name_input.text = ""
+	%SeedInput.text = str(GameState.generate_random_seed())
 	name_input.grab_focus()
 	_refresh_ui()
 
@@ -169,6 +172,7 @@ func _on_confirm_name() -> void:
 		_show_message("宇宙名称已存在，请重新命名", Color(1.0, 0.39, 0.39))
 		return
 	_pending_universe_name = uname
+	_pending_seed = GameState.parse_seed_input(%SeedInput.text)
 	state = State.DIFFICULTY
 	_refresh_ui()
 
@@ -222,7 +226,10 @@ func _on_confirm_options() -> void:
 	state = State.GENERATING
 	_gen_bar.value = 5.0
 	_refresh_ui()
-	GameState.begin_universe_generation(_pending_universe_name, _pending_scenario_snapshot, {"tutorial_hints": hints})
+	GameState.begin_universe_generation(_pending_universe_name, _pending_scenario_snapshot, {
+		"tutorial_hints": hints,
+		"seed": _pending_seed,
+	})
 
 
 func _on_generation_progress(p_fraction: float) -> void:
@@ -287,7 +294,7 @@ func _load_difficulty_config() -> void:
 	var selected_index := 0
 	for preset in _difficulty_config.get_selectable_presets():
 		_difficulty_ids.append(preset.id)
-		%DifficultyOption.add_item("%s（%.0f 年）" % [preset.display_name, preset.stable_years])
+		%DifficultyOption.add_item(preset.display_name)
 		if preset.id == _difficulty_config.default_preset_id:
 			selected_index = _difficulty_ids.size() - 1
 	if _difficulty_config.custom_enabled:

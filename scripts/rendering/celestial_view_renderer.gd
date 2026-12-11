@@ -178,12 +178,25 @@ func update_bodies(p_snapshot) -> void:
 	for index in range(render_bodies.size()):
 		var body: Dictionary = render_bodies[index]
 		var body_node := _body_nodes[index]
+		var is_alive := bool(body.get("alive", true))
 		var body_position := to_vector3(body.get("position", Vector3.ZERO)) * position_scale
 		body_node.position = body_position
 		var base_radius := float(body_node.get_meta("base_render_radius", 1.0))
 		var desired_radius := _body_radius(body)
 		body_node.scale = Vector3.ONE * desired_radius / maxf(base_radius, 0.001)
-		body_node.visible = not (_horizon_mask_enabled and _coordinate_frame == FRAME_LOCAL_HORIZON and body_position.y <= 0.0)
+		var hidden_by_horizon := _horizon_mask_enabled and _coordinate_frame == FRAME_LOCAL_HORIZON and body_position.y <= 0.0
+		body_node.visible = is_alive and not hidden_by_horizon
+		if not bool(body.get("is_planet", false)):
+			var col := to_color(body.get("color", Color.WHITE))
+			if body_node.material_override is ShaderMaterial:
+				(body_node.material_override as ShaderMaterial).set_shader_parameter("base_color", col)
+			var halo := body_node.get_node_or_null("Corona") as MeshInstance3D
+			if halo != null and halo.material_override is ShaderMaterial:
+				(halo.material_override as ShaderMaterial).set_shader_parameter("halo_color", Color(col, 0.38 if is_alive else 0.0))
+			var light := body_node.get_node_or_null("StellarLight") as OmniLight3D
+			if light != null:
+				light.visible = is_alive
+				light.light_color = col.lerp(Color.WHITE, 0.28)
 
 
 func set_coordinate_frame(p_frame: String) -> void:
