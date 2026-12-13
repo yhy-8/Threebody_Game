@@ -1,122 +1,95 @@
 class_name GameData
 extends RefCounted
-## 加载并校验 v2 的 JSON 数据表（建筑、科技、目标、事件与遗迹碑文）。
+## 第一版统一数据配置加载器：资源（含多维科技资源与现实物理单位）、六大网络、线网小建筑、固定建筑与科技解锁表。
 
-const BUILDINGS_PATH := "res://resources/data/buildings.json"
-const TECHS_PATH := "res://resources/data/techs.json"
-const OBJECTIVES_PATH := "res://resources/data/objectives.json"
-const EVENTS_PATH := "res://resources/data/events.json"
+const DATA_DIR := "res://resources/data/"
 
-const RESOURCE_ORDER: Array[String] = ["food", "stone", "metal", "fuel", "alloy", "rare", "astro_data"]
-const RESOURCE_NAMES: Dictionary = {
-	"food": "食物",
-	"stone": "石材",
-	"metal": "金属",
-	"fuel": "燃料",
-	"alloy": "合金",
-	"rare": "稀有元素",
-	"knowledge": "知识",
-	"astro_data": "天象数据",
-}
-
+var resources: Dictionary = {}
+var resource_order: Array[String] = []
+var tech_resource_ids: Array[String] = []
+var networks: Dictionary = {}
+var network_order: Array[String] = []
+var conduits: Dictionary = {}
+var conduit_order: Array[String] = []
 var categories: Array = []
-var buildings: Dictionary = {}        # id -> Dictionary
+var buildings: Dictionary = {}
 var building_order: Array[String] = []
-var eras: Array = []
-var techs: Dictionary = {}            # id -> Dictionary
+var techs: Dictionary = {}
 var tech_order: Array[String] = []
-var objectives: Array = []
-var events: Dictionary = {}           # id -> Dictionary
-var event_order: Array[String] = []
-var ruin_lore: Array = []
 var errors: PackedStringArray = PackedStringArray()
 
 
 func load_all() -> bool:
 	errors.clear()
+	resources.clear()
+	resource_order.clear()
+	tech_resource_ids.clear()
+	networks.clear()
+	network_order.clear()
+	conduits.clear()
+	conduit_order.clear()
 	categories.clear()
 	buildings.clear()
 	building_order.clear()
-	eras.clear()
 	techs.clear()
 	tech_order.clear()
-	objectives.clear()
-	events.clear()
-	event_order.clear()
-	ruin_lore.clear()
 
-	var bdoc := _read_json(BUILDINGS_PATH)
-	var tdoc := _read_json(TECHS_PATH)
-	var odoc := _read_json(OBJECTIVES_PATH)
-	var edoc := _read_json(EVENTS_PATH)
-	if not errors.is_empty():
-		return false
+	var bdoc := _load_json("buildings.json")
+	if not bdoc.is_empty():
+		for item in bdoc.get("resources", []):
+			var rid := str(item["id"])
+			resources[rid] = item
+			resource_order.append(rid)
+			if str(item.get("category", "")) == "tech":
+				tech_resource_ids.append(rid)
+		for item in bdoc.get("networks", []):
+			var nid := str(item["id"])
+			networks[nid] = item
+			network_order.append(nid)
+		for item in bdoc.get("conduits", []):
+			var cid := str(item["id"])
+			conduits[cid] = item
+			conduit_order.append(cid)
+		categories = bdoc.get("categories", []).duplicate(true)
+		for item in bdoc.get("buildings", []):
+			var bid := str(item["id"])
+			buildings[bid] = item
+			building_order.append(bid)
 
-	for entry in tdoc.get("eras", []):
-		eras.append(entry)
-	for entry in tdoc.get("techs", []):
-		var tid := str(entry.get("id", ""))
-		if tid.is_empty() or techs.has(tid):
-			errors.append("techs.json 无效或重复科技 ID: %s" % tid)
-			continue
-		techs[tid] = entry
-		tech_order.append(tid)
+	var tdoc := _load_json("techs.json")
+	if not tdoc.is_empty():
+		for item in tdoc.get("techs", []):
+			var tid := str(item["id"])
+			techs[tid] = item
+			tech_order.append(tid)
 
-	for entry in bdoc.get("categories", []):
-		categories.append(entry)
-	for entry in bdoc.get("buildings", []):
-		var bid := str(entry.get("id", ""))
-		if bid.is_empty() or buildings.has(bid):
-			errors.append("buildings.json 无效或重复建筑 ID: %s" % bid)
-			continue
-		buildings[bid] = entry
-		building_order.append(bid)
-
-	for entry in odoc.get("objectives", []):
-		objectives.append(entry)
-
-	for entry in edoc.get("events", []):
-		var eid := str(entry.get("id", ""))
-		if eid.is_empty() or events.has(eid):
-			errors.append("events.json 无效或重复事件 ID: %s" % eid)
-			continue
-		events[eid] = entry
-		event_order.append(eid)
-	for entry in edoc.get("ruin_lore", []):
-		ruin_lore.append(entry)
-
-	_validate_references()
+	if buildings.is_empty() or techs.is_empty() or networks.is_empty():
+		errors.append("核心数据表为空")
 	return errors.is_empty()
 
 
-func _read_json(p_path: String) -> Dictionary:
-	if not FileAccess.file_exists(p_path):
-		errors.append("缺少数据文件: %s" % p_path)
+func _load_json(p_name: String) -> Dictionary:
+	var path := DATA_DIR + p_name
+	if not FileAccess.file_exists(path):
+		errors.append("缺少数据文件: %s" % path)
 		return {}
-	var text := FileAccess.get_file_as_string(p_path)
-	var parsed = JSON.parse_string(text)
+	var parsed = JSON.parse_string(FileAccess.get_file_as_string(path))
 	if not parsed is Dictionary:
-		errors.append("JSON 解析失败: %s" % p_path)
+		errors.append("JSON 解析失败: %s" % path)
 		return {}
 	return parsed
 
 
-func _validate_references() -> void:
-	for era in eras:
-		for req_t in era.get("req_techs", []):
-			if not techs.has(str(req_t)):
-				errors.append("时代门槛引用未知科技: %s" % str(req_t))
-	for bid in building_order:
-		var def: Dictionary = buildings[bid]
-		var tech_id := str(def.get("tech", ""))
-		if not tech_id.is_empty() and not techs.has(tech_id):
-			errors.append("建筑 %s 引用未知科技: %s" % [bid, tech_id])
-		var up_to := str(def.get("upgrade_to", ""))
-		if not up_to.is_empty() and not buildings.has(up_to):
-			errors.append("建筑 %s 升级目标不存在: %s" % [bid, up_to])
-		var up_tech := str(def.get("upgrade_tech", ""))
-		if not up_tech.is_empty() and not techs.has(up_tech):
-			errors.append("建筑 %s 升级科技不存在: %s" % [bid, up_tech])
+func get_resource(p_id: String) -> Dictionary:
+	return resources.get(p_id, {})
+
+
+func get_network(p_id: String) -> Dictionary:
+	return networks.get(p_id, {})
+
+
+func get_conduit(p_id: String) -> Dictionary:
+	return conduits.get(p_id, {})
 
 
 func get_building(p_id: String) -> Dictionary:
@@ -127,16 +100,16 @@ func get_tech(p_id: String) -> Dictionary:
 	return techs.get(p_id, {})
 
 
-func get_era_name(p_era: int) -> String:
-	for era in eras:
-		if int(era.get("id", -1)) == p_era:
-			return str(era.get("name", "时代 %d" % p_era))
-	return "时代 %d" % p_era
+func get_conduit_for_network(p_net_type: String) -> String:
+	var nd := get_network(p_net_type)
+	return str(nd.get("conduit", "road"))
 
 
-func get_buildings_unlocked_by(p_tech_id: String) -> Array[String]:
-	var result: Array[String] = []
-	for bid in building_order:
-		if str(buildings[bid].get("tech", "")) == p_tech_id:
-			result.append(bid)
-	return result
+func format_cost(p_cost: Dictionary) -> String:
+	var parts: Array[String] = []
+	for rid in resource_order:
+		var v := float(p_cost.get(rid, 0.0))
+		if v > 0.0:
+			var r := get_resource(rid)
+			parts.append("%s %.0f%s" % [str(r.get("name", rid)), v, str(r.get("unit", ""))])
+	return " · ".join(parts) if not parts.is_empty() else "无耗材"

@@ -1,320 +1,332 @@
 {
-  "version": 3,
-  "categories": [
-    {"id": "food", "name": "食物"},
-    {"id": "living", "name": "居住"},
-    {"id": "resource", "name": "资源"},
-    {"id": "industry", "name": "工业"},
-    {"id": "energy", "name": "能源"},
-    {"id": "science", "name": "科研"},
-    {"id": "space", "name": "航天"}
-  ],
-  "buildings": [
-    {
-      "id": "algae_gatherer", "name": "藻类采集点", "category": "food", "era": 0, "tech": "",
-      "terrains": ["shallow_sea"], "bonus_deposit": "algae", "bonus_mult": 1.5,
-      "cost": {}, "build_days": 3, "workers": 5, "power": 0, "outdoor": true,
-      "outputs": {"food": 4.2}, "description": "浅海人工捞藻；藻海 ×1.5；极暗减产，强潮汐受冲刷。"
-    },
-    {
-      "id": "forager", "name": "采集营地", "category": "food", "era": 0, "tech": "",
-      "terrains": ["plains", "hills", "mountains", "ice"], "bonus_deposit": "fertile", "bonus_mult": 1.5,
-      "cost": {}, "build_days": 3, "workers": 5, "power": 0, "outdoor": true,
-      "outputs": {"food": 3.4}, "description": "陆地采集食物；沃土产出 ×1.5。"
-    },
-    {
-      "id": "farm", "name": "农田", "category": "food", "era": 1, "tech": "farming",
-      "terrains": ["plains", "hills"], "bonus_deposit": "fertile", "bonus_mult": 1.6,
-      "cost": {"stone": 15}, "build_days": 4, "workers": 6, "power": 0, "outdoor": true,
-      "outputs": {"food": 7.5}, "description": "高效耕作；沃土产出 ×1.6。"
-    },
-    {
-      "id": "algae_farm", "name": "藻类养殖场", "category": "food", "era": 1, "tech": "aquaculture",
-      "terrains": ["shallow_sea"], "bonus_deposit": "algae", "bonus_mult": 1.5,
-      "cost": {"stone": 20}, "build_days": 4, "workers": 6, "power": 0, "outdoor": true, "water_buffer": true,
-      "outputs": {"food": 8.5}, "description": "水体缓冲耐温放宽 8°C；藻海 ×1.5；极暗减产，强潮汐受冲刷。"
-    },
-    {
-      "id": "greenhouse", "name": "温室", "category": "food", "era": 2, "tech": "greenhouse",
-      "terrains": ["plains", "hills", "mountains", "ice"],
-      "cost": {"stone": 40, "metal": 30}, "build_days": 6, "workers": 6, "power": -10, "outdoor": false,
-      "outputs": {"food": 12.0}, "description": "室内供能种植，不受户外严酷天气影响。"
-    },
-    {
-      "id": "food_synth", "name": "合成食品厂", "category": "food", "era": 3, "tech": "biochemistry",
-      "terrains": ["plains", "hills", "mountains", "ice"],
-      "cost": {"metal": 40, "alloy": 40}, "build_days": 8, "workers": 6, "power": -40, "outdoor": false, "underground": true,
-      "outputs": {"food": 42.0}, "description": "地下工业化合成口粮，极高单人产出且抗地表极端气候。"
-    },
+	"resources": [
+		{"id": "food", "name": "口粮", "unit": "人·日", "category": "survival", "color": "#5ce09e"},
+		{"id": "water", "name": "液态水", "unit": "m³", "category": "survival", "color": "#4dc4ff"},
+		{"id": "stone", "name": "石材", "unit": "t", "category": "material", "color": "#b8c2cc"},
+		{"id": "metal", "name": "金属", "unit": "t", "category": "material", "color": "#8da4c2"},
+		{"id": "fuel", "name": "燃料", "unit": "t", "category": "material", "color": "#ffb347"},
+		{"id": "alloy", "name": "精密合金", "unit": "t", "category": "material", "color": "#b78bff"},
+		{"id": "obs_data", "name": "基础观测卷", "unit": "份", "category": "tech", "color": "#6de8ff"},
+		{"id": "mech_sample", "name": "力学材料样本", "unit": "份", "category": "tech", "color": "#8be68b"},
+		{"id": "thermo_pack", "name": "热工水电包", "unit": "份", "category": "tech", "color": "#ffd166"},
+		{"id": "nuclear_theory", "name": "核能电磁卷", "unit": "份", "category": "tech", "color": "#ff85a2"},
+		{"id": "orbital_compute", "name": "轨道算力包", "unit": "份", "category": "tech", "color": "#c89bff"}
+	],
+	"networks": [
+		{"id": "material", "name": "物质网", "short": "物质", "color": "#f4b942", "unit": "t/天", "separated": true, "conduit": "road"},
+		{"id": "people", "name": "送人网", "short": "送人", "color": "#5be39b", "unit": "人/班", "separated": true, "conduit": "road"},
+		{"id": "comm", "name": "通信网", "short": "通信", "color": "#c28bff", "unit": "建筑", "separated": true, "conduit": "road"},
+		{"id": "water", "name": "水网", "short": "水网", "color": "#45b8ff", "unit": "m³/天", "separated": false, "conduit": "pipe_water"},
+		{"id": "power", "name": "电网", "short": "电网", "color": "#ffe156", "unit": "kW", "separated": false, "conduit": "power_line"},
+		{"id": "thermal", "name": "调温网", "short": "调温", "color": "#ff7354", "unit": "kW_th", "separated": false, "conduit": "pipe_thermal"}
+	],
+	"conduits": [
+		{
+			"id": "road", "name": "基础道路", "shared_networks": ["material", "people", "comm", "water"],
+			"separated": true, "cost": {"stone": 1.0}, "opt_min": -120.0, "opt_max": 180.0,
+			"dmg_min": -220.0, "dmg_max": 400.0, "rad_dmg": 120.0, "base_speed": 6.0,
+			"description": "前期通用基础设施：同时承载物质、送人、信使通信与人力运水；高低温不毁道路本体，仅影响在途移动小建筑。"
+		},
+		{
+			"id": "pipe_water", "name": "输水管道", "shared_networks": ["water"],
+			"separated": false, "cost": {"metal": 1.5}, "opt_min": 1.0, "opt_max": 85.0,
+			"dmg_min": -12.0, "dmg_max": 115.0, "rad_dmg": 40.0, "base_speed": 20.0,
+			"description": "一体型管道小建筑：高吞吐输水（m³/天），环境超阈值会损坏断流，需调温网伴热或加固。"
+		},
+		{
+			"id": "pipe_thermal", "name": "调温管道", "shared_networks": ["thermal"],
+			"separated": false, "cost": {"metal": 2.0}, "opt_min": -45.0, "opt_max": 110.0,
+			"dmg_min": -75.0, "dmg_max": 160.0, "rad_dmg": 50.0, "base_speed": 24.0,
+			"description": "一体型调温管网：向接触建筑与伴行设施输送热泵温控能力（kW_th）。"
+		},
+		{
+			"id": "power_line", "name": "输电线路", "shared_networks": ["power"],
+			"separated": false, "cost": {"metal": 1.5}, "opt_min": -60.0, "opt_max": 120.0,
+			"dmg_min": -95.0, "dmg_max": 175.0, "rad_dmg": 28.0, "base_speed": 40.0,
+			"description": "一体型输电线网（kW）：无距离传输损耗，但超阈值或极端辐射将损坏断电。"
+		},
+		{
+			"id": "comm_cable", "name": "电子通信线缆", "shared_networks": ["comm"],
+			"separated": false, "cost": {"metal": 1.2}, "opt_min": -55.0, "opt_max": 105.0,
+			"dmg_min": -85.0, "dmg_max": 150.0, "rad_dmg": 22.0, "base_speed": 60.0,
+			"description": "有线电子通信线路：消除人工传信延迟，支持远程实时控制与灾后黑启动。"
+		}
+	],
+	"categories": [
+		{"id": "survival", "name": "生存与人口"},
+		{"id": "network", "name": "六大网络"},
+		{"id": "industry", "name": "资源与工业"},
+		{"id": "energy", "name": "能源与调温"},
+		{"id": "science", "name": "多维科研"},
+		{"id": "mega", "name": "行星巨构"}
+	],
+	"buildings": [
+		{
+			"id": "command_center", "name": "指挥中心", "category": "survival", "size": 4,
+			"buildable": false, "demolishable": false, "cost": {},
+			"workers": 0, "housing": 0, "power_kw": 2.0, "min_power_ratio": 0.0, "water_m3": 0.05,
+			"opt_min": -20.0, "opt_max": 55.0, "dmg_min": -95.0, "dmg_max": 145.0, "rad_safe": 12.0, "rad_dmg": 48.0,
+			"threshold_jitter": 0.0, "storage_cap": 600.0, "battery_kwh": 240.0, "tank_m3": 40.0,
+			"description": "文明水晶：固定 5 名指挥员（绝境最多 4 人原地脱水产水存库，留 1 人守核）+ 0~10 名高防护特殊供应员。全局最高供应优先级。"
+		},
+		{
+			"id": "shelter", "name": "居所", "category": "survival", "size": 2,
+			"buildable": true, "cost": {"stone": 12.0}, "unlock_tech": "",
+			"workers": 0, "housing": 40, "power_kw": 0.0, "water_m3": 0.0,
+			"opt_min": 4.0, "opt_max": 34.0, "dmg_min": -22.0, "dmg_max": 58.0, "rad_safe": 2.5, "rad_dmg": 10.0,
+			"threshold_jitter": 2.5, "description": "容纳 40 名居住人口并统一补给食物与饮水；升级加固可大幅拓宽极温耐受。"
+		},
+		{
+			"id": "nursery", "name": "人口培育中心", "category": "survival", "size": 2,
+			"buildable": true, "cost": {"stone": 16.0, "metal": 8.0}, "unlock_tech": "basic_civil",
+			"workers": 8, "power_kw": 25.0, "min_power_ratio": 0.3, "water_m3": 3.0,
+			"inputs": {"food": 6.0}, "pop_growth_per_day": 3.5,
+			"opt_min": 8.0, "opt_max": 32.0, "dmg_min": -18.0, "dmg_max": 54.0, "rad_safe": 2.0, "rad_dmg": 9.0,
+			"threshold_jitter": 2.0, "description": "专门的人口培育设施：消耗口粮、液态水与电力稳定增长文明人口。"
+		},
+		{
+			"id": "dehydrator", "name": "脱水浸泡中心", "category": "survival", "size": 2,
+			"buildable": true, "cost": {"stone": 14.0, "metal": 6.0}, "unlock_tech": "",
+			"workers": 6, "power_kw": 0.0, "water_m3": 4.0, "river_direct_water": true,
+			"dehydrate_rate": 30.0, "rehydrate_rate": 24.0, "water_per_person_m3": 0.08,
+			"opt_min": -5.0, "opt_max": 42.0, "dmg_min": -32.0, "dmg_max": 72.0, "rad_safe": 3.5, "rad_dmg": 14.0,
+			"threshold_jitter": 2.5, "description": "专门的脱水/唤醒设施：脱水产出液态水回流水网，浸泡唤醒消耗液态水；建于河边可直接取水。"
+		},
+		{
+			"id": "dehydration_vault", "name": "分级脱水仓库", "category": "survival", "size": 4,
+			"buildable": true, "cost": {"stone": 24.0, "metal": 12.0}, "unlock_tech": "",
+			"workers": 4, "vault_cap": 200, "power_kw": 10.0, "min_power_ratio": 0.0, "water_m3": 0.0,
+			"opt_min": -40.0, "opt_max": 68.0, "dmg_min": -78.0, "dmg_max": 125.0, "rad_safe": 8.0, "rad_dmg": 28.0,
+			"threshold_jitter": 3.0, "description": "存放 200 名脱水干体（可升级扩容与加固）。超阈值损坏将人货同灭，建议分散多仓。"
+		},
 
-    {
-      "id": "tribal_camp", "name": "部落营地", "category": "living", "era": 0, "tech": "",
-      "buildable": false, "is_settlement": true, "terrains": ["plains", "hills", "mountains", "ice"],
-      "cost": {}, "build_days": 0, "workers": 0, "power": 0, "underground": false,
-      "housing": 40, "shelter": 16, "shelter_quality": 0.45, "vault": 40, "vault_max_temp": 60.0,
-      "territory_radius": 30.0, "description": "文明发源地，提供初始疆域、住房、庇护与干体库容。"
-    },
-    {
-      "id": "outpost", "name": "勘探前哨", "category": "living", "era": 1, "tech": "settlement",
-      "is_settlement": true, "scaling_settlement": false, "allow_visible_frontier": true, "terrains": ["plains", "hills", "mountains", "ice"],
-      "cost": {"stone": 40}, "build_days": 4, "workers": 2, "power": 0, "underground": false,
-      "housing": 12, "shelter": 10, "shelter_quality": 0.5, "vault": 25, "vault_max_temp": 65.0,
-      "territory_radius": 20.0, "extra_vision_deg": 18.0,
-      "description": "轻量远征哨所（可直接建在疆域外远望可见陆地，成本固定不递增），扩张 20° 开采疆域与 38° 远望视野，甚至可跨海登临邻陆。"
-    },
-    {
-      "id": "village", "name": "村落", "category": "living", "era": 1, "tech": "settlement",
-      "is_settlement": true, "scaling_settlement": true, "terrains": ["plains", "hills", "mountains", "ice"],
-      "cost": {"stone": 55}, "build_days": 6, "workers": 0, "power": 0,
-      "housing": 35, "shelter": 20, "shelter_quality": 0.5, "vault": 35, "vault_max_temp": 60.0,
-      "territory_radius": 25.0, "upgrade_to": "town", "upgrade_tech": "urban_planning",
-      "description": "扩张 25° 疆域的聚落核心，可升级为城镇与现代都市。"
-    },
-    {
-      "id": "town", "name": "城镇", "category": "living", "era": 2, "tech": "urban_planning",
-      "buildable": false, "is_settlement": true, "terrains": ["plains", "hills", "mountains", "ice"],
-      "cost": {"stone": 110, "metal": 55}, "build_days": 7, "workers": 0, "power": 0,
-      "housing": 100, "shelter": 70, "shelter_quality": 0.65, "vault": 90, "vault_max_temp": 75.0,
-      "territory_radius": 30.0, "upgrade_to": "city", "upgrade_tech": "modern_city",
-      "description": "升级后的城镇，疆域扩大至 30°。"
-    },
-    {
-      "id": "city", "name": "城市", "category": "living", "era": 3, "tech": "modern_city",
-      "buildable": false, "is_settlement": true, "terrains": ["plains", "hills", "mountains", "ice"],
-      "cost": {"metal": 180, "alloy": 90}, "build_days": 9, "workers": 0, "power": -20, "underground": true,
-      "housing": 320, "shelter": 300, "shelter_quality": 0.88, "vault": 260, "vault_max_temp": 110.0,
-      "territory_radius": 35.0, "description": "现代都市，提供 35° 疆域与高标准地下庇护。"
-    },
-    {
-      "id": "hut", "name": "茅屋", "category": "living", "era": 0, "tech": "",
-      "terrains": ["plains", "hills", "mountains", "ice"],
-      "cost": {"stone": 5}, "build_days": 2, "workers": 0, "power": 0,
-      "housing": 16, "description": "基础居所，增加 16 住房容量。"
-    },
-    {
-      "id": "stone_house", "name": "石屋", "category": "living", "era": 1, "tech": "architecture",
-      "terrains": ["plains", "hills", "mountains", "ice"],
-      "cost": {"stone": 24}, "build_days": 4, "workers": 0, "power": 0,
-      "housing": 45, "description": "坚固石质住宅，提供 45 住房容量。"
-    },
-    {
-      "id": "apartment", "name": "公寓楼", "category": "living", "era": 2, "tech": "urban_planning",
-      "terrains": ["plains", "hills", "mountains", "ice"],
-      "cost": {"stone": 40, "metal": 35}, "build_days": 5, "workers": 0, "power": -4,
-      "housing": 140, "description": "密集居民楼，提供 140 住房容量。"
-    },
-    {
-      "id": "dry_cave", "name": "岩洞火种库", "category": "living", "era": 0, "tech": "",
-      "terrains": ["plains", "hills", "mountains", "ice"], "vault_terrain_bonus": ["hills", "mountains"],
-      "cost": {"stone": 12}, "build_days": 3, "workers": 0, "power": 0, "underground": true, "is_fire_vault": true,
-      "vault": 75, "vault_max_temp": 68.0, "description": "地下干体火种库（库容 75，丘陵/山地 ×1.5，耐热 68°C）；地表覆灭时可保存文明火种重启新轮回。"
-    },
-    {
-      "id": "cellar", "name": "地窖", "category": "living", "era": 1, "tech": "architecture",
-      "terrains": ["plains", "hills", "mountains", "ice"],
-      "cost": {"stone": 28}, "build_days": 4, "workers": 0, "power": 0, "underground": true,
-      "shelter": 45, "shelter_quality": 0.65, "description": "地下庇护 45 名清醒人口（防护质量 65%）。"
-    },
-    {
-      "id": "bunker", "name": "地下掩体", "category": "living", "era": 2, "tech": "underground_eng",
-      "terrains": ["plains", "hills", "mountains", "ice"],
-      "cost": {"stone": 75, "metal": 55}, "build_days": 6, "workers": 2, "power": -5, "underground": true,
-      "shelter": 180, "shelter_quality": 0.88, "description": "供能地下掩体，庇护 180 人（防护质量 88%），免疫表面温差磨损。"
-    },
-    {
-      "id": "dry_warehouse", "name": "脱水火种仓", "category": "living", "era": 2, "tech": "underground_eng",
-      "terrains": ["plains", "hills", "mountains", "ice"],
-      "cost": {"stone": 40, "metal": 40}, "build_days": 5, "workers": 0, "power": 0, "underground": true, "is_fire_vault": true,
-      "vault": 360, "vault_max_temp": 135.0, "description": "大型地下干体火种库（库容 360，耐热 135°C），保障大浩劫文明轮回火种。"
-    },
-    {
-      "id": "deep_city", "name": "恒温地下城", "category": "living", "era": 3, "tech": "thermal_materials",
-      "terrains": ["plains", "hills", "mountains", "ice"],
-      "cost": {"metal": 140, "alloy": 120}, "build_days": 9, "workers": 4, "power": -35, "underground": true,
-      "housing": 300, "shelter": 600, "shelter_quality": 0.97, "description": "深层地下大都会：住房 300，庇护 600 人（防护质量 97%），抗极端气候。"
-    },
-    {
-      "id": "deep_vault", "name": "深层火种库", "category": "living", "era": 3, "tech": "thermal_materials",
-      "terrains": ["plains", "hills", "mountains", "ice"],
-      "cost": {"metal": 60, "alloy": 55}, "build_days": 6, "workers": 1, "power": -5, "underground": true, "is_fire_vault": true,
-      "vault": 2400, "vault_max_temp": 380.0, "vault_rad_proof": true,
-      "description": "终极地幔级深层火种库：库容 2400，耐热 380°C 且完全防辐射，可硬扛恒星正面碰撞新星余波。"
-    },
+		{
+			"id": "hub_material", "name": "物质网络中心", "category": "network", "size": 2,
+			"buildable": true, "cost": {"stone": 14.0}, "unlock_tech": "",
+			"network_type": "material", "is_hub": true, "hub_radius": 24, "interface_cap": 30.0,
+			"max_units": 6, "max_repair_units": 2, "workers": 6, "power_kw": 0.0, "water_m3": 0.4,
+			"inputs": {"food": 1.2}, "electric_upgrade_kw": 45.0,
+			"opt_min": -8.0, "opt_max": 42.0, "dmg_min": -34.0, "dmg_max": 74.0, "rad_safe": 4.0, "rad_dmg": 15.0,
+			"threshold_jitter": 2.5, "description": "铺设物质网并派出运输/维修移动小建筑；1 级人力消耗粮水，升级电力化后大幅提速增容。"
+		},
+		{
+			"id": "hub_people", "name": "送人网络中心", "category": "network", "size": 2,
+			"buildable": true, "cost": {"stone": 12.0}, "unlock_tech": "",
+			"network_type": "people", "is_hub": true, "hub_radius": 24, "interface_cap": 40.0,
+			"max_units": 6, "max_repair_units": 2, "workers": 4, "power_kw": 0.0, "water_m3": 0.3,
+			"electric_upgrade_kw": 40.0,
+			"opt_min": -8.0, "opt_max": 42.0, "dmg_min": -34.0, "dmg_max": 74.0, "rad_safe": 4.0, "rad_dmg": 15.0,
+			"threshold_jitter": 2.5, "description": "组织工人两班倒通勤与居住转运（1 进 1 出双向车道），升级保温班车可显著缩短通勤并提升抗寒。"
+		},
+		{
+			"id": "hub_comm", "name": "通信网络中心", "category": "network", "size": 2,
+			"buildable": true, "cost": {"stone": 12.0}, "unlock_tech": "",
+			"network_type": "comm", "is_hub": true, "hub_radius": 28, "interface_cap": 16.0,
+			"max_units": 4, "max_repair_units": 1, "workers": 4, "power_kw": 0.0, "water_m3": 0.2,
+			"electric_upgrade_kw": 30.0,
+			"opt_min": -10.0, "opt_max": 45.0, "dmg_min": -38.0, "dmg_max": 78.0, "rad_safe": 4.0, "rad_dmg": 16.0,
+			"threshold_jitter": 2.5, "description": "独立通信网中心：容量=可连接建筑上限，区分上行/下行；1 级人工传文件存在延迟，升级电气/无线实现实时遥控与黑启动。"
+		},
+		{
+			"id": "hub_water", "name": "水网中心", "category": "network", "size": 2,
+			"buildable": true, "cost": {"stone": 14.0, "metal": 10.0}, "unlock_tech": "hydraulics",
+			"network_type": "water", "is_hub": true, "hub_radius": 28, "interface_cap": 60.0,
+			"max_units": 0, "max_repair_units": 2, "workers": 4, "power_kw": 25.0, "min_power_ratio": 0.25, "water_m3": 0.0,
+			"opt_min": 0.0, "opt_max": 60.0, "dmg_min": -24.0, "dmg_max": 95.0, "rad_safe": 5.0, "rad_dmg": 20.0,
+			"threshold_jitter": 2.5, "description": "加压输水管网核心（m³/天），网络内自保次高优，自动修复受损水管。"
+		},
+		{
+			"id": "hub_power", "name": "电网中心", "category": "network", "size": 2,
+			"buildable": true, "cost": {"stone": 14.0, "metal": 12.0}, "unlock_tech": "electrification",
+			"network_type": "power", "is_hub": true, "hub_radius": 32, "interface_cap": 600.0,
+			"max_units": 0, "max_repair_units": 2, "workers": 4, "power_kw": 10.0, "min_power_ratio": 0.0, "water_m3": 0.0,
+			"opt_min": -30.0, "opt_max": 65.0, "dmg_min": -60.0, "dmg_max": 115.0, "rad_safe": 6.0, "rad_dmg": 22.0,
+			"threshold_jitter": 2.5, "description": "区域配电中枢（kW），无传输损耗，断电即停摆需靠不断电或应急发电黑启动。"
+		},
+		{
+			"id": "hub_thermal", "name": "调温网中心", "category": "network", "size": 2,
+			"buildable": true, "cost": {"stone": 16.0, "metal": 14.0}, "unlock_tech": "thermodynamics",
+			"network_type": "thermal", "is_hub": true, "hub_radius": 28, "interface_cap": 400.0,
+			"max_units": 0, "max_repair_units": 2, "workers": 4, "power_kw": 35.0, "min_power_ratio": 0.25, "water_m3": 2.0,
+			"opt_min": -25.0, "opt_max": 65.0, "dmg_min": -58.0, "dmg_max": 115.0, "rad_safe": 6.0, "rad_dmg": 22.0,
+			"threshold_jitter": 2.5, "description": "区域调温管网中枢（kW_th），优先自保并向覆盖建筑与管道提供伴热/制冷。"
+		},
+		{
+			"id": "exchanger", "name": "跨网交换器", "category": "network", "size": 2,
+			"buildable": true, "cost": {"stone": 18.0, "metal": 14.0}, "unlock_tech": "basic_civil",
+			"is_exchanger": true, "workers": 4, "power_kw": 15.0, "min_power_ratio": 0.0, "water_m3": 0.0,
+			"exchange_cap": 80.0, "opt_min": -20.0, "opt_max": 58.0, "dmg_min": -50.0, "dmg_max": 100.0, "rad_safe": 5.0, "rad_dmg": 20.0,
+			"threshold_jitter": 2.5, "description": "桥接两张同类独立网络（两网间最多 1 座、严禁成环），按水位压力传导自动跨多跳均衡。"
+		},
+		{
+			"id": "wireless_tx", "name": "无线发射天线", "category": "network", "size": 2,
+			"buildable": true, "cost": {"metal": 20.0, "alloy": 8.0}, "unlock_tech": "radio_comm",
+			"wireless_role": "tx", "workers": 2, "power_kw": 60.0, "min_power_ratio": 0.5, "water_m3": 0.0,
+			"opt_min": -45.0, "opt_max": 80.0, "dmg_min": -85.0, "dmg_max": 135.0, "rad_safe": 6.0, "rad_dmg": 20.0,
+			"threshold_jitter": 2.5, "description": "通过电气线路连接通信网并向全球无线接收天线发射零延迟指令与黑启动信号。"
+		},
+		{
+			"id": "wireless_rx", "name": "无线接收天线", "category": "network", "size": 2,
+			"buildable": true, "cost": {"metal": 18.0, "alloy": 6.0}, "unlock_tech": "radio_comm",
+			"wireless_role": "rx", "workers": 2, "power_kw": 35.0, "min_power_ratio": 0.5, "water_m3": 0.0,
+			"opt_min": -45.0, "opt_max": 80.0, "dmg_min": -85.0, "dmg_max": 135.0, "rad_safe": 6.0, "rad_dmg": 20.0,
+			"threshold_jitter": 2.5, "description": "接收无线发射天线信号，再经电气线路接入本地通信中心与设施，实现跨大洲实时操控。"
+		},
 
-    {
-      "id": "quarry", "name": "采石场", "category": "resource", "era": 0, "tech": "",
-      "terrains": ["plains", "hills", "mountains", "ice"], "bonus_terrains": ["hills", "mountains"], "bonus_terrain_mult": 1.5,
-      "cost": {}, "build_days": 4, "workers": 5, "power": 0, "outdoor": true,
-      "outputs": {"stone": 3.5}, "description": "开采石材；丘陵/山地 ×1.5。"
-    },
-    {
-      "id": "mine", "name": "金属矿场", "category": "resource", "era": 1, "tech": "metallurgy",
-      "terrains": ["plains", "hills", "mountains", "ice"], "require_deposit": "metal",
-      "cost": {"stone": 20}, "build_days": 5, "workers": 6, "power": 0, "outdoor": true,
-      "outputs": {"metal": 3.2}, "description": "需建在金属矿脉上，开采金属。"
-    },
-    {
-      "id": "charcoal", "name": "炭窑", "category": "resource", "era": 1, "tech": "metallurgy",
-      "terrains": ["plains", "hills", "mountains", "ice"],
-      "cost": {"stone": 15}, "build_days": 3, "workers": 4, "power": 0, "outdoor": false,
-      "outputs": {"fuel": 2.0}, "description": "烧制早期燃料。"
-    },
-    {
-      "id": "fuel_well", "name": "煤矿/油井", "category": "resource", "era": 2, "tech": "fossil_fuel",
-      "terrains": ["plains", "hills", "mountains", "ice", "shallow_sea"], "require_deposit": "fuel",
-      "cost": {"metal": 28}, "build_days": 5, "workers": 6, "power": 0, "outdoor": true,
-      "outputs": {"fuel": 7.0}, "description": "需建在化石燃料点上，大规模产燃料。"
-    },
-    {
-      "id": "rare_mine", "name": "稀有元素矿", "category": "resource", "era": 3, "tech": "elemental_chem",
-      "terrains": ["plains", "hills", "mountains", "ice"], "require_deposit": "rare",
-      "cost": {"metal": 55, "alloy": 20}, "build_days": 6, "workers": 8, "power": -10, "outdoor": false, "underground": true,
-      "outputs": {"rare": 1.6}, "description": "地下深井开采稀有元素，供核电、方舟与行星发动机。"
-    },
+		{
+			"id": "farm", "name": "聚落农田", "category": "industry", "size": 2,
+			"buildable": true, "cost": {"stone": 10.0}, "unlock_tech": "",
+			"workers": 10, "power_kw": 0.0, "water_m3": 4.0, "river_direct_water": true, "needs_light": true,
+			"outputs": {"food": 36.0},
+			"opt_min": 6.0, "opt_max": 34.0, "dmg_min": -14.0, "dmg_max": 52.0, "rad_safe": 2.0, "rad_dmg": 8.0,
+			"threshold_jitter": 2.0, "description": "产出基础口粮（人·日）；建于河边可直接取水，否则需水网供水。"
+		},
+		{
+			"id": "water_pump", "name": "河岸取水站", "category": "industry", "size": 1,
+			"buildable": true, "cost": {"stone": 8.0}, "unlock_tech": "",
+			"require_river": true, "water_injector": true, "workers": 4, "power_kw": 0.0, "water_produce_m3": 45.0,
+			"opt_min": 0.0, "opt_max": 50.0, "dmg_min": -20.0, "dmg_max": 80.0, "rad_safe": 4.0, "rad_dmg": 15.0,
+			"threshold_jitter": 2.0, "description": "必须建于河边：抽取液态河水注入水网（m³/天）；河水结冰或干枯时停产。"
+		},
+		{
+			"id": "rain_collector", "name": "集雨集雪冷凝场", "category": "industry", "size": 2,
+			"buildable": true, "cost": {"stone": 12.0, "metal": 4.0}, "unlock_tech": "basic_civil",
+			"water_injector": true, "weather_collector": true, "workers": 4, "power_kw": 10.0, "min_power_ratio": 0.0, "water_produce_m3": 32.0,
+			"opt_min": -25.0, "opt_max": 55.0, "dmg_min": -55.0, "dmg_max": 95.0, "rad_safe": 5.0, "rad_dmg": 18.0,
+			"threshold_jitter": 2.5, "description": "不依赖河道矿点：采集天降雨雪与大气冷凝水注入水网，受水循环波动大。"
+		},
+		{
+			"id": "ice_melter", "name": "融冰取水厂", "category": "industry", "size": 2,
+			"buildable": true, "cost": {"stone": 14.0, "metal": 10.0}, "unlock_tech": "hydraulics",
+			"water_injector": true, "ice_melter": true, "workers": 6, "power_kw": 40.0, "min_power_ratio": 0.3,
+			"inputs": {"fuel": 1.2}, "water_produce_m3": 55.0,
+			"opt_min": -55.0, "opt_max": 35.0, "dmg_min": -95.0, "dmg_max": 75.0, "rad_safe": 5.0, "rad_dmg": 20.0,
+			"threshold_jitter": 3.0, "description": "在河湖结冰或积雪覆盖期融化冰层注入水网，是极寒乱纪元的供水命脉。"
+		},
+		{
+			"id": "mine_stone", "name": "采矿场", "category": "industry", "size": 2,
+			"buildable": true, "cost": {"stone": 10.0}, "unlock_tech": "",
+			"require_deposit": "mineral", "workers": 10, "power_kw": 0.0, "water_m3": 1.0, "river_direct_water": true,
+			"outputs": {"stone": 16.0, "metal": 8.0},
+			"opt_min": -12.0, "opt_max": 45.0, "dmg_min": -40.0, "dmg_max": 80.0, "rad_safe": 4.0, "rad_dmg": 16.0,
+			"threshold_jitter": 2.5, "description": "开采有限矿藏（石材/金属，会挖完！）；矿脉枯竭后须向外开拓新网络。"
+		},
+		{
+			"id": "mine_fuel", "name": "燃料矿井", "category": "industry", "size": 2,
+			"buildable": true, "cost": {"stone": 14.0, "metal": 6.0}, "unlock_tech": "basic_civil",
+			"require_deposit": "fuel", "workers": 10, "power_kw": 15.0, "min_power_ratio": 0.0, "water_m3": 1.5,
+			"outputs": {"fuel": 14.0},
+			"opt_min": -18.0, "opt_max": 48.0, "dmg_min": -45.0, "dmg_max": 85.0, "rad_safe": 4.0, "rad_dmg": 16.0,
+			"threshold_jitter": 2.5, "description": "开采有限燃料矿脉（t/天，会挖完），供热电厂、融冰厂与重工业消耗。"
+		},
+		{
+			"id": "alloy_foundry", "name": "精密合金厂", "category": "industry", "size": 4,
+			"buildable": true, "cost": {"stone": 24.0, "metal": 28.0}, "unlock_tech": "metallurgy",
+			"workers": 18, "power_kw": 180.0, "min_power_ratio": 0.4, "water_m3": 8.0,
+			"inputs": {"metal": 10.0, "fuel": 5.0}, "outputs": {"alloy": 6.5},
+			"opt_min": -15.0, "opt_max": 60.0, "dmg_min": -48.0, "dmg_max": 105.0, "rad_safe": 5.0, "rad_dmg": 20.0,
+			"threshold_jitter": 3.0, "description": "冶炼高强度抗灾精密合金（t/天），是无线设施、核能与行星巨构的核心建材。"
+		},
 
-    {
-      "id": "smelter", "name": "冶炼厂", "category": "industry", "era": 2, "tech": "steelmaking",
-      "terrains": ["plains", "hills", "mountains", "ice"],
-      "cost": {"stone": 35, "metal": 35}, "build_days": 6, "workers": 8, "power": -10, "outdoor": false,
-      "inputs": {"metal": 3.0, "fuel": 1.5}, "outputs": {"alloy": 2.0},
-      "description": "消耗金属与燃料冶炼高级合金。"
-    },
-    {
-      "id": "auto_factory", "name": "自动化工厂", "category": "industry", "era": 4, "tech": "automation",
-      "terrains": ["plains", "hills", "mountains", "ice"],
-      "cost": {"alloy": 90, "rare": 10}, "build_days": 7, "workers": 3, "power": -35, "outdoor": false, "underground": true,
-      "inputs": {"metal": 6.0, "fuel": 2.0}, "outputs": {"alloy": 5.5},
-      "description": "极少人力高速量产合金，地下全自动产线。"
-    },
+		{
+			"id": "hand_generator", "name": "应急人力发电机", "category": "energy", "size": 1,
+			"buildable": true, "cost": {"stone": 8.0, "metal": 6.0}, "unlock_tech": "electrification",
+			"workers": 6, "power_produce_kw": 120.0, "black_start": true,
+			"opt_min": -20.0, "opt_max": 50.0, "dmg_min": -45.0, "dmg_max": 85.0, "rad_safe": 4.0, "rad_dmg": 15.0,
+			"threshold_jitter": 2.5, "description": "黑启动专用：不依赖外部电网即可输出 120 kW 应急电力，并支持经通信网远程启动。"
+		},
+		{
+			"id": "solar_array", "name": "太阳能电站", "category": "energy", "size": 4,
+			"buildable": true, "cost": {"stone": 16.0, "metal": 18.0}, "unlock_tech": "electrification",
+			"workers": 4, "power_produce_kw": 320.0, "needs_light": true, "black_start": true,
+			"opt_min": -40.0, "opt_max": 75.0, "dmg_min": -80.0, "dmg_max": 130.0, "rad_safe": 6.0, "rad_dmg": 22.0,
+			"threshold_jitter": 3.0, "description": "依赖天体光照发电（320 kW）；大灾回暖日照恢复时可自动重启供电完成黑启动。"
+		},
+		{
+			"id": "thermal_plant", "name": "燃料热电厂", "category": "energy", "size": 4,
+			"buildable": true, "cost": {"stone": 24.0, "metal": 22.0}, "unlock_tech": "thermodynamics",
+			"workers": 14, "power_produce_kw": 900.0, "water_m3": 12.0, "inputs": {"fuel": 6.0},
+			"opt_min": -20.0, "opt_max": 60.0, "dmg_min": -55.0, "dmg_max": 105.0, "rad_safe": 5.0, "rad_dmg": 20.0,
+			"threshold_jitter": 3.0, "description": "稳定高功率发电（900 kW），需燃料与冷却水，适合暗夜极寒期顶梁供电。"
+		},
+		{
+			"id": "heater_station", "name": "热泵调温站", "category": "energy", "size": 2,
+			"buildable": true, "cost": {"stone": 14.0, "metal": 16.0}, "unlock_tech": "thermodynamics",
+			"workers": 6, "power_kw": 120.0, "min_power_ratio": 0.3, "water_m3": 3.0, "thermal_produce_kw": 500.0,
+			"opt_min": -45.0, "opt_max": 75.0, "dmg_min": -85.0, "dmg_max": 135.0, "rad_safe": 6.0, "rad_dmg": 22.0,
+			"threshold_jitter": 3.0, "description": "向调温网注入 500 kW_th 双向供暖/制冷功率，拉宽覆盖区内建筑与管道的实际工作温度。"
+		},
+		{
+			"id": "fusion_reactor", "name": "重核聚变堆", "category": "energy", "size": 8,
+			"buildable": true, "cost": {"metal": 80.0, "alloy": 45.0}, "unlock_tech": "fusion_energy",
+			"workers": 28, "power_produce_kw": 6500.0, "water_m3": 25.0, "inputs": {"fuel": 4.0},
+			"opt_min": -65.0, "opt_max": 100.0, "dmg_min": -120.0, "dmg_max": 180.0, "rad_safe": 14.0, "rad_dmg": 42.0,
+			"threshold_jitter": 3.5, "description": "8×8 行星级聚变能源核心（6,500 kW），支撑超算、磁层护盾与千格巨构。"
+		},
 
-    {
-      "id": "steam_plant", "name": "蒸汽电站", "category": "energy", "era": 2, "tech": "steam_engine",
-      "terrains": ["plains", "hills", "mountains", "ice"],
-      "cost": {"metal": 35}, "build_days": 5, "workers": 5, "power": 35, "outdoor": false,
-      "inputs": {"fuel": 2.0}, "description": "燃耗燃料提供 35 kW 稳定电力。"
-    },
-    {
-      "id": "solar", "name": "太阳能阵列", "category": "energy", "era": 3, "tech": "photovoltaics",
-      "terrains": ["plains", "hills", "mountains", "ice"],
-      "cost": {"metal": 20, "alloy": 18}, "build_days": 4, "workers": 1, "power": 28, "solar_scale": true, "outdoor": true,
-      "description": "零燃料；出力 28 kW × 全球光照指数。"
-    },
-    {
-      "id": "geothermal", "name": "地热电站", "category": "energy", "era": 3, "tech": "geophysics",
-      "terrains": ["plains", "hills", "mountains", "ice"], "require_deposit": "geothermal",
-      "cost": {"metal": 75, "alloy": 20}, "build_days": 6, "workers": 4, "power": 95, "outdoor": false, "underground": true,
-      "description": "地下稳定发 95 kW，无视地表严寒酷热；强恒星潮汐下出力最高飙升至 ×2.0！"
-    },
-    {
-      "id": "fission", "name": "核电站", "category": "energy", "era": 3, "tech": "nuclear_power",
-      "terrains": ["plains", "hills", "mountains", "ice"],
-      "cost": {"metal": 90, "alloy": 70}, "build_days": 7, "workers": 8, "power": 220, "outdoor": false, "underground": true,
-      "inputs": {"rare": 0.25}, "description": "地下裂变堆，消耗少量稀有元素发 220 kW。"
-    },
-    {
-      "id": "fusion", "name": "聚变堆", "category": "energy", "era": 5, "tech": "controlled_fusion",
-      "terrains": ["plains", "hills", "mountains", "ice"],
-      "cost": {"alloy": 280, "rare": 70}, "build_days": 10, "workers": 10, "power": 650, "outdoor": false, "underground": true,
-      "inputs": {"rare": 0.15}, "description": "终极地下能源 650 kW，支撑行星发动机与方舟船坞。"
-    },
+		{
+			"id": "observatory", "name": "观星台", "category": "science", "size": 2,
+			"buildable": true, "cost": {"stone": 14.0, "metal": 6.0}, "unlock_tech": "",
+			"workers": 6, "power_kw": 0.0, "water_m3": 0.5, "outputs": {"obs_data": 5.0},
+			"forecast_power": 1.0,
+			"opt_min": -15.0, "opt_max": 45.0, "dmg_min": -45.0, "dmg_max": 80.0, "rad_safe": 4.0, "rad_dmg": 15.0,
+			"threshold_jitter": 2.5, "description": "产出「基础观测卷」（份/天），并提升集合轨道预报的初始观测精度。"
+		},
+		{
+			"id": "mech_lab", "name": "力学工坊", "category": "science", "size": 2,
+			"buildable": true, "cost": {"stone": 16.0, "metal": 12.0}, "unlock_tech": "basic_civil",
+			"workers": 10, "power_kw": 30.0, "min_power_ratio": 0.25, "water_m3": 1.5,
+			"inputs": {"stone": 3.0, "metal": 2.0}, "outputs": {"mech_sample": 4.5},
+			"opt_min": -10.0, "opt_max": 45.0, "dmg_min": -38.0, "dmg_max": 78.0, "rad_safe": 4.0, "rad_dmg": 15.0,
+			"threshold_jitter": 2.5, "description": "消耗石材与金属产出「力学材料样本」，驱动水利、电气与冶金科技解锁。"
+		},
+		{
+			"id": "thermo_lab", "name": "热工研究所", "category": "science", "size": 4,
+			"buildable": true, "cost": {"stone": 24.0, "metal": 22.0}, "unlock_tech": "electrification",
+			"workers": 14, "power_kw": 110.0, "min_power_ratio": 0.4, "water_m3": 4.0,
+			"inputs": {"fuel": 3.0, "metal": 2.0}, "outputs": {"thermo_pack": 4.0},
+			"opt_min": -18.0, "opt_max": 52.0, "dmg_min": -50.0, "dmg_max": 92.0, "rad_safe": 5.0, "rad_dmg": 18.0,
+			"threshold_jitter": 2.5, "description": "产出「热工水电包」，解锁调温网、无线通信与高效抗灾加固技术。"
+		},
+		{
+			"id": "nuclear_lab", "name": "核能电磁实验室", "category": "science", "size": 4,
+			"buildable": true, "cost": {"metal": 40.0, "alloy": 20.0}, "unlock_tech": "metallurgy",
+			"workers": 18, "power_kw": 320.0, "min_power_ratio": 0.5, "water_m3": 8.0,
+			"inputs": {"alloy": 2.5, "fuel": 3.0}, "outputs": {"nuclear_theory": 3.5},
+			"opt_min": -28.0, "opt_max": 60.0, "dmg_min": -68.0, "dmg_max": 110.0, "rad_safe": 8.0, "rad_dmg": 26.0,
+			"threshold_jitter": 3.0, "description": "产出「核能电磁卷」，解锁聚变堆、行星磁层发生器与轨道超算。"
+		},
+		{
+			"id": "supercomputer", "name": "轨道超算中心", "category": "science", "size": 8,
+			"buildable": true, "cost": {"metal": 70.0, "alloy": 55.0}, "unlock_tech": "radio_comm",
+			"workers": 22, "power_kw": 1200.0, "min_power_ratio": 0.6, "water_m3": 16.0,
+			"inputs": {"alloy": 2.0}, "outputs": {"orbital_compute": 3.5}, "forecast_power": 4.0,
+			"opt_min": -30.0, "opt_max": 48.0, "dmg_min": -70.0, "dmg_max": 95.0, "rad_safe": 9.0, "rad_dmg": 28.0,
+			"threshold_jitter": 3.0, "description": "8×8 超算中心：产出「轨道算力包」，显著收窄集合预报概率扇面并开启 L2 红线预警。"
+		},
 
-    {
-      "id": "elder_circle", "name": "长老讲坛", "category": "science", "era": 0, "tech": "",
-      "terrains": ["plains", "hills", "mountains", "ice"],
-      "cost": {"stone": 10}, "build_days": 3, "workers": 3, "power": 0, "outdoor": false,
-      "outputs": {"knowledge": 1.2}, "description": "口述传承，产出早期知识。"
-    },
-    {
-      "id": "stargazer", "name": "观星台", "category": "science", "era": 0, "tech": "",
-      "terrains": ["plains", "hills", "mountains", "ice"],
-      "cost": {"stone": 10}, "build_days": 3, "workers": 2, "power": 0, "outdoor": false, "is_observatory": true,
-      "outputs": {"astro_data": 0.6}, "description": "记录恒星轨迹，积累天象数据；绝境观测时产出倍增。"
-    },
-    {
-      "id": "academy", "name": "书院", "category": "science", "era": 1, "tech": "writing",
-      "terrains": ["plains", "hills", "mountains", "ice"],
-      "cost": {"stone": 30, "metal": 5}, "build_days": 5, "workers": 5, "power": 0, "outdoor": false,
-      "outputs": {"knowledge": 3.2}, "description": "系统记录与授课，产出知识 +3.2/天。"
-    },
-    {
-      "id": "calendar_tower", "name": "历法塔", "category": "science", "era": 1, "tech": "calendar",
-      "terrains": ["plains", "hills", "mountains", "ice"],
-      "cost": {"stone": 35}, "build_days": 5, "workers": 3, "power": 0, "outdoor": false, "is_observatory": true,
-      "outputs": {"astro_data": 1.8}, "description": "精密日晷与浑仪，天象数据 +1.8/天。"
-    },
-    {
-      "id": "university", "name": "大学", "category": "science", "era": 2, "tech": "university",
-      "terrains": ["plains", "hills", "mountains", "ice"],
-      "cost": {"stone": 50, "metal": 45}, "build_days": 6, "workers": 10, "power": -8, "outdoor": false,
-      "outputs": {"knowledge": 11.0}, "description": "近代科研中心，知识 +11/天。"
-    },
-    {
-      "id": "observatory", "name": "天文台", "category": "science", "era": 2, "tech": "telescope",
-      "terrains": ["plains", "hills", "mountains", "ice"],
-      "cost": {"metal": 38}, "build_days": 6, "workers": 4, "power": -4, "outdoor": false, "is_observatory": true,
-      "outputs": {"astro_data": 5.0}, "description": "光学望远镜阵列，天象数据 +5/天；绝境观测时产出倍增。"
-    },
-    {
-      "id": "lab", "name": "研究所", "category": "science", "era": 3, "tech": "electromagnetism",
-      "terrains": ["plains", "hills", "mountains", "ice"],
-      "cost": {"metal": 40, "alloy": 35}, "build_days": 7, "workers": 12, "power": -20, "outdoor": false, "underground": true,
-      "outputs": {"knowledge": 28.0}, "description": "地下原子时代实验机构，知识 +28/天。"
-    },
-    {
-      "id": "radio_telescope", "name": "射电望远镜", "category": "science", "era": 4, "tech": "radio_astronomy",
-      "terrains": ["plains", "hills", "mountains", "ice"],
-      "cost": {"alloy": 45}, "build_days": 7, "workers": 6, "power": -25, "outdoor": false, "is_observatory": true,
-      "outputs": {"astro_data": 16.0}, "description": "深空射电监测，天象数据 +16/天，用于锁定四光年外宜居星系信号。"
-    },
-    {
-      "id": "computer_center", "name": "计算中心", "category": "science", "era": 4, "tech": "computing",
-      "terrains": ["plains", "hills", "mountains", "ice"],
-      "cost": {"alloy": 75, "rare": 10}, "build_days": 7, "workers": 8, "power": -45, "outdoor": false, "underground": true,
-      "outputs": {"knowledge": 24.0}, "forecast_bonus": 20,
-      "description": "地下超算：知识 +24/天，每座延长乱纪元预报 +20 天（最多 +80）。"
-    },
-
-    {
-      "id": "magnetosphere_shield", "name": "磁层护盾站", "category": "space", "era": 4, "tech": "planetary_shielding",
-      "terrains": ["plains", "hills", "mountains", "ice"], "is_shield": true, "shield_power": 0.5, "underground": true,
-      "cost": {"alloy": 180, "rare": 35}, "build_days": 8, "workers": 4, "power": -120, "outdoor": false,
-      "inputs": {"rare": 0.15}, "description": "激发人工行星磁层，每座提供 50% 护盾强度（最高削减 90% 致命辐射与恒星碰撞能浪冲击）。"
-    },
-    {
-      "id": "launch_pad", "name": "发射场", "category": "space", "era": 5, "tech": "rocketry",
-      "terrains": ["plains", "hills", "mountains", "ice"], "is_launch_pad": true,
-      "cost": {"alloy": 160, "rare": 25}, "build_days": 9, "workers": 10, "power": -30, "outdoor": false,
-      "description": "发射近地遥测卫星（每颗延长乱纪元预报与危机雷达 +15 天，3 颗探明全球资源点）。"
-    },
-    {
-      "id": "orbital_mirror", "name": "轨道镜控站", "category": "space", "era": 5, "tech": "orbital_optics",
-      "terrains": ["plains", "hills", "mountains", "ice"], "is_mirror": true, "mirror_power": 0.5, "underground": true,
-      "cost": {"alloy": 240, "rare": 55}, "build_days": 9, "workers": 4, "power": -95, "outdoor": false,
-      "description": "调度轨道镜阵列（每座 +50% 强度）：遮阳反射最高削减 68% 恒星碰撞热流，聚光模式增温 +85%。"
-    },
-    {
-      "id": "nova_collector", "name": "高能捕获塔", "category": "space", "era": 5, "tech": "orbital_optics",
-      "terrains": ["plains", "hills", "mountains", "ice"], "is_nova_collector": true, "underground": false,
-      "cost": {"alloy": 190, "rare": 30}, "build_days": 7, "workers": 6, "power": 0, "outdoor": false,
-      "outputs": {"astro_data": 10.0}, "description": "在耀斑或恒星碰撞能浪期间（原始辐射 > 3.0）逆向捕获高能粒子，激增 +160 kW 电力、+45 天象与 +75 知识/天！"
-    },
-    {
-      "id": "impulse_thruster", "name": "应急推力站", "category": "space", "era": 5, "tech": "rocketry",
-      "terrains": ["plains", "hills", "mountains", "ice"], "is_engine": true, "engine_units": 0.45, "underground": true,
-      "cost": {"alloy": 340, "rare": 70}, "build_days": 10, "workers": 12, "power": -160, "outdoor": false,
-      "inputs": {"rare": 0.22}, "description": "早期轨道应急变轨站（0.45 单位推力），可在预报预警行星撞星时抢先微调轨道化解毁灭。"
-    },
-    {
-      "id": "orbital_shipyard", "name": "轨道方舟船坞", "category": "space", "era": 5, "tech": "rocketry",
-      "terrains": ["plains", "hills", "mountains", "ice"], "is_shipyard": true, "underground": true,
-      "cost": {"alloy": 320, "rare": 75}, "build_days": 10, "workers": 12, "power": -120, "outdoor": false,
-      "description": "分四阶段总装星海方舟舰队，启航播火四光年外作为文明永续银河备份，同时母星继续在三体宇宙演化。"
-    },
-    {
-      "id": "planetary_engine", "name": "行星发动机", "category": "space", "era": 6, "tech": "planetary_propulsion",
-      "terrains": ["plains", "hills", "mountains", "ice"], "is_engine": true, "engine_units": 1.0, "underground": true,
-      "cost": {"alloy": 850, "rare": 200}, "build_days": 14, "workers": 20, "power": -400, "outdoor": false,
-      "inputs": {"rare": 0.6}, "description": "重聚变移山巨构（1.0 单位推力），强力改写行星轨道、抵御撞星或驱动流浪母星跨星系远航，并激活地壳余热穹顶。"
-    }
-  ]
+		{
+			"id": "planetary_shield", "name": "行星磁层发生器", "category": "mega", "size": 16,
+			"buildable": true, "cost": {"metal": 160.0, "alloy": 120.0}, "unlock_tech": "magnetosphere",
+			"workers": 45, "power_kw": 2600.0, "min_power_ratio": 0.5, "water_m3": 20.0, "shield_power": 0.45,
+			"opt_min": -75.0, "opt_max": 120.0, "dmg_min": -140.0, "dmg_max": 210.0, "rad_safe": 22.0, "rad_dmg": 65.0,
+			"threshold_jitter": 4.0, "description": "16×16（256 格）巨构：张开行星人工磁层大幅削减恒星碰撞与耀斑致命辐射。"
+		},
+		{
+			"id": "orbital_engine", "name": "轨道修正推进巨构", "category": "mega", "size": 32,
+			"buildable": true, "cost": {"stone": 240.0, "metal": 280.0, "alloy": 220.0}, "unlock_tech": "orbital_correction",
+			"workers": 80, "power_kw": 4800.0, "min_power_ratio": 0.5, "water_m3": 30.0, "inputs": {"fuel": 12.0},
+			"engine_thrust": 1.2,
+			"opt_min": -85.0, "opt_max": 140.0, "dmg_min": -155.0, "dmg_max": 240.0, "rad_safe": 25.0, "rad_dmg": 75.0,
+			"threshold_jitter": 4.0, "description": "32×32（1,024 格）终极巨构：暂时修正行星轨道、避开撞星或在关键窗口诱发单恒星稳定态。"
+		},
+		{
+			"id": "starship_yard", "name": "星际逃离方舟船坞", "category": "mega", "size": 32,
+			"buildable": true, "cost": {"metal": 320.0, "alloy": 320.0, "fuel": 180.0}, "unlock_tech": "interstellar_escape",
+			"workers": 100, "power_kw": 5200.0, "min_power_ratio": 0.6, "water_m3": 35.0, "inputs": {"alloy": 6.0, "fuel": 8.0},
+			"ark_builder": true,
+			"opt_min": -80.0, "opt_max": 130.0, "dmg_min": -150.0, "dmg_max": 230.0, "rad_safe": 22.0, "rad_dmg": 70.0,
+			"threshold_jitter": 4.0, "description": "32×32（1,024 格）终极巨构：持续总装星际远征舰队，竣工启航后达成「结局二：星际逃离」。"
+		}
+	]
 }

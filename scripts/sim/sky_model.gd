@@ -1,6 +1,6 @@
 class_name SkyModel
 extends RefCounted
-## v4 天空物理模型：前 P 天稳定单星开普勒保护期 → P 天后无缝切入纯四体牛顿 RK4 运动。
+## 天空物理模型：前 P 天稳定单星开普勒保护期 → P 天后无缝切入纯四体牛顿 RK4 运动、电磁波频谱辐射源与 5 轨集合预报。
 ## 支持真实恒星潮汐掠撞耀斑、恒星正面碰撞与物理融合（3星→2星→1星，释放有限速新星能浪）、
 ## 四维实时天体气候（光照/温度/辐射/潮汐）、行星防卫调制（磁层护盾/轨道反射聚光镜）、
 ## 实时撞星/融合/抛射雷达预报、双轨变轨预演与跨星系跃迁。
@@ -25,7 +25,11 @@ const DEEP_SPACE_DISTANCE := 2200.0
 const PREVIEW_SCREEN_DAYS := 3000
 const MAX_CANDIDATES := 28
 const MAX_CONSECUTIVE_HARSH := 320
-const FORECAST_MAX_DAYS := 400
+const FORECAST_MAX_DAYS := 320
+const ENSEMBLE_COUNT := 5
+const FORECAST_FOCUS_MODES: Array[String] = ["balanced", "short_precise", "long_coarse"]
+const SINGLE_STAR_STABLE_REQUIRED_DAYS := 60.0
+const STAR_EJECTED_DISTANCE := 1450.0
 const THERMAL_TAU := 4.0
 const SPIN_DEG_PER_DAY := 15.0
 const COMFORT_MIN := 5.0
@@ -35,6 +39,10 @@ const PLANET_INDEX := 3
 const ENGINE_ACCEL_PER_UNIT := 0.0085
 const ENGINE_MODES: Array[String] = ["off", "evade_star", "prograde", "retrograde", "radial_evade", "stabilize", "escape"]
 const MIRROR_MODES: Array[String] = ["off", "shade", "focus"]
+const PLANET_RADIUS_KM := 6371.0
+const SOLAR_RADIUS_KM := 696340.0
+const AU_KM := 149597870.7
+const SOLAR_CONSTANT_WM2 := 1361.0
 const CATASTROPHE_COLLISION := "collision"
 const CATASTROPHE_EJECTION := "ejection"
 
@@ -112,16 +120,26 @@ var _transition_step: int = 0
 var _thermal_alpha: float = 1.0 - exp(-PHYS_DT / THERMAL_TAU)
 var _pending_cosmic_events: Array = []
 
-# 滚动预报缓冲与天体危机雷达
-var _shadow: SkyState
+# 集合预报（5 条带初值噪声的真实 RK4 推演轨道）与单恒星稳定态追踪
+var obs_noise_scale: float = 1.0          # 由观星台 / 测温 / 轨道超算共同降低（1.0 -> 0.04）
+var forecast_focus: String = "balanced"   # balanced | short_precise | long_coarse
+var single_star_stable_days: float = 0.0
+var single_star_victory_ready: bool = false
+
+var _ensemble: Array[SkyState] = []
 var _forecast_day := PackedInt32Array()
 var _forecast_temp := PackedFloat32Array()
+var _forecast_temp_min := PackedFloat32Array()
+var _forecast_temp_max := PackedFloat32Array()
+var _forecast_spread := PackedFloat32Array()
 var _forecast_rad := PackedFloat32Array()
 var _forecast_light := PackedFloat32Array()
 var _forecast_tide := PackedFloat32Array()
-var _forecast_min_dist := PackedFloat32Array()
 var _forecast_chaotic := PackedByteArray()
-var _forecast_pos := PackedVector3Array()
+var _forecast_planet_tracks: Array = []   # 5 × PackedVector3Array（母星集合概率扇面）
+var _forecast_star_tracks: Array = []     # 3 × PackedVector3Array（恒星均值轨）
+var _forecast_reliable_min: int = 0
+var _forecast_reliable_max: int = 0
 var _forecast_catastrophe_day: int = -1
 var _forecast_catastrophe: String = ""
 var _forecast_catastrophe_star: String = ""
@@ -428,6 +446,8 @@ func _advance(p_state: SkyState, p_use_engine: bool, p_use_defenses: bool, p_rec
 	var eff_flux := _compute_effective_flux(p_state, p_use_defenses)
 	var t_eq := equilibrium_temperature(eff_flux)
 	p_state.temperature += (t_eq - p_state.temperature) * _thermal_alpha
+	if p_record_events and p_state == live:
+		_update_single_star_stability()
 
 
 func _rk4(p_state: SkyState, p_thrust: Vector3) -> void:
@@ -895,18 +915,89 @@ func _is_syzygy() -> bool:
 
 func get_bodies_snapshot() -> Array:
 	var result: Array = []
+	var ppos: Vector3 = live.pos[PLANET_INDEX]
 	for index in 4:
+		var is_p := index == PLANET_INDEX
+		var m_solar := maxf(0.2, float(live.masses[index]) / 1000.0)
+		var r_km := PLANET_RADIUS_KM if is_p else SOLAR_RADIUS_KM * pow(m_solar, 0.8)
+		var dist_sim := maxf(0.1, ppos.distance_to(live.pos[index]))
+		var dist_au := 0.0 if is_p else dist_sim / maxf(1.0, semi_major)
+		var temp_k := 290.0 if is_p else clampf(5780.0 * pow(m_solar, 0.55) * (1.35 if live.masses[index] > 1350.0 else 1.0), 2800.0, 22000.0)
+		var ang_deg := 0.0 if is_p else rad_to_deg(2.0 * atan(r_km / maxf(1.0, dist_au * AU_KM)))
+		# 真实天文比例半径（换算至与 pos 相同的 AU 坐标系：1 AU = semi_major）
+		var real_r_sim := (r_km / AU_KM) * semi_major
 		result.append({
 			"name": live.names[index],
 			"position": live.pos[index],
 			"velocity": live.vel[index],
 			"mass": live.masses[index],
 			"radius": live.radii[index],
+			"radius_km": r_km,
+			"real_radius_sim": real_r_sim,
+			"dist_au": dist_au,
+			"temp_k": temp_k,
+			"angular_deg": ang_deg,
 			"color": live.colors[index],
-			"is_planet": index == PLANET_INDEX,
+			"is_planet": is_p,
 			"alive": live.alive[index],
 		})
 	return result
+
+
+## 根据恒星黑体有效温度拆分四波段电磁波频谱权重（IR / VIS / UV / Xγ），并转换至自转后的母星体坐标系。
+static func spectrum_bands_for_temp(p_temp_k: float) -> Dictionary:
+	var t := clampf(p_temp_k, 2600.0, 25000.0)
+	var u := clampf((t - 3000.0) / 11000.0, 0.0, 1.0)
+	var ir := clampf(0.74 - 0.52 * u, 0.14, 0.78)
+	var uv := clampf(0.015 + 0.36 * u * u, 0.01, 0.44)
+	var xray := clampf(0.0002 + 0.014 * pow(u, 3.0), 0.0001, 0.03)
+	var vis := maxf(0.10, 1.0 - ir - uv - xray)
+	var s := ir + vis + uv + xray
+	return {"ir": ir / s, "vis": vis / s, "uv": uv / s, "x": xray / s}
+
+
+func get_star_em_sources(p_rotation_deg: float) -> Array:
+	var out: Array = []
+	if live == null:
+		return out
+	var planet: Vector3 = live.pos[PLANET_INDEX]
+	var spin_rad := deg_to_rad(p_rotation_deg)
+	var cos_r := cos(spin_rad)
+	var sin_r := sin(spin_rad)
+	for index in 3:
+		if not live.alive[index]:
+			continue
+		var rel: Vector3 = live.pos[index] - planet
+		var dist_sim := maxf(1.0, rel.length())
+		var world_dir := rel / dist_sim
+		# 旋转至星球表面固连坐标系（实现真实自转昼夜更替）
+		var body_dir := Vector3(
+			world_dir.x * cos_r - world_dir.z * sin_r,
+			world_dir.y,
+			world_dir.x * sin_r + world_dir.z * cos_r
+		).normalized()
+		var m_solar := maxf(0.2, float(live.masses[index]) / 1000.0)
+		var temp_k := clampf(5780.0 * pow(m_solar, 0.55) * (1.35 if live.masses[index] > 1350.0 else 1.0), 2800.0, 22000.0)
+		var bands := spectrum_bands_for_temp(temp_k)
+		var lum := _star_luminosity(live.masses[index])
+		var dist_au := dist_sim / maxf(1.0, semi_major)
+		var flux_wm2 := SOLAR_CONSTANT_WM2 * (lum / maxf(0.01, flux_reference)) / maxf(0.01, dist_au * dist_au)
+		var r_km := SOLAR_RADIUS_KM * pow(m_solar, 0.8)
+		out.append({
+			"index": index,
+			"name": live.names[index],
+			"dir": body_dir,
+			"dist_au": dist_au,
+			"radius_km": r_km,
+			"temp_k": temp_k,
+			"angular_deg": rad_to_deg(2.0 * atan(r_km / maxf(1.0, dist_au * AU_KM))),
+			"flux_wm2": flux_wm2,
+			"ir_frac": float(bands["ir"]),
+			"vis_frac": float(bands["vis"]),
+			"uv_frac": float(bands["uv"]),
+			"x_frac": float(bands["x"]),
+		})
+	return out
 
 
 ## 行星相对存活恒星质心的轨道量。
@@ -1130,20 +1221,94 @@ func _simulate_preview(p_mode: String, p_engine_units: float, p_max_days: int) -
 	}
 
 
-# ── 预报缓冲与天体危机雷达 ───────────────────────────
+# ── 集合预报（5 条真实噪声轨 + 概率发散扇面 + 算力逼近） ─────────
+
+func set_forecast_config(p_obs_noise_scale: float, p_focus: String = "") -> void:
+	var ns := clampf(p_obs_noise_scale, 0.03, 1.5)
+	var fc := p_focus if p_focus in FORECAST_FOCUS_MODES else forecast_focus
+	if absf(ns - obs_noise_scale) > 0.04 or fc != forecast_focus:
+		obs_noise_scale = ns
+		forecast_focus = fc
+		invalidate_forecast()
+
+
+func _effective_noise_and_horizon() -> Dictionary:
+	match forecast_focus:
+		"short_precise":
+			return {"noise": obs_noise_scale * 0.45, "horizon": 110}
+		"long_coarse":
+			return {"noise": obs_noise_scale * 1.45, "horizon": FORECAST_MAX_DAYS}
+	return {"noise": obs_noise_scale, "horizon": 220}
+
+
+func _update_single_star_stability() -> void:
+	if live == null or not live.catastrophe.is_empty():
+		single_star_stable_days = 0.0
+		return
+	if live.phase != PHASE_CHAOTIC:
+		single_star_stable_days = 0.0
+		return
+	# 计算留在星系引力范围内的有效恒星数（剔除已融合或被甩飞至深空的恒星）
+	var bound_stars := 0
+	var planet_pos: Vector3 = live.pos[PLANET_INDEX]
+	for i in 3:
+		if not live.alive[i]:
+			continue
+		if live.pos[i].distance_to(planet_pos) < STAR_EJECTED_DISTANCE:
+			bound_stars += 1
+	var climate := get_climate()
+	var om := _orbit_metrics_of(live)
+	if bound_stars == 1 and float(om["specific_energy"]) < 0.0 and float(climate["severity"]) < 0.85:
+		single_star_stable_days += PHYS_DT
+		if single_star_stable_days >= SINGLE_STAR_STABLE_REQUIRED_DAYS:
+			single_star_victory_ready = true
+	else:
+		single_star_stable_days = maxf(0.0, single_star_stable_days - PHYS_DT * 2.0)
+
 
 func invalidate_forecast() -> void:
 	if live == null:
 		return
-	_shadow = live.copy()
+	_ensemble.clear()
+	var cfg := _effective_noise_and_horizon()
+	var nscale := float(cfg["noise"])
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash([universe_seed, star_system_seed, live.step / STEPS_PER_DAY, forecast_focus])
+	for k in ENSEMBLE_COUNT:
+		var st := live.copy()
+		# 给全部 5 条预报轨施加真实观测初值扰动（绝不偷看零误差真实未来！）
+		var pos_sigma := 0.35 * nscale * (0.6 + 0.28 * float(k))
+		var vel_sigma := 0.018 * nscale * (0.6 + 0.28 * float(k))
+		for bi in 4:
+			if not st.alive[bi]:
+				continue
+			st.pos[bi] += Vector3(
+				rng.randf_range(-pos_sigma, pos_sigma),
+				rng.randf_range(-pos_sigma, pos_sigma) * 0.5,
+				rng.randf_range(-pos_sigma, pos_sigma)
+			)
+			st.vel[bi] += Vector3(
+				rng.randf_range(-vel_sigma, vel_sigma),
+				rng.randf_range(-vel_sigma, vel_sigma) * 0.5,
+				rng.randf_range(-vel_sigma, vel_sigma)
+			)
+		_ensemble.append(st)
+
 	_forecast_day = PackedInt32Array()
 	_forecast_temp = PackedFloat32Array()
+	_forecast_temp_min = PackedFloat32Array()
+	_forecast_temp_max = PackedFloat32Array()
+	_forecast_spread = PackedFloat32Array()
 	_forecast_rad = PackedFloat32Array()
 	_forecast_light = PackedFloat32Array()
 	_forecast_tide = PackedFloat32Array()
-	_forecast_min_dist = PackedFloat32Array()
 	_forecast_chaotic = PackedByteArray()
-	_forecast_pos = PackedVector3Array()
+	_forecast_planet_tracks = []
+	for _k in ENSEMBLE_COUNT:
+		_forecast_planet_tracks.append(PackedVector3Array())
+	_forecast_star_tracks = [PackedVector3Array(), PackedVector3Array(), PackedVector3Array()]
+	_forecast_reliable_min = 0
+	_forecast_reliable_max = 0
 	_forecast_catastrophe_day = -1
 	_forecast_catastrophe = ""
 	_forecast_catastrophe_star = ""
@@ -1153,52 +1318,113 @@ func invalidate_forecast() -> void:
 	_forecast_ejection_day = -1
 
 
-## 让影子状态继续向前推进，最多 p_budget_steps 步。
+## 推进 5 条集合预报轨道，每步真跑四体 RK4 并统计发散半径与模糊可信窗口。
 func extend_forecast(p_budget_steps: int) -> void:
-	if _shadow == null:
+	if _ensemble.is_empty():
 		invalidate_forecast()
-	var target_step := live.step + FORECAST_MAX_DAYS * STEPS_PER_DAY
-	var budget := p_budget_steps
-	var prev_mergers := _shadow.merger_count
-	var prev_flares := _shadow.flare_count
-	while budget > 0 and _shadow.step < target_step and _shadow.catastrophe.is_empty():
-		_advance(_shadow, true, true, false)
+	if _ensemble.is_empty():
+		return
+	var cfg := _effective_noise_and_horizon()
+	var horizon_days := int(cfg["horizon"])
+	var target_step := live.step + horizon_days * STEPS_PER_DAY
+	var budget := maxi(1, p_budget_steps / ENSEMBLE_COUNT)
+	while budget > 0 and _ensemble[0].step < target_step:
+		var any_alive := false
+		for k in ENSEMBLE_COUNT:
+			var st: SkyState = _ensemble[k]
+			if st.catastrophe.is_empty():
+				var prev_m := st.merger_count
+				var prev_f := st.flare_count
+				_advance(st, true, true, false)
+				any_alive = true
+				if _forecast_merger_day < 0 and st.merger_count > prev_m:
+					_forecast_merger_day = int(ceil(float(st.step) / STEPS_PER_DAY))
+					if not st.nova_waves.is_empty():
+						_forecast_merger_label = str(st.nova_waves[-1].get("label", "恒星正面融合"))
+				if _forecast_flare_day < 0 and st.flare_count > prev_f:
+					_forecast_flare_day = int(ceil(float(st.step) / STEPS_PER_DAY))
+				if not st.catastrophe.is_empty() and _forecast_catastrophe_day < 0:
+					_forecast_catastrophe = st.catastrophe
+					_forecast_catastrophe_star = st.catastrophe_star
+					_forecast_catastrophe_day = int(ceil(float(st.step) / STEPS_PER_DAY))
+			else:
+				st.step += 1
 		budget -= 1
-		if _forecast_merger_day < 0 and _shadow.merger_count > prev_mergers:
-			_forecast_merger_day = int(ceil(float(_shadow.step) / STEPS_PER_DAY))
-			if not _shadow.nova_waves.is_empty():
-				_forecast_merger_label = str(_shadow.nova_waves[-1].get("label", "恒星正面融合"))
-			prev_mergers = _shadow.merger_count
-		if _forecast_flare_day < 0 and _shadow.flare_count > prev_flares:
-			_forecast_flare_day = int(ceil(float(_shadow.step) / STEPS_PER_DAY))
-			prev_flares = _shadow.flare_count
-		if _shadow.step % STEPS_PER_DAY == 0:
-			var fday := _shadow.step / STEPS_PER_DAY
+		if not any_alive:
+			break
+		if _ensemble[0].step % STEPS_PER_DAY == 0:
+			var fday := _ensemble[0].step / STEPS_PER_DAY
+			var t_sum := 0.0
+			var t_min := 9999.0
+			var t_max := -9999.0
+			var r_sum := 0.0
+			var l_sum := 0.0
+			var td_sum := 0.0
+			var ch_flag := 0
+			var p_mean := Vector3.ZERO
+			for k in ENSEMBLE_COUNT:
+				var st: SkyState = _ensemble[k]
+				t_sum += st.temperature
+				t_min = minf(t_min, st.temperature)
+				t_max = maxf(t_max, st.temperature)
+				r_sum += _compute_effective_radiation(st, true)
+				l_sum += clampf(_compute_effective_flux(st, true), 0.0, 4.0)
+				td_sum += _compute_tide(st)
+				if st.phase == PHASE_CHAOTIC:
+					ch_flag = 1
+				var pp := st.pos[PLANET_INDEX]
+				p_mean += pp
+				var pt_arr: PackedVector3Array = _forecast_planet_tracks[k]
+				pt_arr.append(pp)
+				_forecast_planet_tracks[k] = pt_arr
+				if _forecast_ejection_day < 0 and st.catastrophe.is_empty():
+					var om := _orbit_metrics_of(st)
+					if bool(om["can_interstellar_jump"]):
+						_forecast_ejection_day = fday
+			p_mean /= float(ENSEMBLE_COUNT)
+			var pos_spread := 0.0
+			for k in ENSEMBLE_COUNT:
+				pos_spread = maxf(pos_spread, _ensemble[k].pos[PLANET_INDEX].distance_to(p_mean))
+			for si in 3:
+				var sp := Vector3.ZERO
+				for k in ENSEMBLE_COUNT:
+					sp += _ensemble[k].pos[si]
+				var st_arr: PackedVector3Array = _forecast_star_tracks[si]
+				st_arr.append(sp / float(ENSEMBLE_COUNT))
+				_forecast_star_tracks[si] = st_arr
+
+			var temp_spread := t_max - t_min
+			var combined_spread := maxf(temp_spread / 12.0, pos_spread / 28.0)
 			_forecast_day.append(fday)
-			_forecast_temp.append(_shadow.temperature)
-			_forecast_rad.append(_compute_effective_radiation(_shadow, true))
-			_forecast_light.append(clampf(_compute_effective_flux(_shadow, true), 0.0, 4.0))
-			_forecast_tide.append(_compute_tide(_shadow))
-			var nearest := INF
-			for index in 3:
-				if _shadow.alive[index]:
-					nearest = minf(nearest, _shadow.pos[PLANET_INDEX].distance_to(_shadow.pos[index]))
-			_forecast_min_dist.append(nearest)
-			_forecast_chaotic.append(1 if _shadow.phase == PHASE_CHAOTIC else 0)
-			for index in 4:
-				_forecast_pos.append(_shadow.pos[index])
-			if _forecast_ejection_day < 0:
-				var om := _orbit_metrics_of(_shadow)
-				if bool(om["can_interstellar_jump"]):
-					_forecast_ejection_day = fday
-		if not _shadow.catastrophe.is_empty():
-			_forecast_catastrophe = _shadow.catastrophe
-			_forecast_catastrophe_star = _shadow.catastrophe_star
-			_forecast_catastrophe_day = int(ceil(float(_shadow.step) / STEPS_PER_DAY))
+			_forecast_temp.append(t_sum / float(ENSEMBLE_COUNT))
+			_forecast_temp_min.append(t_min)
+			_forecast_temp_max.append(t_max)
+			_forecast_spread.append(combined_spread)
+			_forecast_rad.append(r_sum / float(ENSEMBLE_COUNT))
+			_forecast_light.append(l_sum / float(ENSEMBLE_COUNT))
+			_forecast_tide.append(td_sum / float(ENSEMBLE_COUNT))
+			_forecast_chaotic.append(ch_flag)
+			_recompute_reliable_window()
+
+
+func _recompute_reliable_window() -> void:
+	var n := _forecast_spread.size()
+	if n == 0:
+		_forecast_reliable_min = 0
+		_forecast_reliable_max = 0
+		return
+	var div_day := n
+	for i in n:
+		if _forecast_spread[i] >= 1.0:
+			div_day = i
+			break
+	# 给玩家模糊可信区间，绝不暴露确切失效日
+	_forecast_reliable_min = maxi(3, int(roundf(float(div_day) * 0.72)))
+	_forecast_reliable_max = maxi(_forecast_reliable_min + 4, int(roundf(float(div_day) * 1.18)))
 
 
 func fill_forecast_now() -> void:
-	extend_forecast(FORECAST_MAX_DAYS * STEPS_PER_DAY + STEPS_PER_DAY)
+	extend_forecast(FORECAST_MAX_DAYS * STEPS_PER_DAY * ENSEMBLE_COUNT + STEPS_PER_DAY)
 
 
 func _drop_past_forecast() -> void:
@@ -1209,12 +1435,18 @@ func _drop_past_forecast() -> void:
 	if drop > 0:
 		_forecast_day = _forecast_day.slice(drop)
 		_forecast_temp = _forecast_temp.slice(drop)
+		_forecast_temp_min = _forecast_temp_min.slice(drop)
+		_forecast_temp_max = _forecast_temp_max.slice(drop)
+		_forecast_spread = _forecast_spread.slice(drop)
 		_forecast_rad = _forecast_rad.slice(drop)
 		_forecast_light = _forecast_light.slice(drop)
 		_forecast_tide = _forecast_tide.slice(drop)
-		_forecast_min_dist = _forecast_min_dist.slice(drop)
 		_forecast_chaotic = _forecast_chaotic.slice(drop)
-		_forecast_pos = _forecast_pos.slice(drop * 4)
+		for k in ENSEMBLE_COUNT:
+			_forecast_planet_tracks[k] = (_forecast_planet_tracks[k] as PackedVector3Array).slice(drop)
+		for si in 3:
+			_forecast_star_tracks[si] = (_forecast_star_tracks[si] as PackedVector3Array).slice(drop)
+		_recompute_reliable_window()
 	if _forecast_merger_day >= 0 and _forecast_merger_day <= today:
 		_forecast_merger_day = -1
 		_forecast_merger_label = ""
@@ -1224,11 +1456,14 @@ func _drop_past_forecast() -> void:
 		_forecast_ejection_day = -1
 
 
-## 返回从明天起至多 p_horizon_days 天的预报与天体危机雷达。
-func get_forecast(p_horizon_days: int) -> Dictionary:
+## 返回集合预报：包含均值温度、上下包络、发散度与模糊可信区间（绝不截断上帝视角）。
+func get_forecast(p_horizon_days: int = FORECAST_MAX_DAYS) -> Dictionary:
 	var count := mini(maxi(0, p_horizon_days), _forecast_day.size())
 	var days: Array[int] = []
 	var temps: Array[float] = []
+	var t_mins: Array[float] = []
+	var t_maxs: Array[float] = []
+	var spreads: Array[float] = []
 	var rads: Array[float] = []
 	var lights: Array[float] = []
 	var tides: Array[float] = []
@@ -1237,28 +1472,40 @@ func get_forecast(p_horizon_days: int) -> Dictionary:
 	for index in count:
 		days.append(_forecast_day[index])
 		temps.append(_forecast_temp[index])
+		t_mins.append(_forecast_temp_min[index])
+		t_maxs.append(_forecast_temp_max[index])
+		spreads.append(_forecast_spread[index])
 		rads.append(_forecast_rad[index])
 		lights.append(_forecast_light[index])
 		tides.append(_forecast_tide[index])
 		severities.append(float(severity_of(_forecast_temp[index], _forecast_rad[index])["severity"]))
 		chaotic.append(_forecast_chaotic[index] == 1)
 
-	var max_day := int(floor(get_day())) + p_horizon_days
+	var max_day := int(floor(get_day())) + count
 	var cat_day := _forecast_catastrophe_day if (_forecast_catastrophe_day >= 0 and _forecast_catastrophe_day <= max_day) else -1
 	var mer_day := _forecast_merger_day if (_forecast_merger_day >= 0 and _forecast_merger_day <= max_day) else -1
 	var flr_day := _forecast_flare_day if (_forecast_flare_day >= 0 and _forecast_flare_day <= max_day) else -1
 	var ej_day := _forecast_ejection_day if (_forecast_ejection_day >= 0 and _forecast_ejection_day <= max_day) else -1
+	var rel_txt := "约 %d~%d 天内较可靠" % [_forecast_reliable_min, _forecast_reliable_max] if count > 0 else "观测不足"
 
 	return {
-		"horizon": p_horizon_days,
+		"horizon": count,
 		"days": days,
 		"temperatures": temps,
+		"temp_mins": t_mins,
+		"temp_maxs": t_maxs,
+		"spreads": spreads,
 		"radiations": rads,
 		"lights": lights,
 		"tides": tides,
 		"severities": severities,
 		"chaotic": chaotic,
 		"available": count,
+		"reliable_min_days": _forecast_reliable_min,
+		"reliable_max_days": _forecast_reliable_max,
+		"reliable_text": rel_txt,
+		"focus": forecast_focus,
+		"obs_noise": obs_noise_scale,
 		"catastrophe": _forecast_catastrophe if cat_day >= 0 else "",
 		"catastrophe_star": _forecast_catastrophe_star if cat_day >= 0 else "",
 		"catastrophe_day": cat_day,
@@ -1269,17 +1516,28 @@ func get_forecast(p_horizon_days: int) -> Dictionary:
 	}
 
 
-## 预报范围内的天体轨迹（星图使用，含当前发动机推力）。返回 4 条 PackedVector3Array。
+## 返回 3D 星图所需的集合概率扇面：{stars: [3×PackedVector3Array], planet_fan: [5×PackedVector3Array]}。
+func get_ensemble_trajectories(p_max_days: int = 220) -> Dictionary:
+	var count := mini(maxi(0, p_max_days), _forecast_day.size())
+	var stars_out: Array = []
+	for si in 3:
+		if live != null and live.alive[si] and si < _forecast_star_tracks.size():
+			stars_out.append((_forecast_star_tracks[si] as PackedVector3Array).slice(0, count))
+		else:
+			stars_out.append(PackedVector3Array())
+	var fan_out: Array = []
+	for k in _forecast_planet_tracks.size():
+		fan_out.append((_forecast_planet_tracks[k] as PackedVector3Array).slice(0, count))
+	return {"stars": stars_out, "planet_fan": fan_out}
+
+
 func get_forecast_trajectories(p_horizon_days: int) -> Array:
-	var count := mini(maxi(0, p_horizon_days), _forecast_day.size())
-	var tracks: Array = []
-	for body in 4:
-		var track := PackedVector3Array()
-		if live != null and live.alive[body]:
-			for index in count:
-				track.append(_forecast_pos[index * 4 + body])
-		tracks.append(track)
-	return tracks
+	var ens := get_ensemble_trajectories(p_horizon_days)
+	var out: Array = []
+	for si in 3:
+		out.append(ens["stars"][si])
+	out.append(ens["planet_fan"][0] if not (ens["planet_fan"] as Array).is_empty() else PackedVector3Array())
+	return out
 
 
 ## 返回无发动机干预时的母星自然预测轨迹（用于星图上“红线自然宿命 vs 青线变轨”对比）。
@@ -1349,6 +1607,10 @@ func get_state() -> Dictionary:
 		"mirror_mode": mirror_mode,
 		"mirror_strength": mirror_strength,
 		"shield_strength": shield_strength,
+		"obs_noise_scale": obs_noise_scale,
+		"forecast_focus": forecast_focus,
+		"single_star_stable_days": single_star_stable_days,
+		"single_star_victory_ready": single_star_victory_ready,
 	}
 
 
@@ -1398,6 +1660,10 @@ func load_state(p_state: Dictionary) -> bool:
 	mirror_mode = str(p_state.get("mirror_mode", "off"))
 	mirror_strength = float(p_state.get("mirror_strength", 0.0))
 	shield_strength = float(p_state.get("shield_strength", 0.0))
+	obs_noise_scale = float(p_state.get("obs_noise_scale", 1.0))
+	forecast_focus = str(p_state.get("forecast_focus", "balanced"))
+	single_star_stable_days = float(p_state.get("single_star_stable_days", 0.0))
+	single_star_victory_ready = bool(p_state.get("single_star_victory_ready", false))
 	invalidate_forecast()
 	return true
 

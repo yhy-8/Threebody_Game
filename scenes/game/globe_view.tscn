@@ -74,5 +74,5 @@ unique_name_in_owner = true
 [node name="Camera3D" type="Camera3D" parent="ViewportContainer/SubViewport/World3D"]
 unique_name_in_owner = true
 fov = 44.0
-near = 0.2
-far = 600.0
+near = 0.25
+far = 3600.0
