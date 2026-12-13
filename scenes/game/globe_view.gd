@@ -1,10 +1,9 @@
 extends Control
-## 第一版 3D Cube-Sphere 写实星球与区域锁定微操视图：
-## - 星球半径 PLANET_RADIUS = 100.0，承载 1,350 块 32×32（150 区域，138 万格）超大壮观尺度；
-## - 支持无极缩放：从全球轨道视角（距球心 360）直潜地表街区级微操（离地高度仅 2.5 单位！）；
-## - 支持选择并锁定任意 96×96（9 块 32×32）区域：切入局部切平面微操镜头（WASD/右键平移 + 滚轮无极缩放 + Q/E 俯仰），
-##   近距离自动浮现 32×32 区块边界与 1×1 精密网格；
-## - 1,350 块 32×32 动态气候外观贴图（实时每块覆冰/干旱焦灼/降雨云层/夜面灯光）+ 真实角直径天空恒星。
+## 第一版 3D Cube-Sphere 超巨写实星球与区域锁定微操视图：
+## - 星球半径 PLANET_RADIUS = 1000.0，承载 6,534 块 128×128 气候区块（726 大区，1.07 亿格！）超大壮观尺度；
+## - 支持无极缩放：从全球轨道视角（距地表 2,800）直潜地表街区级微操（离地高度仅 2.0 单位！），动态调节近远裁面零 Z-fighting；
+## - 区域锁定局部高精度曲面补丁（毫米级曲率贴合），杜绝高半径球面建筑悬空；
+## - 真实四邻域自动连通 3D 工业路网与管廊（带混凝土路缘石/车道线/交叉口的沥青道路 + 立体架空输水/调温管道 + 铁塔架空电网 + 光纤通信廊道）。
 
 signal tile_hovered(tile_id: int)
 signal tile_clicked(tile_id: int)
@@ -17,11 +16,12 @@ signal empty_clicked()
 const CubeSphereMapScript = preload("res://scripts/sim/cube_sphere_map.gd")
 const BuildingModelsScript = preload("res://scripts/rendering/building_models.gd")
 
-const PLANET_RADIUS := 100.0
-const SKY_RADIUS := 1800.0
-const MIN_ALTITUDE := 2.4      # 可贴近地表 2.4 单位，清晰微操 1×1 网格与道路管道！
-const DEFAULT_ALTITUDE := 135.0
-const MAX_ALTITUDE := 260.0
+const PLANET_RADIUS := 1000.0
+const SKY_RADIUS := 18000.0
+const MIN_ALTITUDE := 2.0
+const DEFAULT_ALTITUDE := 1320.0
+const MAX_ALTITUDE := 2800.0
+const REGION_PAN_LIMIT := 72.0  # 覆盖 384×384 巨型大区（宽约 143 世界单位）
 const DRAG_THRESHOLD_PX := 6.0
 
 const PLANET_SHADER_CODE := """
@@ -32,11 +32,11 @@ uniform sampler2D albedo_tex : source_color, filter_linear;
 uniform sampler2D climate_tex : filter_linear;
 uniform float s_rad = 0.0;
 uniform float anim_time = 0.0;
-uniform float cam_alt = 135.0;
+uniform float cam_alt = 1320.0;
 uniform float region_locked = 0.0;
 uniform int hover_valid = 0;
 uniform vec3 hover_dir = vec3(0.0, 1.0, 0.0);
-uniform float hover_radius_deg = 0.45;
+uniform float hover_radius_deg = 0.08;
 
 varying vec3 v_dir;
 
@@ -80,7 +80,7 @@ float fbm3(vec3 p) {
 
 float grid_line(vec2 coord, float thickness) {
 	vec2 f = abs(fract(coord - 0.5) - 0.5);
-	vec2 df = max(fwidth(coord), vec2(0.0005));
+	vec2 df = max(fwidth(coord), vec2(0.0002));
 	vec2 line = smoothstep(df * (thickness + 0.8), df * max(0.25, thickness - 0.5), f);
 	return max(line.x, line.y);
 }
@@ -104,36 +104,35 @@ void fragment() {
 	float city_v = clim.a;
 	float is_ocean = smoothstep(0.015, 0.065, base.b - base.r);
 
-	// 0. 3D 球面无接缝微地形细节（全球清晰 + 贴地 2.4 单位微操零马赛克）
-	float macro_n = fbm3(d * 24.0);
-	float micro_n = fbm3(d * 180.0);
-	float detail_k = mix(0.86, 1.15, macro_n * 0.65 + micro_n * 0.35);
+	// 0. 多尺度 3D 球面无接缝微地形（全球轨道至贴地 2.0 单位微操均自然细腻）
+	float macro_n = fbm3(d * 28.0);
+	float mid_n = fbm3(d * 220.0);
+	float micro_n = fbm3(d * 1800.0);
+	float detail_k = mix(0.84, 1.16, macro_n * 0.45 + mid_n * 0.35 + micro_n * 0.20);
 	vec3 land_tex = base * detail_k;
-	// 海洋微浪纹
-	vec3 sea_tex = base * mix(0.92, 1.08, fbm3(d * 65.0 + vec3(anim_time * 0.03, 0.0, -anim_time * 0.02)));
+	vec3 sea_tex = base * mix(0.92, 1.08, fbm3(d * 90.0 + vec3(anim_time * 0.03, 0.0, -anim_time * 0.02)));
 	base = mix(land_tex, sea_tex, is_ocean);
 
-	// 1. 逐 32×32 区块真实覆冰与积雪
-	float snow_noise = clamp(ice_v + (macro_n - 0.45) * 0.25, 0.0, 1.0);
+	// 1. 逐 128×128 气候区块真实覆冰与积雪
+	float snow_noise = clamp(ice_v + (macro_n - 0.45) * 0.24, 0.0, 1.0);
 	vec3 snow_col = mix(vec3(0.75, 0.83, 0.91), vec3(0.93, 0.96, 1.0), snow_noise);
 	base = mix(base, snow_col, smoothstep(0.10, 0.72, snow_noise) * 0.90);
 
-	// 2. 逐 32×32 区块真实酷热干旱焦灼
+	// 2. 逐 128×128 气候区块真实酷热干旱焦灼
 	vec3 parched = mix(base, vec3(0.54, 0.28, 0.12) * mix(0.85, 1.15, micro_n), heat_v * 0.75);
 	vec3 boiled_sea = mix(base, vec3(0.06, 0.11, 0.17), heat_v * 0.55);
 	base = mix(parched, boiled_sea, is_ocean);
 
-	// 3. 写实行星大气云带（远景壮观云系，近景微操时自动淡出免遮挡建筑）
-	float cloud_fade = smoothstep(14.0, 48.0, cam_alt);
+	// 3. 写实行星大气云带（远景壮观，进入中低空微操自动淡出）
+	float cloud_fade = smoothstep(90.0, 420.0, cam_alt);
 	vec3 wind_p = vec3(d.x * 5.2 + anim_time * 0.008, d.y * 8.4, d.z * 5.2 - anim_time * 0.006);
 	float swirl = fbm3(wind_p + vec3(fbm3(wind_p * 1.8) * 0.9));
 	float global_cloud = smoothstep(0.52, 0.82, swirl) * (0.28 + 0.55 * cloud_v);
 	float c_mask = clamp(global_cloud * cloud_fade, 0.0, 0.74);
-	// 淡云投影增强立体纵深感
 	base *= (1.0 - c_mask * 0.16);
 	base = mix(base, vec3(0.88, 0.91, 0.96), c_mask);
 
-	// 4. Cube-Sphere 硬件抗锯齿矢量网格（近距离微操浮现精密 1×1 地块与 32×32 区块线）
+	// 4. Cube-Sphere 硬件抗锯齿精密矢量网格（4224×4224 单格 + 33×33 气候块 128×128）
 	vec3 ad = abs(d);
 	vec2 f_uv;
 	if (ad.x >= ad.y && ad.x >= ad.z) {
@@ -144,13 +143,13 @@ void fragment() {
 		f_uv = vec2(d.x, d.y) / ad.z;
 	}
 	vec2 face01 = f_uv * 0.5 + 0.5;
-	float tile_grid_alpha = smoothstep(22.0, 7.5, cam_alt) * (0.28 + 0.24 * region_locked);
-	float g_tile = grid_line(face01 * 480.0, 0.75) * tile_grid_alpha * (1.0 - is_ocean * 0.65);
-	float g_block = grid_line(face01 * 15.0, 1.0) * smoothstep(70.0, 20.0, cam_alt) * (0.14 + 0.22 * region_locked);
+	float tile_grid_alpha = smoothstep(26.0, 7.0, cam_alt) * (0.16 + 0.18 * region_locked);
+	float g_tile = grid_line(face01 * 4224.0, 0.70) * tile_grid_alpha * (1.0 - is_ocean * 0.65);
+	float g_block = grid_line(face01 * 33.0, 1.0) * smoothstep(320.0, 65.0, cam_alt) * (0.12 + 0.24 * region_locked);
 
-	// 5. 自发光：极区电离辐射极光 + 文明城镇灯光 + 悬停环 + 微操精密网格
+	// 5. 自发光：极区电离辐射极光 + 宏观城镇星点灯火 + 悬停指示环 + 微操精密网格
 	vec3 emit = base * 0.045;
-	emit += vec3(0.32, 0.86, 1.0) * (g_tile * 0.35 + g_block * 0.42);
+	emit += vec3(0.32, 0.84, 1.0) * (g_tile * 0.28 + g_block * 0.36);
 	if (heat_v > 0.80) {
 		emit += vec3(0.95, 0.28, 0.06) * (heat_v - 0.80) * 1.4;
 	}
@@ -159,10 +158,9 @@ void fragment() {
 		float wave = 0.5 + 0.5 * sin(lon * 8.0 + anim_time * 1.4 + lat * 10.0);
 		emit += mix(vec3(0.18, 0.95, 0.62), vec3(0.64, 0.34, 1.0), wave) * band * wave * clamp(s_rad, 0.0, 1.5) * 0.68;
 	}
-	// 城镇灯火：仅在宏观轨道视角展现星点城市群灯火，贴地微操自动淡出绝不把地面染黄！
-	float city_macro = smoothstep(24.0, 72.0, cam_alt);
-	float city_dots = smoothstep(0.68, 0.88, noise3(d * 340.0)) * smoothstep(0.55, 0.82, noise3(d * 140.0));
-	emit += vec3(1.0, 0.82, 0.45) * city_v * city_dots * city_macro * 1.15;
+	float city_macro = smoothstep(140.0, 520.0, cam_alt);
+	float city_dots = smoothstep(0.68, 0.88, noise3(d * 680.0)) * smoothstep(0.55, 0.82, noise3(d * 240.0));
+	emit += vec3(1.0, 0.82, 0.45) * city_v * city_dots * city_macro * 1.2;
 
 	if (hover_valid != 0) {
 		float ang = degrees(acos(clamp(dot(d, normalize(hover_dir)), -1.0, 1.0)));
@@ -222,8 +220,9 @@ var _climate_tex: ImageTexture
 var _last_climate_ver: int = -1
 var _shield_mesh: MeshInstance3D
 var _shield_mat: ShaderMaterial
+var _region_patch_mesh: MeshInstance3D
 
-# 双模态无缝镜头：全球球面轨道模式 ↔ 区域锁定切平面微操模式（9 块 32×32 = 96×96 格）
+# 双模态无缝镜头：全球球面轨道 ↔ 区域锁定微操（9 块 128×128 = 384×384 格）
 var _locked_region_id: int = -1
 var _cam_yaw: float = 0.4
 var _cam_pitch: float = 0.32
@@ -234,15 +233,14 @@ var _target_alt: float = DEFAULT_ALTITUDE
 var _vel_yaw: float = 0.0
 var _vel_pitch: float = 0.0
 
-# 区域锁定微操镜头参数（局部切平面坐标）
 var _region_center_dir := Vector3.FORWARD
 var _region_right := Vector3.RIGHT
 var _region_up := Vector3.UP
-var _region_pan := Vector2.ZERO          # 区域内切平面平移（单位：世界长度，覆盖 ±17 覆盖整个 96×96 区域）
+var _region_pan := Vector2.ZERO
 var _region_target_pan := Vector2.ZERO
-var _region_tilt: float = 0.38           # 0.05(垂直俯视) ~ 1.15(低角仰望)
-var _region_target_tilt: float = 0.38
-var _region_rot: float = 0.0             # 区域平面旋转角
+var _region_tilt: float = 0.42
+var _region_target_tilt: float = 0.42
+var _region_rot: float = 0.0
 
 var _dragging: bool = false
 var _pointer_down: bool = false
@@ -260,6 +258,7 @@ var _shake_amp: float = 0.0
 var _building_nodes: Dictionary = {}
 var _building_items: Dictionary = {}
 var _conduit_mesh: MeshInstance3D
+var _conduit_glow_mesh: MeshInstance3D
 var _grid_mesh: MeshInstance3D
 var _unit_nodes: Array[Node3D] = []
 var _star_nodes: Array[Node3D] = []
@@ -285,15 +284,26 @@ func _ensure_initialized() -> void:
 	_setup_planet_meshes()
 	_setup_stars_and_lights()
 
+	# 立体受光 PBR 道路/路缘/管廊/铁塔网格
 	_conduit_mesh = MeshInstance3D.new()
-	_conduit_mesh.name = "ConduitsMesh"
+	_conduit_mesh.name = "ConduitsPBRMesh"
 	_conduit_mesh.mesh = ImmediateMesh.new()
 	var cmat := StandardMaterial3D.new()
-	cmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	cmat.vertex_color_use_as_albedo = true
-	cmat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	cmat.roughness = 0.56
+	cmat.metallic = 0.28
 	_conduit_mesh.material_override = cmat
 	%PlanetRoot.add_child(_conduit_mesh)
+
+	# 发光架空电缆/光缆节点网格
+	_conduit_glow_mesh = MeshInstance3D.new()
+	_conduit_glow_mesh.name = "ConduitsGlowMesh"
+	_conduit_glow_mesh.mesh = ImmediateMesh.new()
+	var cgmat := StandardMaterial3D.new()
+	cgmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	cgmat.vertex_color_use_as_albedo = true
+	_conduit_glow_mesh.material_override = cgmat
+	%PlanetRoot.add_child(_conduit_glow_mesh)
 
 	_grid_mesh = MeshInstance3D.new()
 	_grid_mesh.name = "RegionGridMesh"
@@ -314,7 +324,7 @@ func _process(p_delta: float) -> void:
 		_planet_mat.set_shader_parameter("anim_time", _anim_time)
 		_planet_mat.set_shader_parameter("cam_alt", _cam_alt)
 		_planet_mat.set_shader_parameter("region_locked", 1.0 if _locked_region_id >= 0 else 0.0)
-		_planet_mat.set_shader_parameter("hover_radius_deg", clampf(_cam_alt * 0.0085, 0.10, 0.85))
+		_planet_mat.set_shader_parameter("hover_radius_deg", clampf(_cam_alt * 0.00085, 0.012, 0.55))
 	if _shield_mat != null:
 		_shield_mat.set_shader_parameter("anim_time", _anim_time)
 	_handle_keyboard_pan(p_delta)
@@ -333,7 +343,7 @@ func setup(p_map: CubeSphereMapScript) -> void:
 	_map = p_map
 	if _map == null:
 		return
-	var albedo_img: Image = _map.generate_albedo_image(1024, 512)
+	var albedo_img: Image = _map.generate_albedo_image(1536, 768)
 	_planet_mat.set_shader_parameter("albedo_tex", ImageTexture.create_from_image(albedo_img))
 	_refresh_climate_texture({})
 	_rebuild_deposits()
@@ -371,8 +381,9 @@ func sync_world(p_buildings: Dictionary, p_net) -> void:
 		if existing == null:
 			var node := BuildingModelsScript.create(btype, bsize, false)
 			node.set_meta("building_id", bid)
-			var dir := CubeSphereMapScript.rect_center_dir(int(b["face"]), int(b["u"]), int(b["v"]), bsize)
-			node.transform = _surface_transform(dir)
+			var f := int(b["face"])
+			var dir := CubeSphereMapScript.rect_center_dir(f, int(b["u"]), int(b["v"]), bsize)
+			node.transform = _surface_transform_face(dir, f, -0.015)
 			%BuildingsRoot.add_child(node)
 			_building_nodes[bid] = node
 		BuildingModelsScript.update(_building_nodes[bid], b, bid == _selected_building_id, _anim_time)
@@ -383,11 +394,11 @@ func sync_world(p_buildings: Dictionary, p_net) -> void:
 			_building_nodes.erase(bid)
 
 	if p_net != null:
-		_rebuild_conduits(p_net)
+		_rebuild_conduits(p_net, GameState.sim.occupied_tiles if GameState.sim != null else {})
 		_rebuild_moving_units(p_net.moving_units)
 
 
-# ── 区域锁定微操视角（9 块 32×32 = 96×96 格） ────────────
+# ── 区域锁定微操视角（9 块 128×128 = 384×384 格） ──────────
 
 func is_region_locked() -> bool:
 	return _locked_region_id >= 0
@@ -404,27 +415,27 @@ func lock_region(p_region_id: int, p_initial_altitude: float = 18.0) -> void:
 	var reg: Dictionary = _map.regions[p_region_id]
 	var f := int(reg["face"])
 	_region_center_dir = (reg["dir"] as Vector3).normalized()
-	var ref_up := CubeSphereMapScript.FACE_UPS[f]
-	_region_right = ref_up.cross(_region_center_dir).normalized()
-	if _region_right.length_squared() < 0.01:
-		_region_right = Vector3.RIGHT
-	_region_up = _region_center_dir.cross(_region_right).normalized()
+	_region_right = (CubeSphereMapScript.FACE_RIGHTS[f] - _region_center_dir * CubeSphereMapScript.FACE_RIGHTS[f].dot(_region_center_dir)).normalized()
+	_region_up = (CubeSphereMapScript.FACE_UPS[f] - _region_center_dir * CubeSphereMapScript.FACE_UPS[f].dot(_region_center_dir)).normalized()
 	_region_pan = Vector2.ZERO
 	_region_target_pan = Vector2.ZERO
-	_region_target_tilt = 0.34
-	_target_alt = clampf(p_initial_altitude, MIN_ALTITUDE, 68.0)
+	_region_target_tilt = 0.44
+	_target_alt = clampf(p_initial_altitude, MIN_ALTITUDE, 240.0)
+	_rebuild_region_surface_patch(p_region_id)
 	_rebuild_region_grid(p_region_id)
 	region_lock_changed.emit(_locked_region_id)
 
 
-func lock_region_at_tile(p_tid: int, p_initial_altitude: float = 12.0) -> void:
+func lock_region_at_tile(p_tid: int, p_initial_altitude: float = 11.0) -> void:
 	var c := CubeSphereMapScript.id_to_tile(p_tid)
 	var rid := CubeSphereMapScript.region_id_of(c.x, c.y, c.z)
 	lock_region(rid, p_initial_altitude)
-	# 将区域平移中心精确对准目标地块
 	var target_dir := CubeSphereMapScript.tile_to_dir(c.x, c.y, c.z)
 	var local_v := (target_dir - _region_center_dir) * PLANET_RADIUS
-	_region_target_pan = Vector2(local_v.dot(_region_right), local_v.dot(_region_up))
+	_region_target_pan = Vector2(
+		clampf(local_v.dot(_region_right), -REGION_PAN_LIMIT, REGION_PAN_LIMIT),
+		clampf(local_v.dot(_region_up), -REGION_PAN_LIMIT, REGION_PAN_LIMIT)
+	)
 	_region_pan = _region_target_pan
 	_cam_alt = _target_alt
 	_region_tilt = _region_target_tilt
@@ -438,9 +449,66 @@ func unlock_region() -> void:
 	_locked_region_id = -1
 	_target_yaw = atan2(d.x, d.z)
 	_target_pitch = clampf(asin(clampf(d.y, -0.96, 0.96)), -1.38, 1.38)
-	_target_alt = maxf(_target_alt, 95.0)
+	_target_alt = maxf(_target_alt, 950.0)
 	(_grid_mesh.mesh as ImmediateMesh).clear_surfaces()
+	if _region_patch_mesh != null:
+		_region_patch_mesh.visible = false
 	region_lock_changed.emit(-1)
+
+
+## 构建毫米级曲率贴合的局部高精度地形曲面（48×48 格，曲率矢高误差仅 0.001 单位），杜绝大半径球面微操建筑悬空！
+func _rebuild_region_surface_patch(p_region_id: int) -> void:
+	if _map == null or p_region_id < 0 or p_region_id >= _map.regions.size():
+		return
+	var reg: Dictionary = _map.regions[p_region_id]
+	var f := int(reg["face"])
+	var u0 := float(int(reg["u0"])) - 48.0
+	var v0 := float(int(reg["v0"])) - 48.0
+	var span := float(CubeSphereMapScript.REGION_SIZE) + 96.0
+	var segs := 48
+	var fn := CubeSphereMapScript.FACE_NORMALS[f]
+	var fr := CubeSphereMapScript.FACE_RIGHTS[f]
+	var fu := CubeSphereMapScript.FACE_UPS[f]
+	var inv_fs := 2.0 / float(CubeSphereMapScript.FACE_SIZE)
+
+	var verts := PackedVector3Array()
+	var norms := PackedVector3Array()
+	var indices := PackedInt32Array()
+	var stride := segs + 1
+	verts.resize(stride * stride)
+	norms.resize(stride * stride)
+	for j in stride:
+		var sv := (v0 + span * (float(j) / float(segs))) * inv_fs - 1.0
+		var row_v := fn + fu * sv
+		for i in stride:
+			var su := (u0 + span * (float(i) / float(segs))) * inv_fs - 1.0
+			var d := (row_v + fr * su).normalized()
+			var idx := j * stride + i
+			norms[idx] = d
+			verts[idx] = d * PLANET_RADIUS
+
+	indices.resize(segs * segs * 6)
+	var k := 0
+	for j in segs:
+		for i in segs:
+			var a := j * stride + i
+			var b := a + 1
+			var c := a + stride
+			var d_i := c + 1
+			indices[k] = a; indices[k + 1] = c; indices[k + 2] = b
+			indices[k + 3] = b; indices[k + 4] = c; indices[k + 5] = d_i
+			k += 6
+
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = norms
+	arrays[Mesh.ARRAY_INDEX] = indices
+	var am := ArrayMesh.new()
+	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	_region_patch_mesh.mesh = am
+	_region_patch_mesh.material_override = _planet_mat
+	_region_patch_mesh.visible = true
 
 
 func _rebuild_region_grid(p_region_id: int) -> void:
@@ -452,15 +520,14 @@ func _rebuild_region_grid(p_region_id: int) -> void:
 	var f := int(reg["face"])
 	var u0 := int(reg["u0"])
 	var v0 := int(reg["v0"])
-	var lift := PLANET_RADIUS + 0.08
+	var lift := PLANET_RADIUS + 0.04
 
-	# 绘制 96×96 区域外边框（亮青色）+ 内部 9 块 32×32 分割线（淡青色）+ 8 格细网格
-	for step_u in range(0, CubeSphereMapScript.REGION_SIZE + 1, 8):
+	# 绘制 384×384 巨型大区外框（亮青）+ 9 块 128×128 气候区块分割线（淡青）
+	for step_u in range(0, CubeSphereMapScript.REGION_SIZE + 1, CubeSphereMapScript.BLOCK_SIZE):
 		var is_outer := step_u == 0 or step_u == CubeSphereMapScript.REGION_SIZE
-		var is_blk := step_u % CubeSphereMapScript.BLOCK_SIZE == 0
-		var col := Color(0.32, 0.96, 1.0, 0.85) if is_outer else (Color(0.38, 0.78, 1.0, 0.42) if is_blk else Color(0.55, 0.75, 0.92, 0.14))
+		var col := Color(0.30, 0.94, 1.0, 0.80) if is_outer else Color(0.36, 0.76, 0.98, 0.42)
 		mesh.surface_begin(Mesh.PRIMITIVE_LINE_STRIP)
-		for lv in range(0, CubeSphereMapScript.REGION_SIZE + 1, 4):
+		for lv in range(0, CubeSphereMapScript.REGION_SIZE + 1, 16):
 			var su := (float(u0 + step_u) / float(CubeSphereMapScript.FACE_SIZE)) * 2.0 - 1.0
 			var sv := (float(v0 + lv) / float(CubeSphereMapScript.FACE_SIZE)) * 2.0 - 1.0
 			var p := (CubeSphereMapScript.FACE_NORMALS[f] + CubeSphereMapScript.FACE_RIGHTS[f] * su + CubeSphereMapScript.FACE_UPS[f] * sv).normalized() * lift
@@ -468,12 +535,11 @@ func _rebuild_region_grid(p_region_id: int) -> void:
 			mesh.surface_add_vertex(p)
 		mesh.surface_end()
 
-	for step_v in range(0, CubeSphereMapScript.REGION_SIZE + 1, 8):
+	for step_v in range(0, CubeSphereMapScript.REGION_SIZE + 1, CubeSphereMapScript.BLOCK_SIZE):
 		var is_outer := step_v == 0 or step_v == CubeSphereMapScript.REGION_SIZE
-		var is_blk := step_v % CubeSphereMapScript.BLOCK_SIZE == 0
-		var col := Color(0.32, 0.96, 1.0, 0.85) if is_outer else (Color(0.38, 0.78, 1.0, 0.42) if is_blk else Color(0.55, 0.75, 0.92, 0.14))
+		var col := Color(0.30, 0.94, 1.0, 0.80) if is_outer else Color(0.36, 0.76, 0.98, 0.42)
 		mesh.surface_begin(Mesh.PRIMITIVE_LINE_STRIP)
-		for lu in range(0, CubeSphereMapScript.REGION_SIZE + 1, 4):
+		for lu in range(0, CubeSphereMapScript.REGION_SIZE + 1, 16):
 			var su := (float(u0 + lu) / float(CubeSphereMapScript.FACE_SIZE)) * 2.0 - 1.0
 			var sv := (float(v0 + step_v) / float(CubeSphereMapScript.FACE_SIZE)) * 2.0 - 1.0
 			var p := (CubeSphereMapScript.FACE_NORMALS[f] + CubeSphereMapScript.FACE_RIGHTS[f] * su + CubeSphereMapScript.FACE_UPS[f] * sv).normalized() * lift
@@ -482,51 +548,260 @@ func _rebuild_region_grid(p_region_id: int) -> void:
 		mesh.surface_end()
 
 
-# ── 线网、移动小建筑、天空写实角直径恒星 ────────────────
+# ── 四邻域自动连通 3D 工业路网与管廊系统 ────────────────────
 
-func _rebuild_conduits(p_net) -> void:
-	var mesh := _conduit_mesh.mesh as ImmediateMesh
-	mesh.clear_surfaces()
-	# 各线网具备独立车道宽度与偏置，保证同格重叠铺设（道路 + 水管 + 电网 + 调温 + 通信）全部同时清晰可见！
-	var styles := {
-		"road": {"col": Color(0.26, 0.30, 0.36), "w1": 0.46, "w2": 0.46, "off": 0.0, "lift": 0.045},
-		"pipe_water": {"col": Color(0.22, 0.78, 1.0), "w1": 0.46, "w2": 0.11, "off": -0.25, "lift": 0.070},
-		"pipe_thermal": {"col": Color(1.0, 0.42, 0.24), "w1": 0.46, "w2": 0.11, "off": 0.25, "lift": 0.075},
-		"power_line": {"col": Color(1.0, 0.86, 0.24), "w1": 0.46, "w2": 0.08, "off": -0.09, "lift": 0.082},
-		"comm_cable": {"col": Color(0.76, 0.50, 1.0), "w1": 0.46, "w2": 0.08, "off": 0.09, "lift": 0.088},
-	}
-	for cid in p_net.conduit_cells:
-		var layer: Dictionary = p_net.conduit_cells[cid]
-		if layer.is_empty():
-			continue
-		var st: Dictionary = styles.get(cid, {"col": Color.WHITE, "w1": 0.40, "w2": 0.40, "off": 0.0, "lift": 0.06})
-		var base_col: Color = st["col"]
-		var lift := float(st["lift"])
-		var w1_base := float(st["w1"])
-		var w2_base := float(st["w2"])
-		var off_base := float(st["off"])
-		mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+func _rebuild_conduits(p_net, p_occupied_tiles: Dictionary) -> void:
+	var pbr := _conduit_mesh.mesh as ImmediateMesh
+	var glow := _conduit_glow_mesh.mesh as ImmediateMesh
+	pbr.clear_surfaces()
+	glow.clear_surfaces()
+
+	var any_pbr := false
+	var any_glow := false
+
+	pbr.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+	glow.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+
+	# 1. 工业道路：按当前格真实球面物理尺寸无缝拼接（零缝隙！），含连续沥青路面、广场角填充、混凝土路缘石与直道虚线标线
+	var roads: Dictionary = p_net.conduit_cells.get("road", {})
+	for tid_k in roads:
+		var tid := int(tid_k)
+		var cell: Dictionary = roads[tid_k]
+		var c := CubeSphereMapScript.id_to_tile(tid)
+		var d := CubeSphereMapScript.tile_to_dir(c.x, c.y, c.z)
+		var basis_uv := _face_tangent_axes(d, c.x)
+		var ud: Vector3 = basis_uv[0]
+		var vd: Vector3 = basis_uv[1]
+		var base_p := d * PLANET_RADIUS
+		var hv_pair := _local_tile_half_extents(c.x, c.y, c.z, base_p)
+		var hu := hv_pair.x  # 真实半格宽（+u/-u 方向无缝抵接邻格中心边）
+		var hv := hv_pair.y  # 真实半格高（+v/-v 方向无缝抵接邻格中心边）
+		var ts := minf(hu, hv) * 2.0
+		var dmg := bool(cell["damaged"])
+		var w_lv := clampi(int(cell.get("width", 1)), 1, 3)
+
+		var n_r := _conduit_connects(roads, p_occupied_tiles, c.x, c.y, c.z, 1, 0, true)
+		var n_l := _conduit_connects(roads, p_occupied_tiles, c.x, c.y, c.z, -1, 0, true)
+		var n_u := _conduit_connects(roads, p_occupied_tiles, c.x, c.y, c.z, 0, 1, true)
+		var n_d := _conduit_connects(roads, p_occupied_tiles, c.x, c.y, c.z, 0, -1, true)
+
+		var road_col := Color(0.36, 0.14, 0.12) if dmg else Color(0.19, 0.22, 0.26)
+		var curb_col := Color(0.56, 0.22, 0.18) if dmg else Color(0.48, 0.52, 0.58)
+		var mark_col := Color(1.0, 0.34, 0.20) if dmg else Color(0.88, 0.78, 0.42)
+		var rw_u := hu * (0.72 + 0.12 * float(w_lv - 1))
+		var rw_v := hv * (0.72 + 0.12 * float(w_lv - 1))
+		var rh := 0.026
+		var ch := 0.042
+		var cw := ts * 0.065
+
+		# 中心沥青路面块
+		_emit_box(pbr, base_p, ud, vd, d, 0.0, 0.0, 0.0, rw_u * 2.0, rh, rw_v * 2.0, road_col)
+		any_pbr = true
+
+		# 四向延伸路面臂（精确到达 hu / hv 零缝隙）或未连通侧混凝土路缘石
+		if n_r:
+			_emit_box(pbr, base_p, ud, vd, d, (rw_u + hu) * 0.5, 0.0, 0.0, hu - rw_u, rh, rw_v * 2.0, road_col)
+		else:
+			_emit_box(pbr, base_p, ud, vd, d, rw_u + cw * 0.5, 0.0, 0.0, cw, ch, rw_v * 2.0 + cw * 2.0, curb_col)
+		if n_l:
+			_emit_box(pbr, base_p, ud, vd, d, -(rw_u + hu) * 0.5, 0.0, 0.0, hu - rw_u, rh, rw_v * 2.0, road_col)
+		else:
+			_emit_box(pbr, base_p, ud, vd, d, -(rw_u + cw * 0.5), 0.0, 0.0, cw, ch, rw_v * 2.0 + cw * 2.0, curb_col)
+		if n_u:
+			_emit_box(pbr, base_p, ud, vd, d, 0.0, (rw_v + hv) * 0.5, 0.0, rw_u * 2.0, rh, hv - rw_v, road_col)
+		else:
+			_emit_box(pbr, base_p, ud, vd, d, 0.0, rw_v + cw * 0.5, 0.0, rw_u * 2.0 + cw * 2.0, ch, cw, curb_col)
+		if n_d:
+			_emit_box(pbr, base_p, ud, vd, d, 0.0, -(rw_v + hv) * 0.5, 0.0, rw_u * 2.0, rh, hv - rw_v, road_col)
+		else:
+			_emit_box(pbr, base_p, ud, vd, d, 0.0, -(rw_v + cw * 0.5), 0.0, rw_u * 2.0 + cw * 2.0, ch, cw, curb_col)
+
+		# 相邻两臂同时连通时自动填充角隅，形成完整无缝沥青广场/转弯倒角！
+		if n_r and n_u:
+			_emit_box(pbr, base_p, ud, vd, d, (rw_u + hu) * 0.5, (rw_v + hv) * 0.5, 0.0, hu - rw_u, rh, hv - rw_v, road_col)
+		if n_l and n_u:
+			_emit_box(pbr, base_p, ud, vd, d, -(rw_u + hu) * 0.5, (rw_v + hv) * 0.5, 0.0, hu - rw_u, rh, hv - rw_v, road_col)
+		if n_r and n_d:
+			_emit_box(pbr, base_p, ud, vd, d, (rw_u + hu) * 0.5, -(rw_v + hv) * 0.5, 0.0, hu - rw_u, rh, hv - rw_v, road_col)
+		if n_l and n_d:
+			_emit_box(pbr, base_p, ud, vd, d, -(rw_u + hu) * 0.5, -(rw_v + hv) * 0.5, 0.0, hu - rw_u, rh, hv - rw_v, road_col)
+
+		# 仅在双端直道上绘制简洁虚线车道标线（广场/路口保持清爽整洁深灰沥青！）
+		var pure_horiz := (n_l and n_r) and (not n_u and not n_d)
+		var pure_vert := (n_u and n_d) and (not n_l and not n_r)
+		if pure_horiz:
+			_emit_box(pbr, base_p, ud, vd, d, 0.0, 0.0, rh + 0.002, hu * 1.10, 0.004, ts * 0.045, mark_col)
+		elif pure_vert:
+			_emit_box(pbr, base_p, ud, vd, d, 0.0, 0.0, rh + 0.002, ts * 0.045, 0.004, hv * 1.10, mark_col)
+
+	# 2. 立体架空输水管道 & 调温管道（按真实格距无缝衔接，仅同类管网连管保持干净利落）
+	for pipe_cfg in [
+		{"cid": "pipe_water", "off_ratio": -0.64, "col": Color(0.18, 0.74, 0.98), "flange": Color(0.58, 0.66, 0.74), "y": 0.056},
+		{"cid": "pipe_thermal", "off_ratio": 0.64, "col": Color(0.94, 0.40, 0.20), "flange": Color(0.46, 0.43, 0.41), "y": 0.056},
+	]:
+		var cid := str(pipe_cfg["cid"])
+		var layer: Dictionary = p_net.conduit_cells.get(cid, {})
+		var off_ratio := float(pipe_cfg["off_ratio"])
+		var py := float(pipe_cfg["y"])
 		for tid_k in layer:
 			var tid := int(tid_k)
 			var cell: Dictionary = layer[tid_k]
 			var c := CubeSphereMapScript.id_to_tile(tid)
 			var d := CubeSphereMapScript.tile_to_dir(c.x, c.y, c.z)
-			var col := Color(1.0, 0.20, 0.16) if bool(cell["damaged"]) else base_col
-			var w_mult := 1.0 + 0.18 * float(int(cell["width"]) - 1)
-			var ts := BuildingModelsScript.TILE_WORLD_SIZE
-			var ref := Vector3.UP if absf(d.y) < 0.95 else Vector3.RIGHT
-			var ax1 := ref.cross(d).normalized()
-			var ax2 := d.cross(ax1).normalized()
-			var t1 := ax1 * (ts * w1_base)
-			var t2 := ax2 * (ts * w2_base * w_mult)
-			var center := d * (PLANET_RADIUS + lift) + ax2 * (ts * off_base)
-			mesh.surface_set_color(col); mesh.surface_add_vertex(center - t1 - t2)
-			mesh.surface_set_color(col); mesh.surface_add_vertex(center + t1 - t2)
-			mesh.surface_set_color(col); mesh.surface_add_vertex(center + t1 + t2)
-			mesh.surface_set_color(col); mesh.surface_add_vertex(center - t1 - t2)
-			mesh.surface_set_color(col); mesh.surface_add_vertex(center + t1 + t2)
-			mesh.surface_set_color(col); mesh.surface_add_vertex(center - t1 + t2)
-		mesh.surface_end()
+			var basis_uv := _face_tangent_axes(d, c.x)
+			var ud: Vector3 = basis_uv[0]
+			var vd: Vector3 = basis_uv[1]
+			var base_p := d * PLANET_RADIUS
+			var hv_pair := _local_tile_half_extents(c.x, c.y, c.z, base_p)
+			var hu := hv_pair.x
+			var hv := hv_pair.y
+			var off := off_ratio * hv
+			var dmg := bool(cell["damaged"])
+			var pcol := Color(0.95, 0.20, 0.16) if dmg else (pipe_cfg["col"] as Color)
+			var fcol: Color = pipe_cfg["flange"]
+			var pr := 0.048 + 0.010 * float(int(cell.get("width", 1)) - 1)
+			# 支墩与法兰接头
+			_emit_box(pbr, base_p, ud, vd, d, 0.0, off, 0.0, pr * 0.85, py, pr * 0.85, fcol)
+			_emit_box(pbr, base_p, ud, vd, d, 0.0, off, py - pr * 0.10, pr * 1.32, pr * 1.24, pr * 1.32, fcol)
+			any_pbr = true
+			if _conduit_connects(layer, p_occupied_tiles, c.x, c.y, c.z, 1, 0, false):
+				_emit_box(pbr, base_p, ud, vd, d, hu * 0.5, off, py, hu, pr, pr, pcol)
+			if _conduit_connects(layer, p_occupied_tiles, c.x, c.y, c.z, -1, 0, false):
+				_emit_box(pbr, base_p, ud, vd, d, -hu * 0.5, off, py, hu, pr, pr, pcol)
+			if _conduit_connects(layer, p_occupied_tiles, c.x, c.y, c.z, 0, 1, false):
+				var len_u := hv - off
+				_emit_box(pbr, base_p, ud, vd, d, 0.0, off + len_u * 0.5, py, pr, pr, len_u, pcol)
+			if _conduit_connects(layer, p_occupied_tiles, c.x, c.y, c.z, 0, -1, false):
+				var len_d := hv + off
+				_emit_box(pbr, base_p, ud, vd, d, 0.0, off - len_d * 0.5, py, pr, pr, len_d, pcol)
+
+	# 3. 输电线路：路侧微型钢电杆 + 横担 + 连续架空金黄色高压导线（无缝跨接相邻电杆）
+	var pwr: Dictionary = p_net.conduit_cells.get("power_line", {})
+	for tid_k in pwr:
+		var tid := int(tid_k)
+		var cell: Dictionary = pwr[tid_k]
+		var c := CubeSphereMapScript.id_to_tile(tid)
+		var d := CubeSphereMapScript.tile_to_dir(c.x, c.y, c.z)
+		var basis_uv := _face_tangent_axes(d, c.x)
+		var ud: Vector3 = basis_uv[0]
+		var vd: Vector3 = basis_uv[1]
+		var base_p := d * PLANET_RADIUS
+		var hv_pair := _local_tile_half_extents(c.x, c.y, c.z, base_p)
+		var hu := hv_pair.x
+		var hv := hv_pair.y
+		var dmg := bool(cell["damaged"])
+		var pole_col := Color(0.50, 0.54, 0.60)
+		var wire_col := Color(1.0, 0.24, 0.16) if dmg else Color(1.0, 0.86, 0.28)
+		var ph := 0.22
+		var po_u := 0.68 * hu
+		var po_v := 0.68 * hv
+		_emit_box(pbr, base_p, ud, vd, d, po_u, po_v, 0.0, 0.026, ph, 0.026, pole_col)
+		_emit_box(pbr, base_p, ud, vd, d, po_u, po_v, ph - 0.02, 0.088, 0.015, 0.018, pole_col)
+		any_pbr = true
+		var wy := ph - 0.008
+		if _conduit_connects(pwr, p_occupied_tiles, c.x, c.y, c.z, 1, 0, false):
+			var span_r := hu - po_u
+			_emit_box(glow, base_p, ud, vd, d, po_u + span_r * 0.5, po_v, wy, span_r, 0.011, 0.013, wire_col)
+			any_glow = true
+		if _conduit_connects(pwr, p_occupied_tiles, c.x, c.y, c.z, -1, 0, false):
+			var span_l := hu + po_u
+			_emit_box(glow, base_p, ud, vd, d, po_u - span_l * 0.5, po_v, wy, span_l, 0.011, 0.013, wire_col)
+			any_glow = true
+		if _conduit_connects(pwr, p_occupied_tiles, c.x, c.y, c.z, 0, 1, false):
+			var span_u := hv - po_v
+			_emit_box(glow, base_p, ud, vd, d, po_u, po_v + span_u * 0.5, wy, 0.013, 0.011, span_u, wire_col)
+			any_glow = true
+		if _conduit_connects(pwr, p_occupied_tiles, c.x, c.y, c.z, 0, -1, false):
+			var span_d := hv + po_v
+			_emit_box(glow, base_p, ud, vd, d, po_u, po_v - span_d * 0.5, wy, 0.013, 0.011, span_d, wire_col)
+			any_glow = true
+
+	# 4. 电子通信光缆：紫罗兰光纤管道与中继节点
+	var comms: Dictionary = p_net.conduit_cells.get("comm_cable", {})
+	for tid_k in comms:
+		var tid := int(tid_k)
+		var cell: Dictionary = comms[tid_k]
+		var c := CubeSphereMapScript.id_to_tile(tid)
+		var d := CubeSphereMapScript.tile_to_dir(c.x, c.y, c.z)
+		var basis_uv := _face_tangent_axes(d, c.x)
+		var ud: Vector3 = basis_uv[0]
+		var vd: Vector3 = basis_uv[1]
+		var base_p := d * PLANET_RADIUS
+		var hv_pair := _local_tile_half_extents(c.x, c.y, c.z, base_p)
+		var hu := hv_pair.x
+		var hv := hv_pair.y
+		var ccol := Color(1.0, 0.24, 0.16) if bool(cell["damaged"]) else Color(0.78, 0.50, 1.0)
+		var cy := 0.036
+		var coff := -0.44 * hv
+		_emit_box(glow, base_p, ud, vd, d, 0.0, coff, cy, 0.036, 0.024, 0.036, ccol)
+		any_glow = true
+		if _conduit_connects(comms, p_occupied_tiles, c.x, c.y, c.z, 1, 0, false):
+			_emit_box(glow, base_p, ud, vd, d, hu * 0.5, coff, cy, hu, 0.012, 0.016, ccol)
+		if _conduit_connects(comms, p_occupied_tiles, c.x, c.y, c.z, -1, 0, false):
+			_emit_box(glow, base_p, ud, vd, d, -hu * 0.5, coff, cy, hu, 0.012, 0.016, ccol)
+		if _conduit_connects(comms, p_occupied_tiles, c.x, c.y, c.z, 0, 1, false):
+			var lu := hv - coff
+			_emit_box(glow, base_p, ud, vd, d, 0.0, coff + lu * 0.5, cy, 0.016, 0.012, lu, ccol)
+		if _conduit_connects(comms, p_occupied_tiles, c.x, c.y, c.z, 0, -1, false):
+			var ld := hv + coff
+			_emit_box(glow, base_p, ud, vd, d, 0.0, coff - ld * 0.5, cy, 0.016, 0.012, ld, ccol)
+
+	if not any_pbr:
+		_emit_box(pbr, Vector3.ZERO, Vector3.RIGHT, Vector3.FORWARD, Vector3.UP, 0.0, 0.0, 0.0, 0.001, 0.001, 0.001, Color.BLACK)
+	if not any_glow:
+		_emit_box(glow, Vector3.ZERO, Vector3.RIGHT, Vector3.FORWARD, Vector3.UP, 0.0, 0.0, 0.0, 0.001, 0.001, 0.001, Color.BLACK)
+	pbr.surface_end()
+	glow.surface_end()
+
+
+## 计算任意 Cube-Sphere 地块在球面上的真实物理半宽高（消除面心与面角投影畸变导致的道路/管道接缝！）
+static func _local_tile_half_extents(p_f: int, p_u: int, p_v: int, p_base_p: Vector3) -> Vector2:
+	var nu := p_u + 1 if p_u + 1 < CubeSphereMapScript.FACE_SIZE else p_u - 1
+	var nv := p_v + 1 if p_v + 1 < CubeSphereMapScript.FACE_SIZE else p_v - 1
+	var pr := CubeSphereMapScript.tile_to_dir(p_f, nu, p_v) * PLANET_RADIUS
+	var pu := CubeSphereMapScript.tile_to_dir(p_f, p_u, nv) * PLANET_RADIUS
+	return Vector2(p_base_p.distance_to(pr) * 0.506, p_base_p.distance_to(pu) * 0.506)
+
+
+static func _conduit_connects(p_layer: Dictionary, p_occ: Dictionary, p_f: int, p_u: int, p_v: int, p_du: int, p_dv: int, p_match_bldg: bool) -> bool:
+	var nb := CubeSphereMapScript.step_neighbor(p_f, p_u, p_v, p_du, p_dv)
+	var ntid := CubeSphereMapScript.tile_id(nb.x, nb.y, nb.z)
+	if p_layer.has(ntid):
+		return true
+	return p_match_bldg and p_occ.has(ntid)
+
+
+## 在球面切平面上发射 5 面（顶面+四侧面）带真实法线的立体长方体，自动接光产生立体工业质感
+static func _emit_box(p_mesh: ImmediateMesh, p_base: Vector3, p_u: Vector3, p_v: Vector3, p_n: Vector3, p_ou: float, p_ov: float, p_oy: float, p_su: float, p_sy: float, p_sv: float, p_col: Color) -> void:
+	var hu := p_u * (p_su * 0.5)
+	var hv := p_v * (p_sv * 0.5)
+	var c0 := p_base + p_u * p_ou + p_v * p_ov + p_n * p_oy
+	var c1 := c0 + p_n * p_sy
+	var b00 := c0 - hu - hv; var b10 := c0 + hu - hv; var b11 := c0 + hu + hv; var b01 := c0 - hu + hv
+	var t00 := c1 - hu - hv; var t10 := c1 + hu - hv; var t11 := c1 + hu + hv; var t01 := c1 - hu + hv
+	# 顶面 (+n)
+	_emit_quad(p_mesh, t00, t10, t11, t01, p_n, p_col)
+	# 四侧面
+	var side_c := p_col * 0.78
+	_emit_quad(p_mesh, b00, b10, t10, t00, -p_v, side_c)
+	_emit_quad(p_mesh, b11, b01, t01, t11, p_v, side_c)
+	_emit_quad(p_mesh, b10, b11, t11, t10, p_u, side_c)
+	_emit_quad(p_mesh, b01, b00, t00, t01, -p_u, side_c)
+
+
+static func _emit_quad(p_mesh: ImmediateMesh, a: Vector3, b: Vector3, c: Vector3, d: Vector3, n: Vector3, col: Color) -> void:
+	# Godot 4 默认顺时针为正面：保证 (c - a) × (b - a) 与外法线 n 同向，绝不因面手性被背面剔除！
+	var p1 := b
+	var p3 := d
+	if (c - a).cross(b - a).dot(n) < 0.0:
+		p1 = d
+		p3 = b
+	p_mesh.surface_set_normal(n); p_mesh.surface_set_color(col); p_mesh.surface_add_vertex(a)
+	p_mesh.surface_set_normal(n); p_mesh.surface_set_color(col); p_mesh.surface_add_vertex(p1)
+	p_mesh.surface_set_normal(n); p_mesh.surface_set_color(col); p_mesh.surface_add_vertex(c)
+	p_mesh.surface_set_normal(n); p_mesh.surface_set_color(col); p_mesh.surface_add_vertex(a)
+	p_mesh.surface_set_normal(n); p_mesh.surface_set_color(col); p_mesh.surface_add_vertex(c)
+	p_mesh.surface_set_normal(n); p_mesh.surface_set_color(col); p_mesh.surface_add_vertex(p3)
 
 
 func _rebuild_moving_units(p_units: Array) -> void:
@@ -539,7 +814,7 @@ func _rebuild_moving_units(p_units: Array) -> void:
 		var c := CubeSphereMapScript.id_to_tile(int(u.get("current_tid", 0)))
 		var d := CubeSphereMapScript.tile_to_dir(c.x, c.y, c.z)
 		var m := BuildingModelsScript.create_moving_unit_marker(str(u.get("kind", "material")), bool(u.get("is_wreck", false)))
-		m.transform = _surface_transform(d, 0.14)
+		m.transform = _surface_transform_face(d, c.x, 0.028)
 		%MarkersRoot.add_child(m)
 		_unit_nodes.append(m)
 
@@ -575,9 +850,9 @@ func set_highlight_tiles(p_tids: Array) -> void:
 		var c := CubeSphereMapScript.id_to_tile(int(tid_v))
 		var ring := MeshInstance3D.new()
 		var torus := TorusMesh.new()
-		torus.inner_radius = 2.8
-		torus.outer_radius = 3.5
-		torus.rings = 28
+		torus.inner_radius = 22.0
+		torus.outer_radius = 28.0
+		torus.rings = 32
 		torus.ring_segments = 8
 		ring.mesh = torus
 		var mat := StandardMaterial3D.new()
@@ -585,7 +860,7 @@ func set_highlight_tiles(p_tids: Array) -> void:
 		mat.albedo_color = Color(0.32, 0.96, 1.0, 0.92)
 		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		ring.material_override = mat
-		ring.transform = _surface_transform(CubeSphereMapScript.tile_to_dir(c.x, c.y, c.z), 0.35)
+		ring.transform = _surface_transform(CubeSphereMapScript.tile_to_dir(c.x, c.y, c.z), 2.5)
 		%MarkersRoot.add_child(ring)
 		_highlight_nodes.append(ring)
 
@@ -610,7 +885,7 @@ func focus_tile(p_tid: int, p_immediate: bool = false, p_altitude: float = -1.0)
 
 
 func play_intro_zoom() -> void:
-	_cam_alt = 240.0
+	_cam_alt = 2400.0
 	_target_alt = DEFAULT_ALTITUDE
 	_update_camera(0.0, true)
 
@@ -640,14 +915,13 @@ func set_sky(p_bodies: Array, p_planet_index: int, p_rotation_deg: float) -> voi
 		var dir := rel / dist
 		var col: Color = body.get("color", Color(1.0, 0.90, 0.65))
 		_star_nodes[slot].position = dir * SKY_RADIUS
-		# 按真实天文角直径渲染天空中的恒星（1 AU 处约 0.53°，近掠时剧烈膨胀，远飞时缩成星点！）
 		var ang_deg := float(body.get("angular_deg", 0.53))
 		var true_visual_radius := SKY_RADIUS * tan(deg_to_rad(clampf(ang_deg, 0.12, 18.0) * 0.5))
-		_star_nodes[slot].scale = Vector3.ONE * maxf(3.2, true_visual_radius)
+		_star_nodes[slot].scale = Vector3.ONE * maxf(28.0, true_visual_radius)
 		var lum := pow(float(body.get("mass", 800.0)) / 1000.0, 2.2)
 		var dist_au := maxf(0.08, float(body.get("dist_au", 1.0)))
 		_star_lights[slot].light_color = col.lerp(Color.WHITE, 0.28)
-		_star_lights[slot].light_energy = clampf((lum / (dist_au * dist_au)) * 1.45, 0.06, 3.8)
+		_star_lights[slot].light_energy = clampf((lum / (dist_au * dist_au)) * 1.55, 0.08, 3.8)
 		var up := Vector3.UP if absf(dir.y) < 0.95 else Vector3.FORWARD
 		_star_lights[slot].basis = Basis.looking_at(-dir, up)
 		slot += 1
@@ -691,18 +965,18 @@ func pick_tile_at_screen(p_screen_pos: Vector2) -> int:
 	return CubeSphereMapScript.tile_id(tc.x, tc.y, tc.z)
 
 
-# ── 输入处理（全球轨道 + 区域锁定微操无缝切换） ─────────────
+# ── 输入处理 ────────────────────────────────────────────
 
 func _gui_input(p_event: InputEvent) -> void:
 	if p_event is InputEventMouseButton:
 		var mb := p_event as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
-			_target_alt = clampf(_target_alt * 0.80, MIN_ALTITUDE, MAX_ALTITUDE)
+			_target_alt = clampf(_target_alt * 0.78, MIN_ALTITUDE, MAX_ALTITUDE)
 			accept_event()
 			return
 		if mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed:
-			_target_alt = clampf(_target_alt * 1.25, MIN_ALTITUDE, MAX_ALTITUDE)
-			if _locked_region_id >= 0 and _target_alt > 82.0:
+			_target_alt = clampf(_target_alt * 1.28, MIN_ALTITUDE, MAX_ALTITUDE)
+			if _locked_region_id >= 0 and _target_alt > 290.0:
 				unlock_region()
 			accept_event()
 			return
@@ -733,7 +1007,7 @@ func _gui_input(p_event: InputEvent) -> void:
 				_last_pos = mm.position
 				if _locked_region_id >= 0:
 					if _pointer_button == MOUSE_BUTTON_MIDDLE:
-						_region_target_tilt = clampf(_region_target_tilt + delta.y * 0.005, 0.08, 1.12)
+						_region_target_tilt = clampf(_region_target_tilt + delta.y * 0.005, 0.08, 1.15)
 						_region_rot -= delta.x * 0.004
 					else:
 						var pan_speed := _cam_alt * 0.00145
@@ -741,10 +1015,10 @@ func _gui_input(p_event: InputEvent) -> void:
 						var sr := sin(_region_rot)
 						var dx := -delta.x * pan_speed
 						var dy := delta.y * pan_speed
-						_region_target_pan.x = clampf(_region_target_pan.x + dx * cr - dy * sr, -18.0, 18.0)
-						_region_target_pan.y = clampf(_region_target_pan.y + dx * sr + dy * cr, -18.0, 18.0)
+						_region_target_pan.x = clampf(_region_target_pan.x + dx * cr - dy * sr, -REGION_PAN_LIMIT, REGION_PAN_LIMIT)
+						_region_target_pan.y = clampf(_region_target_pan.y + dx * sr + dy * cr, -REGION_PAN_LIMIT, REGION_PAN_LIMIT)
 				else:
-					var sens := 0.0038 * clampf(_cam_alt / DEFAULT_ALTITUDE, 0.08, 1.5)
+					var sens := 0.0038 * clampf(_cam_alt / DEFAULT_ALTITUDE, 0.04, 1.5)
 					_target_yaw -= delta.x * sens
 					_target_pitch = clampf(_target_pitch + delta.y * sens, -1.42, 1.42)
 					_vel_yaw = -delta.x * sens * 0.18
@@ -772,12 +1046,12 @@ func _handle_keyboard_pan(p_delta: float) -> void:
 	if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT):
 		mv.x += spd
 	if mv.length_squared() > 0.0:
-		_region_target_pan.x = clampf(_region_target_pan.x + mv.x, -18.0, 18.0)
-		_region_target_pan.y = clampf(_region_target_pan.y + mv.y, -18.0, 18.0)
+		_region_target_pan.x = clampf(_region_target_pan.x + mv.x, -REGION_PAN_LIMIT, REGION_PAN_LIMIT)
+		_region_target_pan.y = clampf(_region_target_pan.y + mv.y, -REGION_PAN_LIMIT, REGION_PAN_LIMIT)
 	if Input.is_key_pressed(KEY_Q):
-		_region_target_tilt = clampf(_region_target_tilt - p_delta * 0.9, 0.08, 1.12)
+		_region_target_tilt = clampf(_region_target_tilt - p_delta * 0.9, 0.08, 1.15)
 	if Input.is_key_pressed(KEY_E):
-		_region_target_tilt = clampf(_region_target_tilt + p_delta * 0.9, 0.08, 1.12)
+		_region_target_tilt = clampf(_region_target_tilt + p_delta * 0.9, 0.08, 1.15)
 
 
 func _handle_click(p_pos: Vector2) -> void:
@@ -796,7 +1070,6 @@ func _handle_click(p_pos: Vector2) -> void:
 		if lid >= 0:
 			line_clicked.emit(lid)
 			return
-	# 双击陆地区域快捷锁定微操！
 	var c := CubeSphereMapScript.id_to_tile(tid)
 	var rid := CubeSphereMapScript.region_id_of(c.x, c.y, c.z)
 	if _locked_region_id < 0 and _anim_time - _last_click_time < 0.36 and rid == _last_click_region:
@@ -821,7 +1094,7 @@ func _update_hover_visuals() -> void:
 	_planet_mat.set_shader_parameter("hover_valid", 1 if ok else -1)
 	if _ghost_node != null and _placement_mode == "building":
 		_ghost_node.visible = true
-		_ghost_node.transform = _surface_transform(CubeSphereMapScript.rect_center_dir(c.x, c.y, c.z, _placement_size))
+		_ghost_node.transform = _surface_transform_face(CubeSphereMapScript.rect_center_dir(c.x, c.y, c.z, _placement_size), c.x)
 
 
 # ── 内部渲染与相机更新 ──────────────────────────────────
@@ -831,8 +1104,8 @@ func _setup_environment() -> void:
 	env.background_mode = Environment.BG_COLOR
 	env.background_color = Color(0.008, 0.012, 0.024)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.16, 0.21, 0.30)
-	env.ambient_light_energy = 0.42
+	env.ambient_light_color = Color(0.20, 0.25, 0.36)
+	env.ambient_light_energy = 0.48
 	%WorldEnvironment.environment = env
 
 
@@ -844,11 +1117,11 @@ func _setup_starfield() -> void:
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.vertex_color_use_as_albedo = true
 	mesh.surface_begin(Mesh.PRIMITIVE_POINTS, mat)
-	for _i in 1400:
+	for _i in 1600:
 		var dir := Vector3(rng.randf_range(-1.0, 1.0), rng.randf_range(-1.0, 1.0), rng.randf_range(-1.0, 1.0)).normalized()
 		var bright := rng.randf_range(0.28, 0.96)
 		mesh.surface_set_color(Color(bright, bright * 0.96, bright))
-		mesh.surface_add_vertex(dir * 2600.0)
+		mesh.surface_add_vertex(dir * 26000.0)
 	mesh.surface_end()
 	var inst := MeshInstance3D.new()
 	inst.mesh = mesh
@@ -856,11 +1129,12 @@ func _setup_starfield() -> void:
 
 
 func _setup_planet_meshes() -> void:
+	# 全球主体球略微内缩 0.14 单位，区域锁定时由毫米级高精度局部曲面补丁无缝接管！
 	var sphere := SphereMesh.new()
-	sphere.radius = PLANET_RADIUS
-	sphere.height = PLANET_RADIUS * 2.0
-	sphere.radial_segments = 128
-	sphere.rings = 64
+	sphere.radius = PLANET_RADIUS - 0.14
+	sphere.height = (PLANET_RADIUS - 0.14) * 2.0
+	sphere.radial_segments = 192
+	sphere.rings = 96
 	%PlanetMesh.mesh = sphere
 
 	var shader := Shader.new()
@@ -869,11 +1143,16 @@ func _setup_planet_meshes() -> void:
 	_planet_mat.shader = shader
 	%PlanetMesh.material_override = _planet_mat
 
+	_region_patch_mesh = MeshInstance3D.new()
+	_region_patch_mesh.name = "LockedRegionPatch"
+	_region_patch_mesh.visible = false
+	%PlanetRoot.add_child(_region_patch_mesh)
+
 	var atmo := SphereMesh.new()
 	atmo.radius = PLANET_RADIUS * 1.032
 	atmo.height = PLANET_RADIUS * 2.064
-	atmo.radial_segments = 80
-	atmo.rings = 40
+	atmo.radial_segments = 96
+	atmo.rings = 48
 	%AtmosphereMesh.mesh = atmo
 	var ash := Shader.new()
 	ash.code = ATMO_SHADER_CODE
@@ -883,8 +1162,8 @@ func _setup_planet_meshes() -> void:
 
 	_shield_mesh = MeshInstance3D.new()
 	var ss := SphereMesh.new()
-	ss.radius = PLANET_RADIUS * 1.07
-	ss.height = PLANET_RADIUS * 2.14
+	ss.radius = PLANET_RADIUS * 1.068
+	ss.height = PLANET_RADIUS * 2.136
 	ss.radial_segments = 64
 	ss.rings = 32
 	_shield_mesh.mesh = ss
@@ -931,15 +1210,53 @@ func _setup_stars_and_lights() -> void:
 		_star_lights.append(light)
 
 
+## 使用单次 MultiMesh 绘制全球近千处有限矿脉，性能开销近乎为零
 func _rebuild_deposits() -> void:
 	for child in %DepositsRoot.get_children():
 		child.queue_free()
-	if _map == null:
+	if _map == null or _map.deposit_clusters.is_empty():
 		return
-	for cl in _map.deposit_clusters:
-		var node := BuildingModelsScript.create_deposit_marker(int(cl["kind"]))
-		node.transform = _surface_transform(cl["dir"] as Vector3)
-		%DepositsRoot.add_child(node)
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 0.22; cyl.bottom_radius = 0.52; cyl.height = 0.45; cyl.radial_segments = 6
+	mm.mesh = cyl
+	mm.instance_count = _map.deposit_clusters.size()
+	for i in _map.deposit_clusters.size():
+		var cl: Dictionary = _map.deposit_clusters[i]
+		mm.set_instance_transform(i, _surface_transform(cl["dir"] as Vector3, 0.20))
+		var k := int(cl["kind"])
+		var col := Color(0.64, 0.76, 0.92) if k == 1 else (Color(0.95, 0.56, 0.18) if k == 2 else Color(0.76, 0.42, 0.98))
+		mm.set_instance_color(i, col)
+	var mmi := MultiMeshInstance3D.new()
+	mmi.name = "DepositsMultiMesh"
+	mmi.multimesh = mm
+	var mat := StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	mat.metallic = 0.45
+	mat.roughness = 0.35
+	mmi.material_override = mat
+	%DepositsRoot.add_child(mmi)
+
+
+static func _face_tangent_axes(p_dir: Vector3, p_face: int) -> Array[Vector3]:
+	var u := (CubeSphereMapScript.FACE_RIGHTS[p_face] - p_dir * CubeSphereMapScript.FACE_RIGHTS[p_face].dot(p_dir)).normalized()
+	var v := p_dir.cross(u).normalized()
+	if v.dot(CubeSphereMapScript.FACE_UPS[p_face]) < 0.0:
+		v = -v
+	return [u, v]
+
+
+func _surface_transform_face(p_dir: Vector3, p_face: int, p_lift: float = 0.0) -> Transform3D:
+	var up := p_dir.normalized()
+	var uv := _face_tangent_axes(up, p_face)
+	var right: Vector3 = uv[0]
+	var forward: Vector3 = uv[1]
+	# 保证右手系（right × up = forward 或反转确保无镜像翻转）
+	var fwd := right.cross(up).normalized()
+	var b := Basis(right, up, fwd).orthonormalized()
+	return Transform3D(b, up * (PLANET_RADIUS + p_lift))
 
 
 func _surface_transform(p_dir: Vector3, p_lift: float = 0.0) -> Transform3D:
@@ -956,8 +1273,11 @@ func _update_camera(p_delta: float, p_immediate: bool) -> void:
 	var k := 1.0 if p_immediate else (1.0 - exp(-p_delta * 10.0))
 	_cam_alt = lerpf(_cam_alt, _target_alt, k)
 
+	# 随视距动态调节近远裁面，彻底消除 1000 半径尺度下的任何深度冲突！
+	cam.near = clampf(_cam_alt * 0.035, 0.08, 28.0)
+	cam.far = maxf(36000.0, _cam_alt * 32.0)
+
 	if _locked_region_id >= 0:
-		# 区域锁定局部切平面微操镜头（平滑贴合曲面，无极缩放至离地 2.4 单位！）
 		_region_pan = _region_pan.lerp(_region_target_pan, k)
 		_region_tilt = lerpf(_region_tilt, _region_target_tilt, k)
 		var ground_dir := (_region_center_dir * PLANET_RADIUS + _region_right * _region_pan.x + _region_up * _region_pan.y).normalized()
@@ -987,6 +1307,6 @@ func _update_camera(p_delta: float, p_immediate: bool) -> void:
 		cos(_cam_pitch) * cos(_cam_yaw)
 	) * dist
 	if _shake_amp > 0.001:
-		pos += Vector3(sin(_anim_time * 41.0), cos(_anim_time * 37.0), sin(_anim_time * 29.0)) * (_shake_amp * 0.8)
+		pos += Vector3(sin(_anim_time * 41.0), cos(_anim_time * 37.0), sin(_anim_time * 29.0)) * (_shake_amp * 4.0)
 	cam.position = pos
 	cam.look_at(Vector3.ZERO, Vector3.UP)

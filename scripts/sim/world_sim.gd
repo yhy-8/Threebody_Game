@@ -631,7 +631,7 @@ func step(p_dt_days: float, p_day: float, p_sky_climate: Dictionary, p_sky) -> D
 	for rid in data.resource_order:
 		net_rates[rid] = 0.0
 
-	# 1. 更新网络层、区块调温与移动小建筑，并以真实恒星电磁波频谱（IR/VIS/UV/Xγ）驱动 1,350 块 32×32 环境计算
+	# 1. 更新网络层、区块调温与移动小建筑，并以真实恒星电磁波频谱（IR/VIS/UV/Xγ）驱动 6,534 块 128×128 气候环境计算
 	var net_ev := net.step(p_dt_days, buildings, {
 		"cc_id": cc_id,
 		"assigned": cc_supply_assigned,

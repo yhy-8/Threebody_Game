@@ -1,6 +1,6 @@
 extends Control
 ## 第一版主界面：
-## - 全屏写实 Cube-Sphere 3D 星球（1,350 块 32×32 / 150 大区）+ 无缝区域锁定微操视角；
+## - 全屏写实 Cube-Sphere 3D 星球（6,534 块 128×128 / 726 大区 / 1.07 亿格）+ 无缝区域锁定微操视角；
 ## - 严格 3 层信息分层 HUD（顶栏 46px + 中部留白工作区 + 底部自适应 Dock，数学保证零重叠零裁切）；
 ## - 第 1 层常驻精简关键指标，第 2 层按需展开态势抽屉与可滚动右侧检视器，第 3 层全屏科技/编年/终局模态层。
 
@@ -97,13 +97,13 @@ func _ready() -> void:
 		_globe.set_highlight_tiles(cands)
 		if not cands.is_empty():
 			_found_selected_tid = cands[0]
-			_globe.focus_tile(_found_selected_tid, true, 125.0)
+			_globe.focus_tile(_found_selected_tid, true, 1320.0)
 		_globe.play_intro_zoom()
 	else:
 		if GameState.locked_region_id >= 0:
-			_globe.lock_region(GameState.locked_region_id, 22.0)
+			_globe.lock_region(GameState.locked_region_id, 24.0)
 		else:
-			_globe.focus_tile(GameState.sim.founded_tid, true, 95.0)
+			_globe.focus_tile(GameState.sim.founded_tid, true, 980.0)
 	_refresh_all()
 
 
@@ -188,7 +188,7 @@ func _unhandled_key_input(p_event: InputEvent) -> void:
 			get_tree().change_scene_to_file("res://scenes/starmap/starmap_view.tscn")
 			get_viewport().set_input_as_handled()
 		KEY_F:
-			_globe.focus_tile(GameState.sim.founded_tid, false, 18.0 if _globe.is_region_locked() else 90.0)
+			_globe.focus_tile(GameState.sim.founded_tid, false, 16.0 if _globe.is_region_locked() else 980.0)
 			get_viewport().set_input_as_handled()
 		KEY_EQUAL, KEY_KP_ADD:
 			GameState.step_speed(1)
@@ -366,7 +366,7 @@ func _build_hud() -> void:
 	_found_panel.name = "FoundingPanel"
 	var fvb := VBoxContainer.new(); fvb.add_theme_constant_override("separation", 6)
 	_found_panel.add_child(fvb)
-	var ft := Label.new(); ft.text = "选择 Cube-Sphere 文明发源地（1,350 块 32×32 · 150 大区，蓝圈为推荐起点）"
+	var ft := Label.new(); ft.text = "选择 Cube-Sphere 文明发源地（6,534 块 128×128 · 726 大区 · 逾 1 亿格，蓝圈为推荐起点）"
 	ft.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; ft.add_theme_font_size_override("font_size", 15); ft.add_theme_color_override("font_color", UIStyleKitScript.COLOR_CYAN)
 	fvb.add_child(ft)
 	_found_info_lbl = Label.new(); _found_info_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; _found_info_lbl.add_theme_font_size_override("font_size", 13)
@@ -439,7 +439,7 @@ func _build_hud() -> void:
 		["N 态势", func(): _toggle_drawer()],
 		["T 科技", func(): _toggle_modal(_tech_modal, _refresh_tech_modal)],
 		["L 编年", func(): _toggle_modal(_chronicle_modal, _refresh_chronicle_modal)],
-		["F 首都", func(): if GameState.is_founded(): _globe.focus_tile(GameState.sim.founded_tid, false, 16.0 if _globe.is_region_locked() else 90.0)],
+		["F 首都", func(): if GameState.is_founded(): _globe.focus_tile(GameState.sim.founded_tid, false, 16.0 if _globe.is_region_locked() else 980.0)],
 	]:
 		var btn := Button.new(); btn.text = str(entry[0]); btn.custom_minimum_size = Vector2(78, 34)
 		UIStyleKitScript.apply_compact_button(btn, 12, 6.0, 3.0)
@@ -595,7 +595,7 @@ func _refresh_alert_pill_and_drawer() -> void:
 	_drawer_em_lbl.text = "首都区块电磁频谱：IR %.0f · VIS %.0f · UV %.1f · Xγ %.3f W/m²" % [
 		float(tinfo["em_ir_wm2"]), float(tinfo["em_vis_wm2"]), float(tinfo["em_uv_wm2"]), float(tinfo["em_xray_wm2"])
 	]
-	_drawer_water_lbl.text = "全球 1,350 块水循环：水汽 %.0fkm³ · 降雨 %d · 降雪 %d · 结冰 %d · 干枯 %d" % [
+	_drawer_water_lbl.text = "全球 6,534 块水循环：水汽 %.0fkm³ · 降雨 %d · 降雪 %d · 结冰 %d · 干枯 %d" % [
 		GameState.planet.atmo_vapor_m3 / 1000.0,
 		GameState.planet.global_rain_blocks, GameState.planet.global_snow_blocks,
 		GameState.planet.global_frozen_blocks, GameState.planet.global_dry_blocks
@@ -856,8 +856,8 @@ func _refresh_inspector() -> void:
 		var rid := int(info["region_id"])
 		var rview := GameState.get_region_view(rid)
 		_inspector_panel.visible = true
-		_add_insp_header("区域：%s（9 块 32×32）" % str(info["region_name"]))
-		_add_insp_text("当前格 (%d,%d) · %s · 临河：%s\n有限矿藏：%s（余量 %.0f t）\n32×32 区块：%.1f°C · %.2f mSv/h · 水态:%s · 天气:%s\n电磁频谱：IR %.0f · VIS %.0f · UV %.1f · Xγ %.3f W/m²\n本区域设施：%d 座 · 陆地占比：%.0f%%" % [
+		_add_insp_header("区域：%s（9 块 128×128）" % str(info["region_name"]))
+		_add_insp_text("当前格 (%d,%d) · %s · 临河：%s\n有限矿藏：%s（余量 %.0f t）\n128×128 区块：%.1f°C · %.2f mSv/h · 水态:%s · 天气:%s\n电磁频谱：IR %.0f · VIS %.0f · UV %.1f · Xγ %.3f W/m²\n本区域设施：%d 座 · 陆地占比：%.0f%%" % [
 			int(info["u"]), int(info["v"]), str(info["terrain_name"]), "是" if bool(info["near_river"]) else "否",
 			str(info["deposit_name"]), float(info["deposit_tons"]),
 			float(info["temp_c"]), float(info["rad_msv"]), str(info["water_state"]), str(info["weather"]),
@@ -869,7 +869,7 @@ func _refresh_inspector() -> void:
 			lock_btn.text = "◎ 退出区域锁定（返回全球视角）"
 			lock_btn.pressed.connect(func(): _globe.unlock_region())
 		else:
-			lock_btn.text = "◎ 锁定此区域进入微操视角（96×96）"
+			lock_btn.text = "◎ 锁定此区域进入微操视角（384×384）"
 			lock_btn.pressed.connect(func(): _lock_region_at_tile(_selected_tid))
 		UIStyleKitScript.apply_button_accent(lock_btn, UIStyleKitScript.COLOR_EMERALD, 0.28, 8.0, 5.0)
 		_inspector_vbox.add_child(lock_btn)

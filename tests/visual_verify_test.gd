@@ -1,8 +1,8 @@
 extends Node
 ## 真实游玩闭环 + UI 零重叠数学检测 + 实机渲染截图抓取脚本：
 ## 抓取 4 张实机画面供人工/AI 逐帧视觉审查：
-## 1) 全球 1,350 块写实 Cube-Sphere 星球 + 分层顶栏/底栏（默认收起抽屉）
-## 2) 锁定 96×96（9 块 32×32）区域微操近景 + 建筑/路网/移动小建筑 + 指挥中心检视 + 展开态势抽屉
+## 1) 全球 6,534 块 128×128 写实 Cube-Sphere 星球 + 分层顶栏/底栏（默认收起抽屉）
+## 2) 锁定 384×384（9 块 128×128）大区微操近景 + 精细多部件建筑/自动连通 3D 路网管廊/微型载具 + 指挥中心检视 + 展开态势抽屉
 ## 3) 科技树模态层
 ## 4) 真实天文比例 3D 星系轨道视图（锁定母星 + 5 轨概率发散扇面）
 
@@ -31,36 +31,44 @@ func _run() -> void:
 	GameState.dev_grant_resources()
 	GameState.dev_unlock_all_techs()
 	var c := CubeSphereMapScript.id_to_tile(cands[0])
-	for du in range(5, 11):
+	# 铺设丁字路口与十字路口连续沥青道路 + 架空水/热双管 + 输电铁塔线 + 光纤通信廊道
+	for du in range(5, 13):
 		GameState.place_single_conduit("road", CubeSphereMapScript.tile_id(c.x, c.y + du, c.z + 2))
 		GameState.place_single_conduit("pipe_water", CubeSphereMapScript.tile_id(c.x, c.y + du, c.z + 2))
 		GameState.place_single_conduit("power_line", CubeSphereMapScript.tile_id(c.x, c.y + du, c.z + 2))
+		GameState.place_single_conduit("comm_cable", CubeSphereMapScript.tile_id(c.x, c.y + du, c.z + 2))
+	for dv in range(-2, 6):
+		GameState.place_single_conduit("road", CubeSphereMapScript.tile_id(c.x, c.y + 8, c.z + dv))
+		GameState.place_single_conduit("pipe_thermal", CubeSphereMapScript.tile_id(c.x, c.y + 8, c.z + dv))
+		GameState.place_single_conduit("power_line", CubeSphereMapScript.tile_id(c.x, c.y + 8, c.z + dv))
 	GameState.place_building_at_tile("farm", CubeSphereMapScript.tile_id(c.x, c.y + 6, c.z + 3))
 	GameState.place_building_at_tile("observatory", CubeSphereMapScript.tile_id(c.x, c.y + 9, c.z + 3))
-	GameState.place_building_at_tile("solar_array", CubeSphereMapScript.tile_id(c.x, c.y + 6, c.z - 3))
+	GameState.place_building_at_tile("solar_array", CubeSphereMapScript.tile_id(c.x, c.y + 6, c.z - 1))
+	GameState.place_building_at_tile("dehydrator", CubeSphereMapScript.tile_id(c.x, c.y + 9, c.z - 1))
+	GameState.place_building_at_tile("thermal_plant", CubeSphereMapScript.tile_id(c.x, c.y + 11, c.z + 3))
 	GameState.advance_days(16.0)
 
 	# 截图 1：全球视角 + 极简 Layer 1 HUD（抽屉收起，零重叠检查）
 	ms._globe.unlock_region()
-	ms._globe.focus_tile(cands[0], true, 125.0)
+	ms._globe.focus_tile(cands[0], true, 1320.0)
 	ms._refresh_all()
 	await _wait_frames(5)
 	_check_hud_no_overlap(ms, "Shot1_Global")
 	_save_shot("01_global_planet.png")
 
-	# 截图 2：锁定 96×96（9 块 32×32）区域微操贴地近景 + 展开态势抽屉 + 右侧指挥中心检视
+	# 截图 2：锁定 384×384（9 块 128×128）区域微操贴地近景 + 展开态势抽屉 + 右侧指挥中心检视
 	ms._lock_region_at_tile(cands[0])
-	ms._globe.lock_region_at_tile(cands[0], 11.0)
+	ms._globe.lock_region_at_tile(cands[0], 11.5)
 	ms._toggle_drawer()
 	ms._on_building_clicked(GameState.sim.cc_id)
 	await _wait_frames(5)
 	_check_hud_no_overlap(ms, "Shot2_RegionMicro")
 	_save_shot("02_region_locked_micro.png")
 
-	# 截图 5：极近街区级贴地微操（离地 4.6 单位，1×1 精密网格 + 写实比例建筑群 + 路网管线）
+	# 截图 5：极近街区级贴地微操（离地 4.8 单位，精细多部件工业建筑群 + 自动连通沥青路/路缘石/车道线/架空管廊/铁塔电线）
 	ms._toggle_drawer()
 	ms._on_empty_clicked()
-	ms._globe.lock_region_at_tile(cands[0], 4.6)
+	ms._globe.lock_region_at_tile(CubeSphereMapScript.tile_id(c.x, c.y + 6, c.z + 2), 5.2)
 	await _wait_frames(5)
 	_check_hud_no_overlap(ms, "Shot5_StreetMicro")
 	_save_shot("05_region_street_micro.png")

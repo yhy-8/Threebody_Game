@@ -1,22 +1,22 @@
 class_name CubeSphereMap
 extends RefCounted
-## 第一版 Cube-Sphere 超大尺度无缝球面网格：
-## 6 面 × 480×480 格 = 1,382,400 格；
-## 每面 15×15 = 225 块 32×32 环境区块 → 全球共 1,350 块 32×32 环境区块；
-## 每 3×3 块（9 块 32×32 = 96×96 格）组成 1 个可锁定微操的「区域（Region）」，全球共 150 个区域。
-## 每块 32×32 环境区块基于真实电磁波频谱（IR / VIS / UV / Xγ，单位 W/m²）独立计算局部温度与电离辐射，
-## 并驱动地表水循环（蒸发 / 结冰 / 天降雨雪）与实时球面外观纹理。
+## 第一版 Cube-Sphere 行星级超巨尺度无缝球面网格：
+## 6 面 × 4,224×4,224 格 = 107,053,056 格（逾 1 亿格！）；
+## 每面 33×33 = 1,089 块 128×128 气候区块 → 全球共 6,534 块 128×128 气候区块；
+## 每 3×3 块（9 块 128×128 = 384×384 格）组成 1 个可锁定微操的「操作大区（Region）」，全球共 726 个大区。
+## 每块 128×128 区块基于四波段电磁波频谱（IR / VIS / UV / Xγ，单位 W/m²）独立计算局部温度与电离辐射，
+## 并驱动全球水循环（蒸发 / 结冰 / 天降雨雪）与实时球面动态外观。
 
 const FACE_COUNT := 6
-const BLOCK_SIZE := 32
+const BLOCK_SIZE := 128
 const BLOCKS_PER_REGION_EDGE := 3
-const REGION_SIZE := BLOCK_SIZE * BLOCKS_PER_REGION_EDGE     # 96 格（1 区域 = 9 块 32×32）
-const REGIONS_PER_FACE_EDGE := 5
-const BLOCKS_PER_EDGE := REGIONS_PER_FACE_EDGE * BLOCKS_PER_REGION_EDGE  # 15
-const FACE_SIZE := BLOCKS_PER_EDGE * BLOCK_SIZE              # 480 格
-const TOTAL_TILES := FACE_COUNT * FACE_SIZE * FACE_SIZE      # 1,382,400 格
-const TOTAL_BLOCKS := FACE_COUNT * BLOCKS_PER_EDGE * BLOCKS_PER_EDGE     # 1,350 块
-const TOTAL_REGIONS := FACE_COUNT * REGIONS_PER_FACE_EDGE * REGIONS_PER_FACE_EDGE  # 150 区域
+const REGION_SIZE := BLOCK_SIZE * BLOCKS_PER_REGION_EDGE     # 384 格（1 大区 = 9 块 128×128）
+const REGIONS_PER_FACE_EDGE := 11
+const BLOCKS_PER_EDGE := REGIONS_PER_FACE_EDGE * BLOCKS_PER_REGION_EDGE  # 33
+const FACE_SIZE := BLOCKS_PER_EDGE * BLOCK_SIZE              # 4,224 格
+const TOTAL_TILES := FACE_COUNT * FACE_SIZE * FACE_SIZE      # 107,053,056 格
+const TOTAL_BLOCKS := FACE_COUNT * BLOCKS_PER_EDGE * BLOCKS_PER_EDGE     # 6,534 块 128×128
+const TOTAL_REGIONS := FACE_COUNT * REGIONS_PER_FACE_EDGE * REGIONS_PER_FACE_EDGE  # 726 大区
 
 const TERRAIN_OCEAN := 0
 const TERRAIN_RIVER := 1
@@ -61,18 +61,18 @@ var _off1 := Vector3.ZERO
 var _off2 := Vector3.ZERO
 var _off3 := Vector3.ZERO
 
-# 按区域按需缓存地形（每区域仅 9,216 字节，极速且内存极轻）
-var _region_terrain_cache: Dictionary = {}  # region_id -> PackedByteArray(96*96)
+# 按 128×128 气候区块按需惰性缓存地形（每块仅 16 KB，亿级地块内存极轻！）
+var _block_terrain_cache: Dictionary = {}  # block_id -> PackedByteArray(128*128)
 
 # 有限矿藏（稀疏字典：tile_id -> {kind, tons}）与全球矿点集群
 var deposit_tiles: Dictionary = {}
 var deposit_clusters: Array = []
 
-# 1,350 块 32×32 环境区块 + 150 个大区元数据 + 全球大气水汽池
+# 6,534 块 128×128 气候区块 + 726 个大区元数据 + 全球大气水汽池
 var env_blocks: Array = []
 var regions: Array = []
-var atmo_vapor_m3: float = 1800000.0
-var atmo_vapor_cap_m3: float = 8000000.0
+var atmo_vapor_m3: float = 8500000.0
+var atmo_vapor_cap_m3: float = 36000000.0
 var global_rain_blocks: int = 0
 var global_snow_blocks: int = 0
 var global_frozen_blocks: int = 0
@@ -105,6 +105,15 @@ static func region_id_of(p_face: int, p_u: int, p_v: int) -> int:
 	var ru := clampi(p_u / REGION_SIZE, 0, REGIONS_PER_FACE_EDGE - 1)
 	var rv := clampi(p_v / REGION_SIZE, 0, REGIONS_PER_FACE_EDGE - 1)
 	return (p_face * REGIONS_PER_FACE_EDGE + rv) * REGIONS_PER_FACE_EDGE + ru
+
+
+static func block_coords(p_block_id: int) -> Vector3i:
+	var per_face := BLOCKS_PER_EDGE * BLOCKS_PER_EDGE
+	var f := p_block_id / per_face
+	var rem := p_block_id % per_face
+	var bv := rem / BLOCKS_PER_EDGE
+	var bu := rem % BLOCKS_PER_EDGE
+	return Vector3i(f, bu, bv)
 
 
 static func region_coords(p_region_id: int) -> Vector3i:
@@ -184,18 +193,18 @@ static func tile_distance_approx(p_tid_a: int, p_tid_b: int) -> float:
 	return ang * (float(FACE_SIZE) * 2.0 / PI)
 
 
-# ── 确定性星球生成（1,350 块 32×32 + 150 区域，< 30 ms） ─────
+# ── 确定性星球生成（6,534 块 128×128 + 726 大区） ────────────
 
 func generate(p_seed: int) -> void:
 	map_seed = p_seed
-	_region_terrain_cache.clear()
+	_block_terrain_cache.clear()
 	deposit_tiles.clear()
 	deposit_clusters.clear()
 	env_blocks.clear()
 	regions.clear()
 
 	var rng := RandomNumberGenerator.new()
-	rng.seed = hash([p_seed, "cubesphere_1350"])
+	rng.seed = hash([p_seed, "cubesphere_6534"])
 	_off1 = Vector3(rng.randf_range(-10.0, 10.0), rng.randf_range(-10.0, 10.0), rng.randf_range(-10.0, 10.0))
 	_off2 = Vector3(rng.randf_range(-10.0, 10.0), rng.randf_range(-10.0, 10.0), rng.randf_range(-10.0, 10.0))
 	_off3 = Vector3(rng.randf_range(-10.0, 10.0), rng.randf_range(-10.0, 10.0), rng.randf_range(-10.0, 10.0))
@@ -228,33 +237,33 @@ func _sample_terrain_at_dir(p_d: Vector3) -> int:
 	return TERRAIN_PLAIN
 
 
-func _ensure_region_terrain(p_region_id: int) -> PackedByteArray:
-	if _region_terrain_cache.has(p_region_id):
-		return _region_terrain_cache[p_region_id]
-	var rc := region_coords(p_region_id)
-	var f := rc.x
-	var u0 := rc.y * REGION_SIZE
-	var v0 := rc.z * REGION_SIZE
+func _ensure_block_terrain(p_block_id: int) -> PackedByteArray:
+	if _block_terrain_cache.has(p_block_id):
+		return _block_terrain_cache[p_block_id]
+	var bc := block_coords(p_block_id)
+	var f := bc.x
+	var u0 := bc.y * BLOCK_SIZE
+	var v0 := bc.z * BLOCK_SIZE
 	var arr := PackedByteArray()
-	arr.resize(REGION_SIZE * REGION_SIZE)
+	arr.resize(BLOCK_SIZE * BLOCK_SIZE)
 	var fn := FACE_NORMALS[f]
 	var fr := FACE_RIGHTS[f]
 	var fu := FACE_UPS[f]
 	var inv_fs := 2.0 / float(FACE_SIZE)
-	for lv in REGION_SIZE:
+	for lv in BLOCK_SIZE:
 		var sv := (float(v0 + lv) + 0.5) * inv_fs - 1.0
-		var row_base := lv * REGION_SIZE
+		var row_base := lv * BLOCK_SIZE
 		var base_vec := fn + fu * sv
-		for lu in REGION_SIZE:
+		for lu in BLOCK_SIZE:
 			var su := (float(u0 + lu) + 0.5) * inv_fs - 1.0
 			var d := (base_vec + fr * su).normalized()
 			arr[row_base + lu] = _sample_terrain_at_dir(d)
-	_region_terrain_cache[p_region_id] = arr
+	_block_terrain_cache[p_block_id] = arr
 	return arr
 
 
 func _init_env_blocks_and_regions() -> void:
-	atmo_vapor_m3 = 1800000.0
+	atmo_vapor_m3 = 8500000.0
 	for f in FACE_COUNT:
 		for bv in BLOCKS_PER_EDGE:
 			for bu in BLOCKS_PER_EDGE:
@@ -262,19 +271,19 @@ func _init_env_blocks_and_regions() -> void:
 				var cv := bv * BLOCK_SIZE + BLOCK_SIZE / 2
 				var d := tile_to_dir(f, cu, cv)
 				var lat_deg := absf(rad_to_deg(asin(clampf(d.y, -1.0, 1.0))))
-				# 在每块 32×32 内采样 4×4 网格快速估计河道与陆地占比及反照率
+				# 在每块 128×128 内采样 2×2 网格极速估计河道与陆地占比及反照率
 				var river_hits := 0
 				var ocean_hits := 0
-				for sy in 4:
-					for sx in 4:
-						var t := _sample_terrain_at_dir(tile_to_dir(f, bu * BLOCK_SIZE + sx * 8 + 4, bv * BLOCK_SIZE + sy * 8 + 4))
+				for sy in 2:
+					for sx in 2:
+						var t := _sample_terrain_at_dir(tile_to_dir(f, bu * BLOCK_SIZE + sx * 64 + 32, bv * BLOCK_SIZE + sy * 64 + 32))
 						if t == TERRAIN_RIVER:
 							river_hits += 1
 						elif t == TERRAIN_OCEAN:
 							ocean_hits += 1
-				var land_frac := 1.0 - float(ocean_hits) / 16.0
+				var land_frac := 1.0 - float(ocean_hits) * 0.25
 				var base_albedo := lerpf(0.08, 0.26, land_frac)
-				var max_water := float(maxi(6, river_hits * 8 + ocean_hits * 2)) * 220.0
+				var max_water := float(maxi(8, river_hits * 24 + ocean_hits * 6)) * 280.0
 				env_blocks.append({
 					"id": env_blocks.size(),
 					"face": f,
@@ -330,9 +339,9 @@ func _init_env_blocks_and_regions() -> void:
 
 func _generate_deposits(p_rng: RandomNumberGenerator) -> void:
 	var targets := [
-		{"kind": DEP_MINERAL, "count": 210, "min_tons": 3600.0, "max_tons": 9200.0, "radius": 3},
-		{"kind": DEP_FUEL, "count": 150, "min_tons": 2600.0, "max_tons": 6800.0, "radius": 3},
-		{"kind": DEP_RARE, "count": 80, "min_tons": 1800.0, "max_tons": 4800.0, "radius": 2},
+		{"kind": DEP_MINERAL, "count": 460, "min_tons": 4800.0, "max_tons": 12000.0, "radius": 3},
+		{"kind": DEP_FUEL, "count": 320, "min_tons": 3400.0, "max_tons": 8800.0, "radius": 3},
+		{"kind": DEP_RARE, "count": 180, "min_tons": 2200.0, "max_tons": 6200.0, "radius": 2},
 	]
 	for cfg in targets:
 		var kind := int(cfg["kind"])
@@ -372,7 +381,7 @@ func _generate_deposits(p_rng: RandomNumberGenerator) -> void:
 			placed += 1
 
 
-# ── 1,350 块 32×32 电磁波频谱计算（EM 频谱 → 温度 + 辐射）与水循环 ──
+# ── 6,534 块 128×128 电磁波频谱计算（EM 频谱 → 温度 + 辐射）与水循环 ──
 
 func step_environment(p_dt_days: float, p_sky_climate: Dictionary, p_block_thermal_c: Dictionary = {},
 		p_em_sources: Array = [], p_shield_strength: float = 0.0) -> void:
@@ -502,11 +511,11 @@ func step_environment(p_dt_days: float, p_sky_climate: Dictionary, p_block_therm
 func get_terrain(p_face: int, p_u: int, p_v: int) -> int:
 	if p_face < 0 or p_face >= FACE_COUNT or p_u < 0 or p_u >= FACE_SIZE or p_v < 0 or p_v >= FACE_SIZE:
 		return TERRAIN_OCEAN
-	var rid := region_id_of(p_face, p_u, p_v)
-	var arr := _ensure_region_terrain(rid)
-	var lu := p_u % REGION_SIZE
-	var lv := p_v % REGION_SIZE
-	return arr[lv * REGION_SIZE + lu]
+	var bid := block_id_of(p_face, p_u, p_v)
+	var arr := _ensure_block_terrain(bid)
+	var lu := p_u % BLOCK_SIZE
+	var lv := p_v % BLOCK_SIZE
+	return arr[lv * BLOCK_SIZE + lu]
 
 
 func is_buildable_tile(p_face: int, p_u: int, p_v: int) -> bool:
@@ -646,17 +655,27 @@ func describe_tile(p_tid: int) -> Dictionary:
 func get_start_candidates(p_count: int = 3) -> Array[int]:
 	var scored: Array = []
 	for reg in regions:
-		if float(reg["land_frac"]) < 0.55:
+		if float(reg["land_frac"]) < 0.60:
 			continue
 		var f := int(reg["face"])
 		var u := int(reg["u0"]) + REGION_SIZE / 2
 		var v := int(reg["v0"]) + REGION_SIZE / 2
-		if not is_rect_buildable(f, u - 8, v - 8, 20):
+		# 快速解析抽检中央 20×20 陆地，避免提前缓存大量不选中的大区！
+		var center_ok := true
+		for dv in [-8, 0, 8, 12]:
+			for du in [-8, 0, 8, 12]:
+				var t := _sample_terrain_at_dir(tile_to_dir(f, u + du, v + dv))
+				if t != TERRAIN_PLAIN and t != TERRAIN_HIGHLAND:
+					center_ok = false
+					break
+			if not center_ok:
+				break
+		if not center_ok:
 			continue
 		var d: Vector3 = reg["dir"]
 		var lat_deg := absf(rad_to_deg(asin(clampf(d.y, -1.0, 1.0))))
 		var sc := (55.0 - lat_deg) + float(reg["land_frac"]) * 35.0 + float(mini(8, int(reg["river_hits"]))) * 8.0
-		scored.append({"tid": tile_id(f, u, v), "score": sc, "dir": d})
+		scored.append({"tid": tile_id(f, u, v), "score": sc, "dir": d, "f": f, "u": u, "v": v})
 	scored.sort_custom(func(a, b): return float(a["score"]) > float(b["score"]))
 	var out: Array[int] = []
 	var dirs: Array[Vector3] = []
@@ -667,15 +686,15 @@ func get_start_candidates(p_count: int = 3) -> Array[int]:
 			if d.dot(prev) > 0.65:
 				far_ok = false
 				break
-		if far_ok:
+		if far_ok and is_rect_buildable(int(item["f"]), int(item["u"]) - 8, int(item["v"]) - 8, 20):
 			out.append(int(item["tid"]))
 			dirs.append(d)
 			if out.size() >= p_count:
 				break
 	if out.is_empty():
 		for f in FACE_COUNT:
-			for v in range(32, FACE_SIZE - 40, 24):
-				for u in range(32, FACE_SIZE - 40, 24):
+			for v in range(128, FACE_SIZE - 128, 192):
+				for u in range(128, FACE_SIZE - 128, 192):
 					if is_rect_buildable(f, u - 6, v - 6, 16):
 						out.append(tile_id(f, u, v))
 						if out.size() >= p_count:
@@ -745,7 +764,7 @@ func generate_albedo_image(p_width: int = 1024, p_height: int = 512) -> Image:
 	return img
 
 
-## 生成实时 1,350 块 32×32 气候外观贴图（R=覆冰/积雪，G=干旱/高温焦灼，B=降雨/降雪云层，A=文明灯光）。
+## 生成实时 6,534 块 128×128 气候外观贴图（R=覆冰/积雪，G=干旱/高温焦灼，B=降雨/降雪云层，A=文明灯光）。
 func generate_climate_mask_image(p_buildings: Dictionary = {}, p_width: int = 256, p_height: int = 128) -> Image:
 	var img := Image.create(p_width, p_height, false, Image.FORMAT_RGBA8)
 	var lit_blocks: Dictionary = {}
@@ -770,7 +789,7 @@ func generate_climate_mask_image(p_buildings: Dictionary = {}, p_width: int = 25
 				ice_r = maxf(ice_r, clampf((-temp - 2.0) / 36.0, 0.0, 0.95))
 			var heat_g := clampf((temp - 36.0) / 55.0, 0.0, 1.0)
 			var wx := str(blk["weather"])
-			var cloud_b := 0.85 if (wx == "rain" or wx == "snow") else (0.15 if atmo_vapor_m3 > 1600000.0 else 0.0)
+			var cloud_b := 0.85 if (wx == "rain" or wx == "snow") else (0.15 if atmo_vapor_m3 > 7200000.0 else 0.0)
 			var light_a := float(lit_blocks.get(b_id, 0.0))
 			img.set_pixel(px, py, Color(ice_r, heat_g, cloud_b, light_a))
 	return img

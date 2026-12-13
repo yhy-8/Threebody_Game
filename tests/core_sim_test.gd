@@ -1,6 +1,6 @@
 extends Node
 ## 第一版全量核心系统端到端验证：
-## 覆盖 1,350 块 32×32（150 区域 / 138 万格）Cube-Sphere、电磁波频谱→温度/辐射、真实天文尺寸与距离比例、
+## 覆盖 6,534 块 128×128（726 大区 / 1.07 亿格）Cube-Sphere、电磁波频谱→温度/辐射、真实天文尺寸与距离比例、
 ## 5 轨集合预报、六大网络/接口/瓶颈/自动单向/停用拆除/交换器/移动小建筑、建筑阈值波动与人货同灭、
 ## 脱水产水、指挥中心 5 留 1 脱水产水、居所拆除与 32×32（1,024 格）终极巨构。
 
@@ -21,16 +21,17 @@ func _run() -> void:
 	_expect(GameState.new_game("__core_sim_test", {}, {"seed": 202612, "skip_validation": true}), "新建测试宇宙失败")
 	var cmap := GameState.planet
 
-	# 1. 1,350 块 32×32 + 150 区域（每区 9 块 = 96×96 格）+ 1,382,400 格几何验证
-	_expect(CubeSphereMapScript.TOTAL_BLOCKS == 1350, "全球 32×32 区块应为 1,350 块（>1000）")
-	_expect(CubeSphereMapScript.TOTAL_REGIONS == 150, "全球大区应为 150 个（每区 9 块 32×32）")
-	_expect(CubeSphereMapScript.TOTAL_TILES == 1382400, "总格数应为 1,382,400 格")
-	_expect(cmap.env_blocks.size() == 1350 and cmap.regions.size() == 150, "环境区块与大区表初始化数量错误")
+	# 1. 6,534 块 128×128 + 726 大区（每区 9 块 = 384×384 格）+ 107,053,056 格几何验证
+	_expect(CubeSphereMapScript.BLOCK_SIZE == 128 and CubeSphereMapScript.REGION_SIZE == 384, "气候区块应为 128×128、大区应为 384×384")
+	_expect(CubeSphereMapScript.TOTAL_BLOCKS == 6534, "全球 128×128 气候区块应为 6,534 块")
+	_expect(CubeSphereMapScript.TOTAL_REGIONS == 726, "全球大区应为 726 个（每区 9 块 128×128）")
+	_expect(CubeSphereMapScript.TOTAL_TILES == 107053056, "总格数应为 107,053,056 格")
+	_expect(cmap.env_blocks.size() == 6534 and cmap.regions.size() == 726, "环境区块与大区表初始化数量错误")
 	for f in 6:
-		var d := CubeSphereMapScript.tile_to_dir(f, 120, 310)
+		var d := CubeSphereMapScript.tile_to_dir(f, 1200, 3100)
 		var back := CubeSphereMapScript.dir_to_tile(d)
-		_expect(back.x == f and absi(back.y - 120) <= 1 and absi(back.z - 310) <= 1, "Cube-Sphere 面 %d 投影往返偏差" % f)
-	var edge_nb := CubeSphereMapScript.step_neighbor(0, 479, 240, 1, 0)
+		_expect(back.x == f and absi(back.y - 1200) <= 1 and absi(back.z - 3100) <= 1, "Cube-Sphere 面 %d 投影往返偏差" % f)
+	var edge_nb := CubeSphereMapScript.step_neighbor(0, CubeSphereMapScript.FACE_SIZE - 1, 2000, 1, 0)
 	_expect(edge_nb.x != 0, "Cube-Sphere 跨面步进应跃迁至邻面")
 
 	# 2. 真实天文比例与电磁波频谱计算验证
@@ -113,7 +114,7 @@ func _run() -> void:
 				break
 		if mega_ok:
 			break
-	_expect(mega_ok, "1,350 块 Cube-Sphere 上应能建造 32×32（1,024 格）巨构")
+	_expect(mega_ok, "6,534 块 128×128 Cube-Sphere 上应能建造 32×32（1,024 格）巨构")
 
 
 func _expect(p_cond: bool, p_msg: String) -> void:
