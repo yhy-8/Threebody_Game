@@ -29,7 +29,11 @@ func _run() -> void:
 	var cands := GameState.get_start_candidates()
 	_expect(GameState.found_civilization(cands[0])["ok"], "确立发源地失败")
 	GameState.dev_grant_resources()
-	GameState.dev_unlock_all_techs()
+	# 部分解锁至 T2（保留 T3 可解锁、T4~T6 待前置），便于在科技树截图中清晰呈现绿/青/灰三态依赖连线！
+	for tid in ["thermometry", "basic_civil", "hydraulics", "electrification"]:
+		GameState.unlock_tech(tid)
+	# 为铺设热力演示也解锁调温网，其余高阶科技保持未解锁展示树状依赖
+	GameState.unlock_tech("thermodynamics")
 	var c := CubeSphereMapScript.id_to_tile(cands[0])
 	# 铺设丁字路口与十字路口连续沥青道路 + 架空水/热双管 + 输电铁塔线 + 光纤通信廊道
 	for du in range(5, 13):
@@ -44,7 +48,7 @@ func _run() -> void:
 	GameState.place_building_at_tile("farm", CubeSphereMapScript.tile_id(c.x, c.y + 6, c.z + 3))
 	GameState.place_building_at_tile("observatory", CubeSphereMapScript.tile_id(c.x, c.y + 9, c.z + 3))
 	GameState.place_building_at_tile("solar_array", CubeSphereMapScript.tile_id(c.x, c.y + 6, c.z - 1))
-	GameState.place_building_at_tile("dehydrator", CubeSphereMapScript.tile_id(c.x, c.y + 9, c.z - 1))
+	var dehyd_res := GameState.place_building_at_tile("dehydrator", CubeSphereMapScript.tile_id(c.x, c.y + 11, c.z - 1))
 	GameState.place_building_at_tile("thermal_plant", CubeSphereMapScript.tile_id(c.x, c.y + 11, c.z + 3))
 	GameState.advance_days(16.0)
 
@@ -56,26 +60,46 @@ func _run() -> void:
 	_check_hud_no_overlap(ms, "Shot1_Global")
 	_save_shot("01_global_planet.png")
 
-	# 截图 2：锁定 384×384（9 块 128×128）区域微操贴地近景 + 展开态势抽屉 + 右侧指挥中心检视
+	# 截图 2：锁定 384×384 区域实景微操（平时零网格清爽地面 + 点选脱水浸泡中心验证建筑专属脱水 UI！）
 	ms._lock_region_at_tile(cands[0])
 	ms._globe.lock_region_at_tile(cands[0], 11.5)
 	ms._toggle_drawer()
-	ms._on_building_clicked(GameState.sim.cc_id)
+	if dehyd_res["ok"]:
+		ms._on_building_clicked(int(dehyd_res["building_id"]))
+	else:
+		ms._on_building_clicked(GameState.sim.cc_id)
 	await _wait_frames(5)
 	_check_hud_no_overlap(ms, "Shot2_RegionMicro")
 	_save_shot("02_region_locked_micro.png")
 
-	# 截图 5：极近街区级贴地微操（离地 4.8 单位，精细多部件工业建筑群 + 自动连通沥青路/路缘石/车道线/架空管廊/铁塔电线）
+	# 截图 5：建造模式街区微操（仅建造时显示 1×1 精密网格！）
 	ms._toggle_drawer()
 	ms._on_empty_clicked()
-	ms._globe.lock_region_at_tile(CubeSphereMapScript.tile_id(c.x, c.y + 6, c.z + 2), 5.2)
+	ms._globe.lock_region_at_tile(CubeSphereMapScript.tile_id(c.x, c.y + 6, c.z + 2), 5.4)
+	ms._enter_placement("building", "shelter", 2)
 	await _wait_frames(5)
-	_check_hud_no_overlap(ms, "Shot5_StreetMicro")
+	_check_hud_no_overlap(ms, "Shot5_BuildGridMicro")
 	_save_shot("05_region_street_micro.png")
+	ms._cancel_placement()
 
-	# 截图 3：多维科技模态层
+	# 截图 6：缺氧风格电网专业视图（F2）
+	ms._set_overlay_mode("power")
+	await _wait_frames(4)
+	_check_hud_no_overlap(ms, "Shot6_PowerOverlay")
+	_save_shot("06_overlay_power.png")
+
+	# 截图 7：缺氧风格温度热力图视图（F4，全球视角展示 6,534 块温度光谱）
+	ms._globe.unlock_region()
+	ms._globe.focus_tile(cands[0], true, 1320.0)
+	ms._set_overlay_mode("thermal")
+	await _wait_frames(5)
+	_check_hud_no_overlap(ms, "Shot7_ThermalOverlay")
+	_save_shot("07_overlay_thermal.png")
+	ms._set_overlay_mode("normal")
+
+	# 截图 3：缺氧风格节点连线科技树模态层
 	ms._toggle_modal(ms._tech_modal, ms._refresh_tech_modal)
-	await _wait_frames(3)
+	await _wait_frames(4)
 	_save_shot("03_tech_overlay.png")
 
 	ms.queue_free()
@@ -99,7 +123,7 @@ func _run() -> void:
 
 func _check_hud_no_overlap(p_ms: Control, p_tag: String) -> void:
 	var vp_rect := Rect2(Vector2.ZERO, get_viewport().get_visible_rect().size)
-	var names := ["TopBar", "AlertDrawerToggle", "TelemetryDrawer", "RightInspector", "PopulationCard", "BuildDock", "QuickDock"]
+	var names := ["TopBar", "OverlayBar", "OverlayLegend", "AlertDrawerToggle", "TelemetryDrawer", "RightInspector", "PopulationCard", "BuildDock", "QuickDock"]
 	var rects: Array = []
 	for nm in names:
 		var node := p_ms.find_child(nm, true, false)

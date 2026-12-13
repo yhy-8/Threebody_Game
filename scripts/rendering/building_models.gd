@@ -108,6 +108,24 @@ static func create(p_type: String, p_size_tiles: int = 2, p_ghost: bool = false)
 		dmg.visible = false
 		root.add_child(dmg)
 
+		# 缺氧风格专业分析视图状态高亮环（默认隐藏，切换电网/水网/温度/辐射/物流/通信视图时按设施状态点亮）
+		var ov := MeshInstance3D.new()
+		ov.name = "OverlayHalo"
+		var ov_m := TorusMesh.new()
+		ov_m.inner_radius = foot * 0.55
+		ov_m.outer_radius = foot * 0.60
+		ov_m.rings = 28
+		ov_m.ring_segments = 6
+		ov.mesh = ov_m
+		ov.position.y = 0.05
+		var ov_mat := StandardMaterial3D.new()
+		ov_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		ov_mat.albedo_color = Color(0.32, 0.96, 1.0, 0.92)
+		ov_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		ov.material_override = ov_mat
+		ov.visible = false
+		root.add_child(ov)
+
 	return root
 
 
@@ -401,6 +419,15 @@ static func update(p_node: Node3D, p_building: Dictionary, p_selected: bool, p_t
 	var spin := p_node.get_node_or_null("SpinPart") as Node3D
 	if spin != null and not is_dmg and bool(p_building.get("enabled", true)):
 		spin.rotation.y = p_time * 0.38
+
+
+static func set_overlay_halo(p_node: Node3D, p_visible: bool, p_color: Color = Color.CYAN) -> void:
+	var ov := p_node.get_node_or_null("OverlayHalo") as MeshInstance3D
+	if ov == null:
+		return
+	ov.visible = p_visible
+	if p_visible and ov.material_override is StandardMaterial3D:
+		(ov.material_override as StandardMaterial3D).albedo_color = Color(p_color.r, p_color.g, p_color.b, 0.92)
 
 
 static func create_deposit_marker(p_kind: int) -> Node3D:

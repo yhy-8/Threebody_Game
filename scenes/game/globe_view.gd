@@ -18,11 +18,23 @@ const BuildingModelsScript = preload("res://scripts/rendering/building_models.gd
 
 const PLANET_RADIUS := 1000.0
 const SKY_RADIUS := 18000.0
-const MIN_ALTITUDE := 2.0
+const MIN_REGION_ALT := 2.0
+const MAX_REGION_ALT := 110.0    # 锁定区域内最高可俯瞰整个 384×384 大区，绝不因缩小误退出锁定！
+const MIN_GLOBAL_ALT := 340.0    # 全球宏观轨道最低安全高度，与区域锁定微操彻底解耦无逻辑冲突
 const DEFAULT_ALTITUDE := 1320.0
-const MAX_ALTITUDE := 2800.0
-const REGION_PAN_LIMIT := 72.0  # 覆盖 384×384 巨型大区（宽约 143 世界单位）
+const MAX_GLOBAL_ALT := 2800.0
+const REGION_PAN_LIMIT := 72.0   # 覆盖 384×384 巨型大区（宽约 143 世界单位）
 const DRAG_THRESHOLD_PX := 6.0
+
+const OVERLAY_MODE_IDS := {
+	"normal": 0,
+	"power": 1,
+	"water": 2,
+	"thermal": 3,
+	"radiation": 4,
+	"logistics": 5,
+	"comm": 6,
+}
 
 const PLANET_SHADER_CODE := """
 shader_type spatial;
@@ -30,6 +42,9 @@ render_mode diffuse_burley, specular_schlick_ggx;
 
 uniform sampler2D albedo_tex : source_color, filter_linear;
 uniform sampler2D climate_tex : filter_linear;
+uniform sampler2D overlay_tex : filter_linear;
+uniform int overlay_mode = 0;
+uniform float show_build_grid = 0.0;
 uniform float s_rad = 0.0;
 uniform float anim_time = 0.0;
 uniform float cam_alt = 1320.0;
@@ -85,6 +100,32 @@ float grid_line(vec2 coord, float thickness) {
 	return max(line.x, line.y);
 }
 
+// 缺氧风格温度热力色谱（t ∈ [0,1] 对应 -60°C ~ +120°C）
+vec3 thermal_ramp(float t) {
+	vec3 c0 = vec3(0.08, 0.16, 0.72); // -60°C 深极寒蓝
+	vec3 c1 = vec3(0.14, 0.68, 0.96); //   0°C 冰青
+	vec3 c2 = vec3(0.20, 0.82, 0.42); //  20°C 宜居绿
+	vec3 c3 = vec3(0.96, 0.86, 0.22); //  42°C 炎黄
+	vec3 c4 = vec3(0.98, 0.42, 0.14); //  72°C 灼橙
+	vec3 c5 = vec3(0.94, 0.12, 0.18); // 110°C 致命红
+	if (t < 0.33) return mix(c0, c1, t / 0.33);
+	if (t < 0.46) return mix(c1, c2, (t - 0.33) / 0.13);
+	if (t < 0.58) return mix(c2, c3, (t - 0.46) / 0.12);
+	if (t < 0.76) return mix(c3, c4, (t - 0.58) / 0.18);
+	return mix(c4, c5, clamp((t - 0.76) / 0.24, 0.0, 1.0));
+}
+
+// 缺氧风格辐射热力色谱
+vec3 radiation_ramp(float r) {
+	vec3 r0 = vec3(0.05, 0.14, 0.16);
+	vec3 r1 = vec3(0.16, 0.66, 0.28);
+	vec3 r2 = vec3(0.76, 0.96, 0.18);
+	vec3 r3 = vec3(0.88, 0.22, 0.96);
+	if (r < 0.30) return mix(r0, r1, r / 0.30);
+	if (r < 0.65) return mix(r1, r2, (r - 0.30) / 0.35);
+	return mix(r2, r3, clamp((r - 0.65) / 0.35, 0.0, 1.0));
+}
+
 void vertex() {
 	v_dir = normalize(VERTEX);
 }
@@ -98,13 +139,13 @@ void fragment() {
 
 	vec3 base = texture(albedo_tex, uv).rgb;
 	vec4 clim = texture(climate_tex, uv);
+	vec4 ov_data = texture(overlay_tex, uv);
 	float ice_v = clim.r;
 	float heat_v = clim.g;
 	float cloud_v = clim.b;
 	float city_v = clim.a;
 	float is_ocean = smoothstep(0.015, 0.065, base.b - base.r);
 
-	// 0. 多尺度 3D 球面无接缝微地形（全球轨道至贴地 2.0 单位微操均自然细腻）
 	float macro_n = fbm3(d * 28.0);
 	float mid_n = fbm3(d * 220.0);
 	float micro_n = fbm3(d * 1800.0);
@@ -113,18 +154,15 @@ void fragment() {
 	vec3 sea_tex = base * mix(0.92, 1.08, fbm3(d * 90.0 + vec3(anim_time * 0.03, 0.0, -anim_time * 0.02)));
 	base = mix(land_tex, sea_tex, is_ocean);
 
-	// 1. 逐 128×128 气候区块真实覆冰与积雪
 	float snow_noise = clamp(ice_v + (macro_n - 0.45) * 0.24, 0.0, 1.0);
 	vec3 snow_col = mix(vec3(0.75, 0.83, 0.91), vec3(0.93, 0.96, 1.0), snow_noise);
 	base = mix(base, snow_col, smoothstep(0.10, 0.72, snow_noise) * 0.90);
 
-	// 2. 逐 128×128 气候区块真实酷热干旱焦灼
 	vec3 parched = mix(base, vec3(0.54, 0.28, 0.12) * mix(0.85, 1.15, micro_n), heat_v * 0.75);
 	vec3 boiled_sea = mix(base, vec3(0.06, 0.11, 0.17), heat_v * 0.55);
 	base = mix(parched, boiled_sea, is_ocean);
 
-	// 3. 写实行星大气云带（远景壮观，进入中低空微操自动淡出）
-	float cloud_fade = smoothstep(90.0, 420.0, cam_alt);
+	float cloud_fade = smoothstep(90.0, 420.0, cam_alt) * (overlay_mode == 0 ? 1.0 : 0.0);
 	vec3 wind_p = vec3(d.x * 5.2 + anim_time * 0.008, d.y * 8.4, d.z * 5.2 - anim_time * 0.006);
 	float swirl = fbm3(wind_p + vec3(fbm3(wind_p * 1.8) * 0.9));
 	float global_cloud = smoothstep(0.52, 0.82, swirl) * (0.28 + 0.55 * cloud_v);
@@ -132,7 +170,7 @@ void fragment() {
 	base *= (1.0 - c_mask * 0.16);
 	base = mix(base, vec3(0.88, 0.91, 0.96), c_mask);
 
-	// 4. Cube-Sphere 硬件抗锯齿精密矢量网格（4224×4224 单格 + 33×33 气候块 128×128）
+	// 4. 仅在建造/铺网模式下显示精密 1×1 与 128×128 施工网格（平时 100% 清爽无杂乱！）
 	vec3 ad = abs(d);
 	vec2 f_uv;
 	if (ad.x >= ad.y && ad.x >= ad.z) {
@@ -143,24 +181,54 @@ void fragment() {
 		f_uv = vec2(d.x, d.y) / ad.z;
 	}
 	vec2 face01 = f_uv * 0.5 + 0.5;
-	float tile_grid_alpha = smoothstep(26.0, 7.0, cam_alt) * (0.16 + 0.18 * region_locked);
-	float g_tile = grid_line(face01 * 4224.0, 0.70) * tile_grid_alpha * (1.0 - is_ocean * 0.65);
-	float g_block = grid_line(face01 * 33.0, 1.0) * smoothstep(320.0, 65.0, cam_alt) * (0.12 + 0.24 * region_locked);
+	float tile_grid_alpha = show_build_grid * smoothstep(32.0, 8.0, cam_alt) * 0.42;
+	float g_tile = grid_line(face01 * 4224.0, 0.75) * tile_grid_alpha * (1.0 - is_ocean * 0.65);
+	float g_block = grid_line(face01 * 33.0, 1.0) * (show_build_grid * 0.32 + (overlay_mode == 3 || overlay_mode == 4 ? 0.18 : 0.0));
 
-	// 5. 自发光：极区电离辐射极光 + 宏观城镇星点灯火 + 悬停指示环 + 微操精密网格
 	vec3 emit = base * 0.045;
-	emit += vec3(0.32, 0.84, 1.0) * (g_tile * 0.28 + g_block * 0.36);
-	if (heat_v > 0.80) {
-		emit += vec3(0.95, 0.28, 0.06) * (heat_v - 0.80) * 1.4;
+
+	// 5. 缺氧风格专业分析视图着色覆盖（电网/水网/温度/辐射/物流/通信）
+	float luma = dot(base, vec3(0.299, 0.587, 0.114));
+	if (overlay_mode == 1 || overlay_mode == 5 || overlay_mode == 6) {
+		// 蓝图暗底衬托高亮管网
+		vec3 bp = vec3(0.055, 0.085, 0.13) + vec3(0.11, 0.15, 0.21) * luma;
+		base = mix(bp, vec3(0.03, 0.06, 0.11), is_ocean);
+		emit = base * 0.35;
+	} else if (overlay_mode == 2) {
+		// 水网与水态视图：液态水亮青、结冰雪白、干旱褐暗
+		vec3 w_dry = vec3(0.24, 0.17, 0.11);
+		vec3 w_ice = vec3(0.76, 0.90, 0.98);
+		vec3 w_liq = vec3(0.10, 0.58, 0.88);
+		float ws = ov_data.b;
+		vec3 w_col = ws < 0.3 ? w_dry : (ws < 0.75 ? w_ice : w_liq);
+		vec3 bp_w = mix(w_col * (0.55 + 0.45 * luma), vec3(0.08, 0.62, 0.95), is_ocean);
+		base = bp_w;
+		emit = bp_w * 0.42;
+	} else if (overlay_mode == 3) {
+		// 温度热力视图
+		vec3 tcol = thermal_ramp(ov_data.r) * (0.72 + 0.28 * detail_k);
+		base = mix(tcol, tcol * 0.65, is_ocean * 0.5);
+		emit = base * 0.58;
+	} else if (overlay_mode == 4) {
+		// 电离辐射热力视图
+		vec3 rcol = radiation_ramp(ov_data.g) * (0.74 + 0.26 * detail_k);
+		base = rcol;
+		emit = base * 0.56;
+	} else {
+		if (heat_v > 0.80) {
+			emit += vec3(0.95, 0.28, 0.06) * (heat_v - 0.80) * 1.4;
+		}
+		if (s_rad > 0.08) {
+			float band = smoothstep(52.0, 64.0, lat_deg) * (1.0 - smoothstep(76.0, 86.0, lat_deg));
+			float wave = 0.5 + 0.5 * sin(lon * 8.0 + anim_time * 1.4 + lat * 10.0);
+			emit += mix(vec3(0.18, 0.95, 0.62), vec3(0.64, 0.34, 1.0), wave) * band * wave * clamp(s_rad, 0.0, 1.5) * 0.68;
+		}
+		float city_macro = smoothstep(140.0, 520.0, cam_alt);
+		float city_dots = smoothstep(0.68, 0.88, noise3(d * 680.0)) * smoothstep(0.55, 0.82, noise3(d * 240.0));
+		emit += vec3(1.0, 0.82, 0.45) * city_v * city_dots * city_macro * 1.2;
 	}
-	if (s_rad > 0.08) {
-		float band = smoothstep(52.0, 64.0, lat_deg) * (1.0 - smoothstep(76.0, 86.0, lat_deg));
-		float wave = 0.5 + 0.5 * sin(lon * 8.0 + anim_time * 1.4 + lat * 10.0);
-		emit += mix(vec3(0.18, 0.95, 0.62), vec3(0.64, 0.34, 1.0), wave) * band * wave * clamp(s_rad, 0.0, 1.5) * 0.68;
-	}
-	float city_macro = smoothstep(140.0, 520.0, cam_alt);
-	float city_dots = smoothstep(0.68, 0.88, noise3(d * 680.0)) * smoothstep(0.55, 0.82, noise3(d * 240.0));
-	emit += vec3(1.0, 0.82, 0.45) * city_v * city_dots * city_macro * 1.2;
+
+	emit += vec3(0.32, 0.88, 1.0) * (g_tile * 0.55 + g_block * 0.35);
 
 	if (hover_valid != 0) {
 		float ang = degrees(acos(clamp(dot(d, normalize(hover_dir)), -1.0, 1.0)));
@@ -172,8 +240,8 @@ void fragment() {
 	ALBEDO = base;
 	float land_rough = mix(0.90, 0.72, micro_n);
 	float sea_rough = mix(0.20, 0.78, clamp(ice_v * 1.5 + c_mask, 0.0, 1.0));
-	ROUGHNESS = mix(land_rough, sea_rough, is_ocean);
-	METALLIC = mix(0.02, 0.10, is_ocean * (1.0 - c_mask));
+	ROUGHNESS = overlay_mode == 0 ? mix(land_rough, sea_rough, is_ocean) : 0.88;
+	METALLIC = overlay_mode == 0 ? mix(0.02, 0.10, is_ocean * (1.0 - c_mask)) : 0.02;
 	EMISSION = emit;
 }
 """
@@ -217,6 +285,8 @@ var _map: CubeSphereMapScript
 var _planet_mat: ShaderMaterial
 var _atmo_mat: ShaderMaterial
 var _climate_tex: ImageTexture
+var _overlay_tex: ImageTexture
+var _overlay_mode: String = "normal"
 var _last_climate_ver: int = -1
 var _shield_mesh: MeshInstance3D
 var _shield_mat: ShaderMaterial
@@ -324,7 +394,10 @@ func _process(p_delta: float) -> void:
 		_planet_mat.set_shader_parameter("anim_time", _anim_time)
 		_planet_mat.set_shader_parameter("cam_alt", _cam_alt)
 		_planet_mat.set_shader_parameter("region_locked", 1.0 if _locked_region_id >= 0 else 0.0)
+		_planet_mat.set_shader_parameter("show_build_grid", 1.0 if not _placement_mode.is_empty() else 0.0)
 		_planet_mat.set_shader_parameter("hover_radius_deg", clampf(_cam_alt * 0.00085, 0.012, 0.55))
+	if _grid_mesh != null:
+		_grid_mesh.visible = (_locked_region_id >= 0) and (not _placement_mode.is_empty() or _overlay_mode != "normal")
 	if _shield_mat != null:
 		_shield_mat.set_shader_parameter("anim_time", _anim_time)
 	_handle_keyboard_pan(p_delta)
@@ -358,7 +431,28 @@ func _refresh_climate_texture(p_buildings: Dictionary) -> void:
 		_planet_mat.set_shader_parameter("climate_tex", _climate_tex)
 	else:
 		_climate_tex.update(cimg)
+	var oimg: Image = _map.generate_overlay_data_image(256, 128)
+	if _overlay_tex == null:
+		_overlay_tex = ImageTexture.create_from_image(oimg)
+		_planet_mat.set_shader_parameter("overlay_tex", _overlay_tex)
+	else:
+		_overlay_tex.update(oimg)
 	_last_climate_ver = _map.climate_version
+
+
+## 切换缺氧风格专业分析视图（normal / power / water / thermal / radiation / logistics / comm）
+func set_overlay_mode(p_mode: String) -> void:
+	if not OVERLAY_MODE_IDS.has(p_mode):
+		p_mode = "normal"
+	_overlay_mode = p_mode
+	if _planet_mat != null:
+		_planet_mat.set_shader_parameter("overlay_mode", int(OVERLAY_MODE_IDS[p_mode]))
+	if GameState.sim != null and GameState.net != null:
+		sync_world(GameState.sim.buildings, GameState.net)
+
+
+func get_overlay_mode() -> String:
+	return _overlay_mode
 
 
 func sync_world(p_buildings: Dictionary, p_net) -> void:
@@ -387,6 +481,7 @@ func sync_world(p_buildings: Dictionary, p_net) -> void:
 			%BuildingsRoot.add_child(node)
 			_building_nodes[bid] = node
 		BuildingModelsScript.update(_building_nodes[bid], b, bid == _selected_building_id, _anim_time)
+		_apply_building_overlay_halo(_building_nodes[bid], b, p_net)
 
 	for bid in _building_nodes.keys():
 		if not seen.has(bid):
@@ -420,7 +515,7 @@ func lock_region(p_region_id: int, p_initial_altitude: float = 18.0) -> void:
 	_region_pan = Vector2.ZERO
 	_region_target_pan = Vector2.ZERO
 	_region_target_tilt = 0.44
-	_target_alt = clampf(p_initial_altitude, MIN_ALTITUDE, 240.0)
+	_target_alt = clampf(p_initial_altitude, MIN_REGION_ALT, MAX_REGION_ALT)
 	_rebuild_region_surface_patch(p_region_id)
 	_rebuild_region_grid(p_region_id)
 	region_lock_changed.emit(_locked_region_id)
@@ -449,7 +544,7 @@ func unlock_region() -> void:
 	_locked_region_id = -1
 	_target_yaw = atan2(d.x, d.z)
 	_target_pitch = clampf(asin(clampf(d.y, -0.96, 0.96)), -1.38, 1.38)
-	_target_alt = maxf(_target_alt, 950.0)
+	_target_alt = maxf(MIN_GLOBAL_ALT, 920.0)
 	(_grid_mesh.mesh as ImmediateMesh).clear_surfaces()
 	if _region_patch_mesh != null:
 		_region_patch_mesh.visible = false
@@ -562,8 +657,9 @@ func _rebuild_conduits(p_net, p_occupied_tiles: Dictionary) -> void:
 	pbr.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
 	glow.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
 
-	# 1. 工业道路：按当前格真实球面物理尺寸无缝拼接（零缝隙！），含连续沥青路面、广场角填充、混凝土路缘石与直道虚线标线
-	var roads: Dictionary = p_net.conduit_cells.get("road", {})
+	# 1. 工业道路：在实景与物流视图高亮显示，其余专业管网视图隐藏以突出目标网络（缺氧风格）
+	var show_roads := _overlay_mode == "normal" or _overlay_mode == "logistics"
+	var roads: Dictionary = p_net.conduit_cells.get("road", {}) if show_roads else {}
 	for tid_k in roads:
 		var tid := int(tid_k)
 		var cell: Dictionary = roads[tid_k]
@@ -634,15 +730,19 @@ func _rebuild_conduits(p_net, p_occupied_tiles: Dictionary) -> void:
 		elif pure_vert:
 			_emit_box(pbr, base_p, ud, vd, d, 0.0, 0.0, rh + 0.002, ts * 0.045, 0.004, hv * 1.10, mark_col)
 
-	# 2. 立体架空输水管道 & 调温管道（按真实格距无缝衔接，仅同类管网连管保持干净利落）
-	for pipe_cfg in [
-		{"cid": "pipe_water", "off_ratio": -0.64, "col": Color(0.18, 0.74, 0.98), "flange": Color(0.58, 0.66, 0.74), "y": 0.056},
-		{"cid": "pipe_thermal", "off_ratio": 0.64, "col": Color(0.94, 0.40, 0.20), "flange": Color(0.46, 0.43, 0.41), "y": 0.056},
-	]:
+	# 2. 立体架空输水管道 & 调温管道（专业视图下仅突出对应管网并转为高对比发光材质）
+	var pipe_specs: Array = []
+	if _overlay_mode == "normal" or _overlay_mode == "water":
+		pipe_specs.append({"cid": "pipe_water", "off_ratio": -0.64, "col": Color(0.18, 0.74, 0.98), "flange": Color(0.58, 0.66, 0.74), "y": 0.056, "emph": _overlay_mode == "water"})
+	if _overlay_mode == "normal" or _overlay_mode == "thermal":
+		pipe_specs.append({"cid": "pipe_thermal", "off_ratio": 0.64, "col": Color(0.94, 0.40, 0.20), "flange": Color(0.46, 0.43, 0.41), "y": 0.056, "emph": _overlay_mode == "thermal"})
+	for pipe_cfg in pipe_specs:
 		var cid := str(pipe_cfg["cid"])
 		var layer: Dictionary = p_net.conduit_cells.get(cid, {})
 		var off_ratio := float(pipe_cfg["off_ratio"])
 		var py := float(pipe_cfg["y"])
+		var emph := bool(pipe_cfg["emph"])
+		var pipe_target: ImmediateMesh = glow if emph else pbr
 		for tid_k in layer:
 			var tid := int(tid_k)
 			var cell: Dictionary = layer[tid_k]
@@ -657,26 +757,31 @@ func _rebuild_conduits(p_net, p_occupied_tiles: Dictionary) -> void:
 			var hv := hv_pair.y
 			var off := off_ratio * hv
 			var dmg := bool(cell["damaged"])
-			var pcol := Color(0.95, 0.20, 0.16) if dmg else (pipe_cfg["col"] as Color)
+			var pcol := Color(1.0, 0.20, 0.16) if dmg else ((pipe_cfg["col"] as Color).lightened(0.25) if emph else (pipe_cfg["col"] as Color))
 			var fcol: Color = pipe_cfg["flange"]
-			var pr := 0.048 + 0.010 * float(int(cell.get("width", 1)) - 1)
+			var pr := (0.068 if emph else 0.048) + 0.010 * float(int(cell.get("width", 1)) - 1)
 			# 支墩与法兰接头
-			_emit_box(pbr, base_p, ud, vd, d, 0.0, off, 0.0, pr * 0.85, py, pr * 0.85, fcol)
-			_emit_box(pbr, base_p, ud, vd, d, 0.0, off, py - pr * 0.10, pr * 1.32, pr * 1.24, pr * 1.32, fcol)
-			any_pbr = true
+			_emit_box(pipe_target, base_p, ud, vd, d, 0.0, off, 0.0, pr * 0.85, py, pr * 0.85, fcol)
+			_emit_box(pipe_target, base_p, ud, vd, d, 0.0, off, py - pr * 0.10, pr * 1.32, pr * 1.24, pr * 1.32, fcol)
+			if emph:
+				any_glow = true
+			else:
+				any_pbr = true
 			if _conduit_connects(layer, p_occupied_tiles, c.x, c.y, c.z, 1, 0, false):
-				_emit_box(pbr, base_p, ud, vd, d, hu * 0.5, off, py, hu, pr, pr, pcol)
+				_emit_box(pipe_target, base_p, ud, vd, d, hu * 0.5, off, py, hu, pr, pr, pcol)
 			if _conduit_connects(layer, p_occupied_tiles, c.x, c.y, c.z, -1, 0, false):
-				_emit_box(pbr, base_p, ud, vd, d, -hu * 0.5, off, py, hu, pr, pr, pcol)
+				_emit_box(pipe_target, base_p, ud, vd, d, -hu * 0.5, off, py, hu, pr, pr, pcol)
 			if _conduit_connects(layer, p_occupied_tiles, c.x, c.y, c.z, 0, 1, false):
 				var len_u := hv - off
-				_emit_box(pbr, base_p, ud, vd, d, 0.0, off + len_u * 0.5, py, pr, pr, len_u, pcol)
+				_emit_box(pipe_target, base_p, ud, vd, d, 0.0, off + len_u * 0.5, py, pr, pr, len_u, pcol)
 			if _conduit_connects(layer, p_occupied_tiles, c.x, c.y, c.z, 0, -1, false):
 				var len_d := hv + off
-				_emit_box(pbr, base_p, ud, vd, d, 0.0, off - len_d * 0.5, py, pr, pr, len_d, pcol)
+				_emit_box(pipe_target, base_p, ud, vd, d, 0.0, off - len_d * 0.5, py, pr, pr, len_d, pcol)
 
-	# 3. 输电线路：路侧微型钢电杆 + 横担 + 连续架空金黄色高压导线（无缝跨接相邻电杆）
-	var pwr: Dictionary = p_net.conduit_cells.get("power_line", {})
+	# 3. 输电线路：路侧微型钢电杆 + 横担 + 连续架空金黄色高压导线（电网视图下加粗强发光！）
+	var show_pwr := _overlay_mode == "normal" or _overlay_mode == "power"
+	var pwr: Dictionary = p_net.conduit_cells.get("power_line", {}) if show_pwr else {}
+	var pwr_emph := _overlay_mode == "power"
 	for tid_k in pwr:
 		var tid := int(tid_k)
 		var cell: Dictionary = pwr[tid_k]
@@ -690,34 +795,40 @@ func _rebuild_conduits(p_net, p_occupied_tiles: Dictionary) -> void:
 		var hu := hv_pair.x
 		var hv := hv_pair.y
 		var dmg := bool(cell["damaged"])
-		var pole_col := Color(0.50, 0.54, 0.60)
-		var wire_col := Color(1.0, 0.24, 0.16) if dmg else Color(1.0, 0.86, 0.28)
+		var pole_col := Color(1.0, 0.88, 0.34) if pwr_emph else Color(0.50, 0.54, 0.60)
+		var wire_col := Color(1.0, 0.24, 0.16) if dmg else Color(1.0, 0.90, 0.26)
 		var ph := 0.22
 		var po_u := 0.68 * hu
 		var po_v := 0.68 * hv
-		_emit_box(pbr, base_p, ud, vd, d, po_u, po_v, 0.0, 0.026, ph, 0.026, pole_col)
-		_emit_box(pbr, base_p, ud, vd, d, po_u, po_v, ph - 0.02, 0.088, 0.015, 0.018, pole_col)
-		any_pbr = true
+		var wt := 0.026 if pwr_emph else 0.012
+		_emit_box(glow if pwr_emph else pbr, base_p, ud, vd, d, po_u, po_v, 0.0, 0.026, ph, 0.026, pole_col)
+		_emit_box(glow if pwr_emph else pbr, base_p, ud, vd, d, po_u, po_v, ph - 0.02, 0.088, 0.015, 0.018, pole_col)
+		if pwr_emph:
+			any_glow = true
+		else:
+			any_pbr = true
 		var wy := ph - 0.008
 		if _conduit_connects(pwr, p_occupied_tiles, c.x, c.y, c.z, 1, 0, false):
 			var span_r := hu - po_u
-			_emit_box(glow, base_p, ud, vd, d, po_u + span_r * 0.5, po_v, wy, span_r, 0.011, 0.013, wire_col)
+			_emit_box(glow, base_p, ud, vd, d, po_u + span_r * 0.5, po_v, wy, span_r, wt, wt, wire_col)
 			any_glow = true
 		if _conduit_connects(pwr, p_occupied_tiles, c.x, c.y, c.z, -1, 0, false):
 			var span_l := hu + po_u
-			_emit_box(glow, base_p, ud, vd, d, po_u - span_l * 0.5, po_v, wy, span_l, 0.011, 0.013, wire_col)
+			_emit_box(glow, base_p, ud, vd, d, po_u - span_l * 0.5, po_v, wy, span_l, wt, wt, wire_col)
 			any_glow = true
 		if _conduit_connects(pwr, p_occupied_tiles, c.x, c.y, c.z, 0, 1, false):
 			var span_u := hv - po_v
-			_emit_box(glow, base_p, ud, vd, d, po_u, po_v + span_u * 0.5, wy, 0.013, 0.011, span_u, wire_col)
+			_emit_box(glow, base_p, ud, vd, d, po_u, po_v + span_u * 0.5, wy, wt, wt, span_u, wire_col)
 			any_glow = true
 		if _conduit_connects(pwr, p_occupied_tiles, c.x, c.y, c.z, 0, -1, false):
 			var span_d := hv + po_v
-			_emit_box(glow, base_p, ud, vd, d, po_u, po_v - span_d * 0.5, wy, 0.013, 0.011, span_d, wire_col)
+			_emit_box(glow, base_p, ud, vd, d, po_u, po_v - span_d * 0.5, wy, wt, wt, span_d, wire_col)
 			any_glow = true
 
-	# 4. 电子通信光缆：紫罗兰光纤管道与中继节点
-	var comms: Dictionary = p_net.conduit_cells.get("comm_cable", {})
+	# 4. 电子通信光缆：紫罗兰光纤管道与中继节点（通信视图下加粗强发光！）
+	var show_comm := _overlay_mode == "normal" or _overlay_mode == "comm"
+	var comms: Dictionary = p_net.conduit_cells.get("comm_cable", {}) if show_comm else {}
+	var comm_emph := _overlay_mode == "comm"
 	for tid_k in comms:
 		var tid := int(tid_k)
 		var cell: Dictionary = comms[tid_k]
@@ -730,21 +841,22 @@ func _rebuild_conduits(p_net, p_occupied_tiles: Dictionary) -> void:
 		var hv_pair := _local_tile_half_extents(c.x, c.y, c.z, base_p)
 		var hu := hv_pair.x
 		var hv := hv_pair.y
-		var ccol := Color(1.0, 0.24, 0.16) if bool(cell["damaged"]) else Color(0.78, 0.50, 1.0)
+		var ccol := Color(1.0, 0.24, 0.16) if bool(cell["damaged"]) else Color(0.84, 0.54, 1.0)
 		var cy := 0.036
 		var coff := -0.44 * hv
-		_emit_box(glow, base_p, ud, vd, d, 0.0, coff, cy, 0.036, 0.024, 0.036, ccol)
+		var ct := 0.030 if comm_emph else 0.015
+		_emit_box(glow, base_p, ud, vd, d, 0.0, coff, cy, 0.044 if comm_emph else 0.036, 0.032 if comm_emph else 0.024, 0.044 if comm_emph else 0.036, ccol)
 		any_glow = true
 		if _conduit_connects(comms, p_occupied_tiles, c.x, c.y, c.z, 1, 0, false):
-			_emit_box(glow, base_p, ud, vd, d, hu * 0.5, coff, cy, hu, 0.012, 0.016, ccol)
+			_emit_box(glow, base_p, ud, vd, d, hu * 0.5, coff, cy, hu, ct, ct, ccol)
 		if _conduit_connects(comms, p_occupied_tiles, c.x, c.y, c.z, -1, 0, false):
-			_emit_box(glow, base_p, ud, vd, d, -hu * 0.5, coff, cy, hu, 0.012, 0.016, ccol)
+			_emit_box(glow, base_p, ud, vd, d, -hu * 0.5, coff, cy, hu, ct, ct, ccol)
 		if _conduit_connects(comms, p_occupied_tiles, c.x, c.y, c.z, 0, 1, false):
 			var lu := hv - coff
-			_emit_box(glow, base_p, ud, vd, d, 0.0, coff + lu * 0.5, cy, 0.016, 0.012, lu, ccol)
+			_emit_box(glow, base_p, ud, vd, d, 0.0, coff + lu * 0.5, cy, ct, ct, lu, ccol)
 		if _conduit_connects(comms, p_occupied_tiles, c.x, c.y, c.z, 0, -1, false):
 			var ld := hv + coff
-			_emit_box(glow, base_p, ud, vd, d, 0.0, coff - ld * 0.5, cy, 0.016, 0.012, ld, ccol)
+			_emit_box(glow, base_p, ud, vd, d, 0.0, coff - ld * 0.5, cy, ct, ct, ld, ccol)
 
 	if not any_pbr:
 		_emit_box(pbr, Vector3.ZERO, Vector3.RIGHT, Vector3.FORWARD, Vector3.UP, 0.0, 0.0, 0.0, 0.001, 0.001, 0.001, Color.BLACK)
@@ -802,6 +914,63 @@ static func _emit_quad(p_mesh: ImmediateMesh, a: Vector3, b: Vector3, c: Vector3
 	p_mesh.surface_set_normal(n); p_mesh.surface_set_color(col); p_mesh.surface_add_vertex(a)
 	p_mesh.surface_set_normal(n); p_mesh.surface_set_color(col); p_mesh.surface_add_vertex(c)
 	p_mesh.surface_set_normal(n); p_mesh.surface_set_color(col); p_mesh.surface_add_vertex(p3)
+
+
+func _apply_building_overlay_halo(p_node: Node3D, p_b: Dictionary, p_net) -> void:
+	if _overlay_mode == "normal":
+		BuildingModelsScript.set_overlay_halo(p_node, false)
+		return
+	var btype := str(p_b.get("type", ""))
+	var bid := int(p_b.get("id", -1))
+	var fac: Dictionary = p_b.get("factors", {})
+	var dmg := bool(p_b.get("damaged", false))
+	match _overlay_mode:
+		"power":
+			if btype in ["hub_power", "hand_generator", "solar_array", "thermal_plant", "fusion_reactor"]:
+				BuildingModelsScript.set_overlay_halo(p_node, true, Color(1.0, 0.88, 0.22))
+			else:
+				var pf := float(fac.get("d", 1.0))
+				BuildingModelsScript.set_overlay_halo(p_node, true, Color(1.0, 0.24, 0.20) if (dmg or pf < 0.25) else (Color(0.98, 0.68, 0.20) if pf < 0.85 else Color(0.32, 0.92, 0.56)))
+		"water":
+			if btype in ["hub_water", "water_pump", "rain_collector", "ice_melter", "dehydrator"]:
+				BuildingModelsScript.set_overlay_halo(p_node, true, Color(0.24, 0.88, 1.0))
+			else:
+				var wf := float(fac.get("e", 1.0))
+				BuildingModelsScript.set_overlay_halo(p_node, true, Color(1.0, 0.24, 0.20) if (dmg or wf < 0.25) else (Color(0.30, 0.72, 0.96) if wf >= 0.85 else Color(0.98, 0.64, 0.22)))
+		"thermal":
+			if btype in ["hub_thermal", "heater_station"]:
+				BuildingModelsScript.set_overlay_halo(p_node, true, Color(1.0, 0.46, 0.18))
+			else:
+				var tf := float(fac.get("b", 1.0))
+				BuildingModelsScript.set_overlay_halo(p_node, true, Color(1.0, 0.22, 0.18) if (dmg or tf < 0.5) else (Color(0.96, 0.76, 0.22) if tf < 0.95 else Color(0.26, 0.88, 0.46)))
+		"radiation":
+			if btype == "planetary_shield":
+				BuildingModelsScript.set_overlay_halo(p_node, true, Color(0.34, 0.88, 1.0))
+			else:
+				var rf := float(fac.get("c", 1.0))
+				BuildingModelsScript.set_overlay_halo(p_node, rf < 0.99 or dmg, Color(0.94, 0.24, 0.96) if (dmg or rf < 0.6) else Color(0.76, 0.96, 0.22))
+		"logistics":
+			if btype == "hub_material":
+				BuildingModelsScript.set_overlay_halo(p_node, true, Color(1.0, 0.76, 0.22))
+			elif btype in ["hub_people", "shelter", "nursery"]:
+				BuildingModelsScript.set_overlay_halo(p_node, true, Color(0.28, 0.92, 0.56))
+			elif btype == "exchanger":
+				BuildingModelsScript.set_overlay_halo(p_node, true, Color(0.38, 0.94, 1.0))
+			else:
+				BuildingModelsScript.set_overlay_halo(p_node, false)
+		"comm":
+			if btype in ["hub_comm", "wireless_tx", "wireless_rx", "command_center"]:
+				BuildingModelsScript.set_overlay_halo(p_node, true, Color(0.84, 0.52, 1.0))
+			else:
+				var cs: Dictionary = p_net.comm_status.get(bid, {}) if p_net != null else {}
+				if not bool(cs.get("connected", false)):
+					BuildingModelsScript.set_overlay_halo(p_node, true, Color(1.0, 0.26, 0.22))
+				elif int(cs.get("delay_min", 0)) == 0:
+					BuildingModelsScript.set_overlay_halo(p_node, true, Color(0.42, 0.94, 1.0))
+				else:
+					BuildingModelsScript.set_overlay_halo(p_node, true, Color(0.98, 0.74, 0.26))
+		_:
+			BuildingModelsScript.set_overlay_halo(p_node, false)
 
 
 func _rebuild_moving_units(p_units: Array) -> void:
@@ -876,7 +1045,7 @@ func focus_tile(p_tid: int, p_immediate: bool = false, p_altitude: float = -1.0)
 	_target_yaw = atan2(dir.x, dir.z)
 	_target_pitch = clampf(asin(clampf(dir.y, -0.96, 0.96)), -1.38, 1.38)
 	if p_altitude > 0.0:
-		_target_alt = clampf(p_altitude, MIN_ALTITUDE, MAX_ALTITUDE)
+		_target_alt = clampf(p_altitude, MIN_GLOBAL_ALT, MAX_GLOBAL_ALT)
 	if p_immediate:
 		_cam_yaw = _target_yaw
 		_cam_pitch = _target_pitch
@@ -971,13 +1140,18 @@ func _gui_input(p_event: InputEvent) -> void:
 	if p_event is InputEventMouseButton:
 		var mb := p_event as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
-			_target_alt = clampf(_target_alt * 0.78, MIN_ALTITUDE, MAX_ALTITUDE)
+			if _locked_region_id >= 0:
+				_target_alt = clampf(_target_alt * 0.78, MIN_REGION_ALT, MAX_REGION_ALT)
+			else:
+				_target_alt = clampf(_target_alt * 0.78, MIN_GLOBAL_ALT, MAX_GLOBAL_ALT)
 			accept_event()
 			return
 		if mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed:
-			_target_alt = clampf(_target_alt * 1.28, MIN_ALTITUDE, MAX_ALTITUDE)
-			if _locked_region_id >= 0 and _target_alt > 290.0:
-				unlock_region()
+			if _locked_region_id >= 0:
+				# 区域锁定下严守大区俯瞰上限（MAX_REGION_ALT），绝不因缩小误退出变成全球视角！
+				_target_alt = clampf(_target_alt * 1.26, MIN_REGION_ALT, MAX_REGION_ALT)
+			else:
+				_target_alt = clampf(_target_alt * 1.26, MIN_GLOBAL_ALT, MAX_GLOBAL_ALT)
 			accept_event()
 			return
 		if mb.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_MIDDLE]:

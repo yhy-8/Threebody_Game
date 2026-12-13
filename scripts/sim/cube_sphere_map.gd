@@ -795,6 +795,28 @@ func generate_climate_mask_image(p_buildings: Dictionary = {}, p_width: int = 25
 	return img
 
 
+## 生成缺氧风格专业分析热力图纹理（R=归一化温度 -60~+120°C，G=对数归一化电离辐射，B=地表水态 0干/0.5冰/1液，A=区域调温网补偿）。
+func generate_overlay_data_image(p_width: int = 256, p_height: int = 128) -> Image:
+	var img := Image.create(p_width, p_height, false, Image.FORMAT_RGBA8)
+	for py in p_height:
+		var lat := (0.5 - (float(py) + 0.5) / float(p_height)) * PI
+		var cos_lat := cos(lat)
+		var sin_lat := sin(lat)
+		for px in p_width:
+			var lon := ((float(px) + 0.5) / float(p_width) - 0.5) * TAU
+			var dir := Vector3(cos_lat * cos(lon), sin_lat, -cos_lat * sin(lon))
+			var tc := dir_to_tile(dir)
+			var b_id := block_id_of(tc.x, tc.y, tc.z)
+			var blk: Dictionary = env_blocks[b_id]
+			var temp_n := clampf((float(blk["temp_c"]) + 60.0) / 180.0, 0.0, 1.0)
+			var rad_n := clampf(log(1.0 + maxf(0.0, float(blk["rad_msv"])) * 3.5) / 3.6, 0.0, 1.0)
+			var ws := str(blk["water_state"])
+			var water_n := 1.0 if ws == "liquid" else (0.52 if ws == "frozen" else 0.08)
+			var therm_n := clampf(0.5 + float(blk.get("thermal_offset_c", 0.0)) / 60.0, 0.0, 1.0)
+			img.set_pixel(px, py, Color(temp_n, rad_n, water_n, therm_n))
+	return img
+
+
 # ── 序列化 ─────────────────────────────────────────────
 
 func to_dict() -> Dictionary:

@@ -44,9 +44,14 @@ var _bottom_dock: HBoxContainer
 var _pop_card: PanelContainer
 var _pop_line1: Label
 var _pop_line2: Label
-var _dehyd_toggle_btn: Button
-var _dehyd_popover: PanelContainer
-var _dehyd_btns: Dictionary = {}
+var _pop_line3: Label
+
+# 缺氧风格专业分析视图切换条（实景/电网/水网/温度/辐射/物流/通信，快捷键 F1~F7）
+var _overlay_bar: PanelContainer
+var _overlay_btns: Dictionary = {}
+var _overlay_legend: PanelContainer
+var _overlay_legend_lbl: Label
+var _active_overlay: String = "normal"
 
 var _build_card: PanelContainer
 var _build_cats: HBoxContainer
@@ -157,8 +162,8 @@ func _unhandled_key_input(p_event: InputEvent) -> void:
 				(m["root"] as Control).visible = false
 				get_viewport().set_input_as_handled()
 				return
-		if _dehyd_popover.visible:
-			_dehyd_popover.visible = false
+		if _active_overlay != "normal":
+			_set_overlay_mode("normal")
 			get_viewport().set_input_as_handled()
 			return
 		if _globe.is_region_locked():
@@ -169,14 +174,32 @@ func _unhandled_key_input(p_event: InputEvent) -> void:
 	if not GameState.is_founded():
 		return
 	match ke.keycode:
+		KEY_F1:
+			_set_overlay_mode("normal")
+			get_viewport().set_input_as_handled()
+		KEY_F2:
+			_toggle_overlay_mode("power")
+			get_viewport().set_input_as_handled()
+		KEY_F3:
+			_toggle_overlay_mode("water")
+			get_viewport().set_input_as_handled()
+		KEY_F4:
+			_toggle_overlay_mode("thermal")
+			get_viewport().set_input_as_handled()
+		KEY_F5:
+			_toggle_overlay_mode("radiation")
+			get_viewport().set_input_as_handled()
+		KEY_F6:
+			_toggle_overlay_mode("logistics")
+			get_viewport().set_input_as_handled()
+		KEY_F7:
+			_toggle_overlay_mode("comm")
+			get_viewport().set_input_as_handled()
 		KEY_N:
 			_toggle_drawer()
 			get_viewport().set_input_as_handled()
 		KEY_R:
 			_toggle_region_lock()
-			get_viewport().set_input_as_handled()
-		KEY_Z:
-			_dehyd_popover.visible = not _dehyd_popover.visible
 			get_viewport().set_input_as_handled()
 		KEY_T:
 			_toggle_modal(_tech_modal, _refresh_tech_modal)
@@ -345,12 +368,51 @@ func _build_hud() -> void:
 	d_vb.add_child(_drawer_msgs_vb)
 	left_vb.add_child(_drawer_panel)
 
-	# 中部完全留白，100% 透出 3D 星球与放置提示条
+	# 中部留白工作区：顶部居中缺氧风格专业分析视图栏 + 100% 透出 3D 星球 + 底部放置提示条
 	var mid_center_vb := VBoxContainer.new()
 	mid_center_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	mid_center_vb.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	mid_center_vb.add_theme_constant_override("separation", 5)
 	mid_center_vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_mid_row.add_child(mid_center_vb)
+
+	var ov_center := CenterContainer.new()
+	ov_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_overlay_bar = _make_card(Color(0.24, 0.46, 0.72, 0.80), 0, Color(0.045, 0.075, 0.135, 0.86))
+	_overlay_bar.name = "OverlayBar"
+	var ov_hb := HBoxContainer.new()
+	ov_hb.add_theme_constant_override("separation", 4)
+	_overlay_bar.add_child(ov_hb)
+	for entry in [
+		["normal", "实景 F1", UIStyleKitScript.COLOR_CYAN],
+		["power", "电网 F2", Color(1.0, 0.86, 0.24)],
+		["water", "水网 F3", Color(0.24, 0.82, 1.0)],
+		["thermal", "温度 F4", Color(1.0, 0.46, 0.20)],
+		["radiation", "辐射 F5", Color(0.76, 0.96, 0.22)],
+		["logistics", "物流 F6", Color(0.96, 0.72, 0.24)],
+		["comm", "通信 F7", Color(0.78, 0.50, 1.0)],
+	]:
+		var oid := str(entry[0])
+		var ob := Button.new()
+		ob.text = str(entry[1])
+		UIStyleKitScript.apply_compact_button(ob, 11, 6.0, 2.0)
+		ob.pressed.connect(func(): _toggle_overlay_mode(oid) if oid != "normal" else _set_overlay_mode("normal"))
+		ov_hb.add_child(ob)
+		_overlay_btns[oid] = {"btn": ob, "col": entry[2]}
+	ov_center.add_child(_overlay_bar)
+	mid_center_vb.add_child(ov_center)
+
+	var leg_center := CenterContainer.new()
+	leg_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_overlay_legend = _make_card(UIStyleKitScript.COLOR_CYAN, 0, Color(0.045, 0.075, 0.135, 0.88))
+	_overlay_legend.name = "OverlayLegend"
+	_overlay_legend.visible = false
+	_overlay_legend_lbl = Label.new()
+	_overlay_legend_lbl.add_theme_font_size_override("font_size", 11)
+	_overlay_legend.add_child(_overlay_legend_lbl)
+	leg_center.add_child(_overlay_legend)
+	mid_center_vb.add_child(leg_center)
+
 	var mid_push := Control.new(); mid_push.size_flags_vertical = Control.SIZE_EXPAND_FILL; mid_push.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	mid_center_vb.add_child(mid_push)
 
@@ -402,18 +464,16 @@ func _build_hud() -> void:
 	_bottom_dock.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root_vb.add_child(_bottom_dock)
 
-	# 底左：紧凑人口卡 + 脱水弹层按钮
+	# 底左：紧凑文明人口卡（脱水/浸泡操作归属「脱水浸泡中心」建筑检视器，不再越界占驻主底栏！）
 	_pop_card = _make_card(UIStyleKitScript.COLOR_EMERALD, 3, Color(0.045, 0.075, 0.13, 0.90))
 	_pop_card.name = "PopulationCard"
-	_pop_card.custom_minimum_size = Vector2(248, 0)
+	_pop_card.custom_minimum_size = Vector2(246, 0)
 	var pvb := VBoxContainer.new(); pvb.add_theme_constant_override("separation", 4)
 	_pop_card.add_child(pvb)
 	_pop_line1 = Label.new(); _pop_line1.add_theme_font_size_override("font_size", 13)
-	_pop_line2 = Label.new(); _pop_line2.add_theme_font_size_override("font_size", 11); _pop_line2.add_theme_color_override("font_color", UIStyleKitScript.COLOR_MUTED)
-	_dehyd_toggle_btn = Button.new(); _dehyd_toggle_btn.text = "Z 脱水产水/唤醒 · 待机"
-	UIStyleKitScript.apply_compact_button(_dehyd_toggle_btn, 12, 8.0, 3.0)
-	_dehyd_toggle_btn.pressed.connect(func(): _dehyd_popover.visible = not _dehyd_popover.visible)
-	pvb.add_child(_pop_line1); pvb.add_child(_pop_line2); pvb.add_child(_dehyd_toggle_btn)
+	_pop_line2 = Label.new(); _pop_line2.add_theme_font_size_override("font_size", 12); _pop_line2.add_theme_color_override("font_color", UIStyleKitScript.COLOR_TEXT)
+	_pop_line3 = Label.new(); _pop_line3.add_theme_font_size_override("font_size", 11); _pop_line3.add_theme_color_override("font_color", UIStyleKitScript.COLOR_MUTED)
+	pvb.add_child(_pop_line1); pvb.add_child(_pop_line2); pvb.add_child(_pop_line3)
 	_bottom_dock.add_child(_pop_card)
 
 	# 底中：自适应建造/铺网/蓝图工具条（随窗口宽度平滑伸缩）
@@ -447,30 +507,8 @@ func _build_hud() -> void:
 		dg.add_child(btn)
 	_bottom_dock.add_child(_dock_card)
 
-	# 脱水调控弹出层（精准停靠在左下人口卡正上方）
-	_dehyd_popover = _make_card(UIStyleKitScript.COLOR_AMBER, 3, Color(0.06, 0.09, 0.15, 0.96))
-	_dehyd_popover.name = "DehydratePopover"
-	_dehyd_popover.anchor_left = 0.0; _dehyd_popover.anchor_top = 1.0; _dehyd_popover.anchor_bottom = 1.0
-	_dehyd_popover.offset_left = 10; _dehyd_popover.offset_top = -196; _dehyd_popover.offset_bottom = -118
-	_dehyd_popover.custom_minimum_size = Vector2(268, 0)
-	_dehyd_popover.visible = false
-	var dp_vb := VBoxContainer.new(); dp_vb.add_theme_constant_override("separation", 6)
-	_dehyd_popover.add_child(dp_vb)
-	var dp_hdr := Label.new(); dp_hdr.text = "脱水浸泡中心调度（脱水产水 / 浸泡耗水）"
-	dp_hdr.add_theme_font_size_override("font_size", 12); dp_hdr.add_theme_color_override("font_color", UIStyleKitScript.COLOR_AMBER)
-	dp_vb.add_child(dp_hdr)
-	var dp_row := HBoxContainer.new(); dp_row.add_theme_constant_override("separation", 5)
-	for pair in [["待机", "idle"], ["脱水产水", "dehydrate"], ["浸泡唤醒", "rehydrate"]]:
-		var b := Button.new(); b.text = str(pair[0]); b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		UIStyleKitScript.apply_compact_button(b, 12, 6.0, 4.0)
-		var mid := str(pair[1])
-		b.pressed.connect(func(): GameState.set_dehydrate_mode(mid))
-		dp_row.add_child(b); _dehyd_btns[mid] = b
-	dp_vb.add_child(dp_row)
-	_hud.add_child(_dehyd_popover)
-
-	# Layer 3 覆盖模态层
-	_tech_modal = HudPanelsScript.make_overlay_shell("TechOverlay", "多维科技资源解锁（无时代硬门禁）", Vector2(1020, 600), func(): _tech_modal["root"].visible = false)
+	# Layer 3 覆盖模态层（科技树采用缺氧风格宽幅节点连线画布）
+	_tech_modal = HudPanelsScript.make_overlay_shell("TechOverlay", "多维科技树（无时代硬门禁 · 节点依赖连线）", Vector2(1140, 620), func(): _tech_modal["root"].visible = false)
 	_hud.add_child(_tech_modal["root"])
 	_chronicle_modal = HudPanelsScript.make_overlay_shell("ChronicleOverlay", "三体文明编年史", Vector2(820, 560), func(): _chronicle_modal["root"].visible = false)
 	_hud.add_child(_chronicle_modal["root"])
@@ -492,12 +530,15 @@ func _refresh_all() -> void:
 	_found_panel.visible = not founded
 	_bottom_dock.visible = founded
 	_alert_pill_btn.visible = founded
+	_overlay_bar.visible = founded
 	if not founded:
+		_overlay_legend.visible = false
 		_drawer_panel.visible = false
 		_inspector_panel.visible = false
 	else:
 		_globe.set_highlight_tiles([])
 	_dev_btn.visible = GameState.developer_mode
+	_refresh_overlay_bar()
 
 	_globe.sync_world(GameState.sim.buildings, GameState.net)
 	_globe.set_selected_building(_selected_bid)
@@ -622,19 +663,46 @@ func _refresh_alert_pill_and_drawer() -> void:
 
 func _refresh_population() -> void:
 	var s := GameState.sim
-	_pop_line1.text = "存活 %d（累计 %d）· 指挥 %d醒/%d脱" % [s.get_current_alive(), s.total_people_ever, s.cc_awake_commanders, s.cc_dehydrated_commanders]
-	_pop_line2.text = "居 %d/%d · 干体 %d/%d · 缓存 粮%.1f/水%.1f天" % [
+	_pop_line1.text = "存活 %d（历史累计 %d）" % [s.get_current_alive(), s.total_people_ever]
+	_pop_line2.text = "居所 %d/%d · 干体 %d/%d · 指挥 %d醒/%d脱" % [
 		s.awake_residents, s.get_housing_capacity(), s.dehydrated_pop, s.get_vault_capacity(),
-		s.person_food_buffer_days, s.person_water_buffer_days
+		s.cc_awake_commanders, s.cc_dehydrated_commanders
 	]
-	var mode_names := {"idle": "待机", "dehydrate": "脱水产水中", "rehydrate": "浸泡唤醒中"}
-	_dehyd_toggle_btn.text = "Z 脱水调控 · %s" % str(mode_names.get(s.dehydrate_mode, "待机"))
-	for mid in _dehyd_btns:
-		var b: Button = _dehyd_btns[mid]
-		if s.dehydrate_mode == mid:
-			UIStyleKitScript.apply_button_accent(b, UIStyleKitScript.COLOR_AMBER, 0.30, 6.0, 4.0)
+	_pop_line3.text = "随身缓存：口粮 %.1f 天 · 饮水 %.1f 天" % [s.person_food_buffer_days, s.person_water_buffer_days]
+
+
+func _toggle_overlay_mode(p_mode: String) -> void:
+	_set_overlay_mode("normal" if _active_overlay == p_mode else p_mode)
+
+
+func _set_overlay_mode(p_mode: String) -> void:
+	_active_overlay = p_mode
+	_globe.set_overlay_mode(p_mode)
+	_refresh_overlay_bar()
+
+
+func _refresh_overlay_bar() -> void:
+	for oid in _overlay_btns:
+		var entry: Dictionary = _overlay_btns[oid]
+		var btn: Button = entry["btn"]
+		var col: Color = entry["col"]
+		if oid == _active_overlay:
+			UIStyleKitScript.apply_button_accent(btn, col, 0.34, 6.0, 2.0)
 		else:
-			UIStyleKitScript.apply_compact_button(b, 12, 6.0, 4.0)
+			UIStyleKitScript.apply_compact_button(btn, 11, 6.0, 2.0)
+	if _active_overlay == "normal" or not GameState.is_founded():
+		_overlay_legend.visible = false
+		return
+	_overlay_legend.visible = true
+	var legends := {
+		"power": "电网视图：金黄=输电线/发电与电网中心 · 绿=供电充足 · 橙=欠压 · 红=断电/损坏",
+		"water": "水网视图：天蓝=输水管/取水与液态水区 · 冰白=结冰区 · 褐=干枯区 · 红=缺水/损坏",
+		"thermal": "温度热力图：深蓝(-60°C) → 冰青(0°C) → 翠绿(20°C) → 炎黄(42°C) → 灼橙(72°C) → 致命红(>100°C)",
+		"radiation": "电离辐射图：暗青(安全) → 翠绿(轻度) → 荧光黄绿(中度) → 紫红(高能致死，需磁层护盾)",
+		"logistics": "物流与送人网：道路高对比 · 琥珀=物质网中心 · 翠绿=送人网/居所 · 青=跨网交换器 · 红=残骸",
+		"comm": "通信网视图：紫罗兰=通信中心/光缆/无线天线 · 青=实时通信 · 琥珀=信使延迟 · 红=断联",
+	}
+	_overlay_legend_lbl.text = str(legends.get(_active_overlay, ""))
 
 
 func _refresh_build_bar() -> void:
@@ -784,6 +852,28 @@ func _refresh_inspector() -> void:
 			rb.pressed.connect(func(): GameState.trigger_cc_reboot())
 			_inspector_vbox.add_child(rb)
 			return
+
+		if btype == "dehydrator":
+			var s := GameState.sim
+			var mode_names := {"idle": "待机", "dehydrate": "脱水产水中（+0.25 m³/人）", "rehydrate": "浸泡唤醒中（-0.25 m³/人）"}
+			_add_insp_text("【脱水浸泡运行调度】\n当前模式：%s\n清醒居民：%d / %d · 干体入库：%d / %d" % [
+				str(mode_names.get(s.dehydrate_mode, "待机")),
+				s.awake_residents, s.get_housing_capacity(), s.dehydrated_pop, s.get_vault_capacity()
+			])
+			var dmode_row := HBoxContainer.new(); dmode_row.add_theme_constant_override("separation", 4)
+			for pair in [["待机", "idle"], ["脱水产水", "dehydrate"], ["浸泡唤醒", "rehydrate"]]:
+				var mb := Button.new(); mb.text = str(pair[0]); mb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				var mid := str(pair[1])
+				if s.dehydrate_mode == mid:
+					UIStyleKitScript.apply_button_accent(mb, UIStyleKitScript.COLOR_AMBER, 0.32, 5.0, 4.0)
+				else:
+					UIStyleKitScript.apply_compact_button(mb, 12, 5.0, 4.0)
+				mb.pressed.connect(func(): GameState.set_dehydrate_mode(mid))
+				dmode_row.add_child(mb)
+			_inspector_vbox.add_child(dmode_row)
+		elif btype == "dehydration_vault":
+			var s := GameState.sim
+			_add_insp_text("【干体存储库存】\n全文明已入库干体：%d / %d 人\n（需通过「脱水浸泡中心」执行脱水入库与浸泡唤醒）" % [s.dehydrated_pop, s.get_vault_capacity()])
 
 		var hub_st: Dictionary = view.get("hub", {})
 		if not hub_st.is_empty():

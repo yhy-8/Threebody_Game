@@ -3,6 +3,7 @@ extends RefCounted
 ## 第一版大覆盖层面板：多维科技资源解锁树 (T)、编年史 (L)、双结局胜利+无尽模式、指挥中心覆灭墓志铭与开发者工具。
 
 const UIStyleKitScript = preload("res://scripts/ui/ui_style_kit.gd")
+const TechTreeCanvasScript = preload("res://scenes/game/hud/tech_tree_canvas.gd")
 
 
 static func make_overlay_shell(p_name: String, p_title: String, p_size: Vector2, p_on_close: Callable) -> Dictionary:
@@ -83,60 +84,19 @@ static func rebuild_tech_overlay(p_body: VBoxContainer, p_on_unlock: Callable) -
 
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	p_body.add_child(scroll)
 
-	var grid := GridContainer.new()
-	grid.columns = 3
-	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	grid.add_theme_constant_override("h_separation", 12)
-	grid.add_theme_constant_override("v_separation", 12)
-	scroll.add_child(grid)
+	var tree_canvas := TechTreeCanvasScript.new()
+	tree_canvas.name = "TechTreeCanvas"
+	scroll.add_child(tree_canvas)
+	tree_canvas.build_tree(p_on_unlock)
 
-	for tid in GameState.data.tech_order:
-		var td := GameState.data.get_tech(tid)
-		var done := tid in GameState.sim.unlocked_techs
-		var chk := GameState.sim.can_unlock_tech(tid)
-		var accent := UIStyleKitScript.COLOR_EMERALD if done else (UIStyleKitScript.COLOR_CYAN if chk["ok"] else Color(0.24, 0.34, 0.48, 0.7))
-		var card := PanelContainer.new()
-		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		card.add_theme_stylebox_override("panel", UIStyleKitScript.make_card_style(accent, Color(0.06, 0.10, 0.17, 0.92), 3))
-		var vb := VBoxContainer.new()
-		vb.add_theme_constant_override("separation", 6)
-		card.add_child(vb)
-
-		var nm := Label.new()
-		nm.text = "T%d · %s" % [int(td.get("tier", 1)), str(td.get("name", tid))]
-		nm.add_theme_font_size_override("font_size", 16)
-		nm.add_theme_color_override("font_color", UIStyleKitScript.COLOR_EMERALD if done else UIStyleKitScript.COLOR_TEXT)
-		vb.add_child(nm)
-
-		var cost_l := Label.new()
-		cost_l.text = "消耗：" + GameState.data.format_cost(td.get("cost", {}))
-		cost_l.add_theme_font_size_override("font_size", 13)
-		cost_l.add_theme_color_override("font_color", UIStyleKitScript.COLOR_AMBER)
-		cost_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		vb.add_child(cost_l)
-
-		var eff := Label.new()
-		eff.text = str(td.get("effect", ""))
-		eff.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		eff.add_theme_font_size_override("font_size", 13)
-		vb.add_child(eff)
-
-		if done:
-			var tag := Label.new()
-			tag.text = "✓ 已解锁"
-			tag.add_theme_color_override("font_color", UIStyleKitScript.COLOR_EMERALD)
-			vb.add_child(tag)
-		else:
-			var btn := Button.new()
-			btn.text = "投入科技资源解锁" if chk["ok"] else str(chk["reason"])
-			btn.disabled = not bool(chk["ok"])
-			btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			UIStyleKitScript.apply_compact_button(btn, 13, 8.0, 5.0)
-			btn.pressed.connect(func(): p_on_unlock.call(tid))
-			vb.add_child(btn)
-		grid.add_child(card)
+	var hint := Label.new()
+	hint.text = "图例：绿色连线/边框 = 已完成 · 亮青连线/边框 = 前置已通可投入研发 · 暗蓝连线 = 需先完成左侧前置节点（可横向拖动滚动条浏览全树）"
+	hint.add_theme_font_size_override("font_size", 12)
+	hint.add_theme_color_override("font_color", UIStyleKitScript.COLOR_MUTED)
+	p_body.add_child(hint)
 
 
 static func rebuild_chronicle_overlay(p_body: VBoxContainer) -> void:
