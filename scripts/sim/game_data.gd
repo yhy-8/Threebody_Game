@@ -1,12 +1,17 @@
 class_name GameData
 extends RefCounted
-## 第一版统一数据配置加载器：资源（含多维科技资源与现实物理单位）、六大网络、线网小建筑、固定建筑与科技解锁表。
+## v2.0 统一数据配置加载器：
+## 加载 34 种六分类精炼硬核资源、六大网络、6 类线网小建筑、1m×1m 现实尺度固定建筑与实证科技解锁树。
 
 const DATA_DIR := "res://resources/data/"
 
 var resources: Dictionary = {}
 var resource_order: Array[String] = []
+var storable_resource_ids: Array[String] = []
+var ore_resource_ids: Array[String] = []
+var field_resource_ids: Array[String] = []
 var tech_resource_ids: Array[String] = []
+var resources_by_category: Dictionary = {}
 var networks: Dictionary = {}
 var network_order: Array[String] = []
 var conduits: Dictionary = {}
@@ -23,7 +28,11 @@ func load_all() -> bool:
 	errors.clear()
 	resources.clear()
 	resource_order.clear()
+	storable_resource_ids.clear()
+	ore_resource_ids.clear()
+	field_resource_ids.clear()
 	tech_resource_ids.clear()
+	resources_by_category.clear()
 	networks.clear()
 	network_order.clear()
 	conduits.clear()
@@ -38,9 +47,19 @@ func load_all() -> bool:
 	if not bdoc.is_empty():
 		for item in bdoc.get("resources", []):
 			var rid := str(item["id"])
+			var cat := str(item.get("category", "survival"))
 			resources[rid] = item
 			resource_order.append(rid)
-			if str(item.get("category", "")) == "tech":
+			if not bool(item.get("virtual", false)):
+				storable_resource_ids.append(rid)
+			if not resources_by_category.has(cat):
+				resources_by_category[cat] = []
+			(resources_by_category[cat] as Array).append(rid)
+			if cat == "ore":
+				ore_resource_ids.append(rid)
+			elif cat == "field":
+				field_resource_ids.append(rid)
+			elif cat == "tech":
 				tech_resource_ids.append(rid)
 		for item in bdoc.get("networks", []):
 			var nid := str(item["id"])
@@ -111,5 +130,8 @@ func format_cost(p_cost: Dictionary) -> String:
 		var v := float(p_cost.get(rid, 0.0))
 		if v > 0.0:
 			var r := get_resource(rid)
-			parts.append("%s %.0f%s" % [str(r.get("name", rid)), v, str(r.get("unit", ""))])
+			if v < 1.0:
+				parts.append("%s %.2f%s" % [str(r.get("name", rid)), v, str(r.get("unit", ""))])
+			else:
+				parts.append("%s %.0f%s" % [str(r.get("name", rid)), v, str(r.get("unit", ""))])
 	return " · ".join(parts) if not parts.is_empty() else "无耗材"

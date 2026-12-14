@@ -1,18 +1,18 @@
 class_name SkyModel
 extends RefCounted
-## 天空物理模型：前 P 天稳定单星开普勒保护期 → P 天后无缝切入纯四体牛顿 RK4 运动、电磁波频谱辐射源与 5 轨集合预报。
-## 支持真实恒星潮汐掠撞耀斑、恒星正面碰撞与物理融合（3星→2星→1星，释放有限速新星能浪）、
-## 四维实时天体气候（光照/温度/辐射/潮汐）、行星防卫调制（磁层护盾/轨道反射聚光镜）、
-## 实时撞星/融合/抛射雷达预报、双轨变轨预演与跨星系跃迁。
+## 天空物理模型（v2.0）：
+## - 路线 A 纯物理保护期：从第 0 天起 100% 纯四体牛顿 RK4 积分（层级三星初值筛选，彻底废除人工解析轨道切换）；
+## - 真实断续轨道观测：无望远镜无星图，地表望远镜受自转遮挡、朝向、白天眩光与算力制约断续刷新，跨区多站联测拉长视差基线；
+## - 5 轨集合预报概率发散扇面、真实天文比例（R☉/R⊕≈109）、恒星碰撞融合与单恒星长期稳定态判定。
 
-const KeplerEphemerisScript = preload("res://scripts/sim/kepler_ephemeris.gd")
-
-const STATE_VERSION := 3
+const STATE_VERSION := 4
 const PHASE_STABLE := "STABLE"
 const PHASE_CHAOTIC := "CHAOTIC"
 const G := 1.0
 const PHYS_DT := 0.05
 const STEPS_PER_DAY := 20
+const YEAR_DAYS := 400.0
+const PLANET_SIM_RADIUS := 3.0
 const STAR_MIN_D2 := 16.0
 const LUM_MASS_EXPONENT := 2.2
 const STAR_MERGER_FACTOR := 1.05
@@ -22,8 +22,8 @@ const PLANET_ROCHE_FACTOR := 1.15
 const ESCAPE_JUMP_DISTANCE := 1800.0
 const ESCAPE_VICTORY_DISTANCE := ESCAPE_JUMP_DISTANCE
 const DEEP_SPACE_DISTANCE := 2200.0
-const PREVIEW_SCREEN_DAYS := 3000
-const MAX_CANDIDATES := 28
+const PREVIEW_SCREEN_DAYS := 2200
+const MAX_CANDIDATES := 14
 const MAX_CONSECUTIVE_HARSH := 320
 const FORECAST_MAX_DAYS := 320
 const ENSEMBLE_COUNT := 5
@@ -31,7 +31,7 @@ const FORECAST_FOCUS_MODES: Array[String] = ["balanced", "short_precise", "long_
 const SINGLE_STAR_STABLE_REQUIRED_DAYS := 60.0
 const STAR_EJECTED_DISTANCE := 1450.0
 const THERMAL_TAU := 4.0
-const SPIN_DEG_PER_DAY := 15.0
+const SPIN_DEG_PER_DAY := 360.0        # 1 游戏天（30h）= 星球完整自转一圈，驱动真实望远镜扫描周期
 const COMFORT_MIN := 5.0
 const COMFORT_MAX := 35.0
 const RADIATION_SAFE := 2.5
@@ -97,7 +97,6 @@ class SkyState:
 		return other
 
 
-var ephemeris: KeplerEphemeris
 var universe_seed: int = 0
 var star_system_seed: int = 0
 var star_system_index: int = 1
@@ -108,6 +107,25 @@ var semi_major: float = 160.0
 var flux_reference: float = 1.0
 var radiation_reference: float = 1.0
 var live: SkyState
+
+# 路线 A 纯四体初值缓存
+var _init_masses := PackedFloat64Array()
+var _init_radii := PackedFloat64Array()
+var _init_colors: Array[Color] = []
+var _init_pos := PackedVector3Array()
+var _init_vel := PackedVector3Array()
+
+# 真实断续轨道观测状态（无望远镜无星图；地表望远镜断续更新；空间望远镜+超算实时更新）
+var obs_stage: int = 0                    # 0=无星图, 1=地表望远镜断续锁定, 2=空间望远镜+超算实时
+var discovered_stars: Array[bool] = [true, false, false]
+var last_obs_day: float = -1.0
+var active_telescopes: int = 0
+var parallax_baseline_km: float = 0.0
+var obs_visible_stars_now: int = 0
+var obs_compute_acc: float = 0.0
+var obs_locked_bodies: Array = []
+var obs_locked_forecast: Dictionary = {}
+var obs_locked_trajectories: Dictionary = {}
 
 # 推力与行星防卫调制状态（由 EconomySystem 同步）
 var engine_mode: String = "off"
@@ -252,51 +270,123 @@ func configure_system(p_universe_seed: int, p_sys_seed: int, p_sys_index: int, p
 	candidate = p_candidate
 	chaos_start_day = maxf(0.0, roundf(p_chaos_start_day))
 	system_start_step = maxi(0, p_start_step)
-	ephemeris = KeplerEphemerisScript.new()
-	ephemeris.create(star_system_seed, candidate, chaos_start_day)
-	_load_static_properties()
+	_build_hierarchical_4body_initial(star_system_seed, candidate, chaos_start_day)
 	engine_mode = "off"
 	engine_accel = 0.0
 	mirror_mode = "off"
 	mirror_strength = 0.0
 	shield_strength = 0.0
 	_pending_cosmic_events.clear()
+	obs_stage = 0
+	discovered_stars = [true, false, false]
+	last_obs_day = -1.0
+	active_telescopes = 0
+	parallax_baseline_km = 0.0
+	obs_visible_stars_now = 0
+	obs_compute_acc = 0.0
+	obs_locked_bodies.clear()
+	obs_locked_forecast.clear()
+	obs_locked_trajectories.clear()
 	live = _initial_state()
 	invalidate_forecast()
 
 
-func _load_static_properties() -> void:
-	semi_major = ephemeris.get_semi_major_axis()
-	var e := ephemeris.get_eccentricity()
-	var m0 := float(ephemeris.get_body_masses()[0])
-	var l0 := _star_luminosity(m0)
-	flux_reference = l0 / sqrt(1.0 - e * e)
+## 路线 A 纯物理保护期：构造层级三星+母星真实四体初值（全程真牛顿力学，绝无解析切换跳变）。
+func _build_hierarchical_4body_initial(p_seed: int, p_cand: int, p_protect_days: float) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash([p_seed, p_cand, "route_a_4body_v2"])
+	var main_mass := rng.randf_range(940.0, 1080.0)
+	semi_major = pow(G * main_mass * pow(YEAR_DAYS / TAU, 2.0), 1.0 / 3.0)
+	var p_ecc := rng.randf_range(0.06, 0.12)
+	var p_ang := rng.randf_range(0.25 * PI, 0.65 * PI)
+	var m_b := rng.randf_range(760.0, 1020.0)
+	var m_c := rng.randf_range(600.0, 900.0)
+	_init_masses = PackedFloat64Array([main_mass, m_b, m_c, 1.0])
+	_init_radii = PackedFloat64Array([
+		rng.randf_range(19.0, 23.0),
+		rng.randf_range(17.0, 21.0),
+		rng.randf_range(15.0, 19.0),
+		PLANET_SIM_RADIUS,
+	])
+	_init_colors = [
+		Color(1.0, rng.randf_range(0.80, 0.88), 0.48),
+		Color(0.52, rng.randf_range(0.76, 0.90), 1.0),
+		Color(1.0, rng.randf_range(0.44, 0.56), rng.randf_range(0.34, 0.46)),
+		Color(0.36, 0.58, 1.0),
+	]
+
+	var l0 := _star_luminosity(main_mass)
+	flux_reference = l0 / sqrt(1.0 - p_ecc * p_ecc)
 	radiation_reference = l0
-	_transition_step = system_start_step + int(roundf(chaos_start_day)) * STEPS_PER_DAY
+	_transition_step = system_start_step + int(roundf(p_protect_days)) * STEPS_PER_DAY
+
+	_init_pos = PackedVector3Array(); _init_pos.resize(4)
+	_init_vel = PackedVector3Array(); _init_vel.resize(4)
+
+	# 0 号主星与 3 号母星构成近圆宜居紧双体
+	_init_pos[0] = Vector3.ZERO
+	_init_vel[0] = Vector3.ZERO
+	var r_p := semi_major * (1.0 - p_ecc)
+	var v_p := sqrt(G * main_mass * (1.0 + p_ecc) / r_p)
+	var p_rad := Vector3(cos(p_ang), 0.0, sin(p_ang))
+	var p_tan := Vector3(-sin(p_ang), 0.0, cos(p_ang))
+	_init_pos[3] = p_rad * r_p
+	_init_vel[3] = p_tan * v_p
+
+	# 1、2 号外星位于远距偏心逼近轨道：保护期越长初始距离越远，经真实牛顿引力在保护期末自然侵入内系打破平衡！
+	var protect_years := clampf(p_protect_days / YEAR_DAYS, 0.0, 15.0)
+	var scale_b := 3.6 + pow(protect_years + 0.15, 0.72) * 2.15
+	var scale_c := scale_b * rng.randf_range(1.26, 1.48)
+	var outer_specs := [
+		{"idx": 1, "r": semi_major * scale_b, "mass": m_b, "sign": 1.0 if rng.randf() >= 0.4 else -1.0, "inc": rng.randf_range(-0.16, 0.16)},
+		{"idx": 2, "r": semi_major * scale_c, "mass": m_c, "sign": -1.0 if rng.randf() >= 0.4 else 1.0, "inc": rng.randf_range(-0.22, 0.22)},
+	]
+	for spec in outer_specs:
+		var bi := int(spec["idx"])
+		var r_o := float(spec["r"])
+		var th := rng.randf_range(0.0, TAU)
+		var sgn := float(spec["sign"])
+		var v_circ := sqrt(G * (main_mass + float(spec["mass"])) / r_o)
+		var v_tan := v_circ * rng.randf_range(0.56, 0.74)
+		var v_in := -v_circ * rng.randf_range(0.08, 0.18)
+		var tilt := Basis(Vector3.RIGHT, float(spec["inc"]))
+		var rhat := Vector3(cos(th), 0.0, sin(th))
+		var that := Vector3(-sin(th), 0.0, cos(th)) * sgn
+		_init_pos[bi] = tilt * (rhat * r_o)
+		_init_vel[bi] = tilt * (rhat * v_in + that * v_tan)
+
+	# 转换至零总动量质心惯性系
+	var m_tot := 0.0
+	var p_cm := Vector3.ZERO
+	var v_cm := Vector3.ZERO
+	for i in 4:
+		m_tot += _init_masses[i]
+		p_cm += _init_pos[i] * _init_masses[i]
+		v_cm += _init_vel[i] * _init_masses[i]
+	p_cm /= maxf(1e-6, m_tot)
+	v_cm /= maxf(1e-6, m_tot)
+	for i in 4:
+		_init_pos[i] -= p_cm
+		_init_vel[i] -= v_cm
 
 
 func _initial_state() -> SkyState:
 	var state := SkyState.new()
 	state.step = system_start_step
-	state.masses = ephemeris.get_body_masses()
-	state.radii = ephemeris.get_body_radii()
-	state.colors = ephemeris.get_body_colors()
-	state.names = KeplerEphemerisScript.BODY_NAMES.duplicate()
+	state.masses = _init_masses.duplicate()
+	state.radii = _init_radii.duplicate()
+	state.colors = _init_colors.duplicate()
+	state.names = ["羲和", "望舒", "烛龙", "母星"]
 	state.alive = [true, true, true, true]
-	if _transition_step <= system_start_step:
-		_enter_chaos(state)
-	else:
-		state.phase = PHASE_STABLE
-		ephemeris.fill_state(0.0, state.pos, state.vel)
+	state.pos = _init_pos.duplicate()
+	state.vel = _init_vel.duplicate()
+	state.phase = PHASE_CHAOTIC if chaos_start_day <= 0.0 else PHASE_STABLE
 	state.temperature = equilibrium_temperature(_compute_raw_flux(state))
 	return state
 
 
 func _validate_current(p_min_pcol_days: int, p_progress: Callable) -> Dictionary:
 	var state := _initial_state()
-	state.step = _transition_step
-	_enter_chaos(state)
-	state.temperature = equilibrium_temperature(_compute_raw_flux(state))
 	var survived := 0
 	var hab_days := 0
 	var cur_harsh := 0
@@ -307,8 +397,11 @@ func _validate_current(p_min_pcol_days: int, p_progress: Callable) -> Dictionary
 	var max_t := -999.0
 	var first_merger_day := -1
 	var first_pcol_day := -1
+	var protect_days := int(roundf(chaos_start_day))
+	var screen_total := maxi(PREVIEW_SCREEN_DAYS, protect_days + 900)
+	var protect_hab := 0
 
-	for day in PREVIEW_SCREEN_DAYS:
+	for day in screen_total:
 		for _s in STEPS_PER_DAY:
 			_advance(state, false, false, false)
 			if not state.catastrophe.is_empty():
@@ -325,8 +418,10 @@ func _validate_current(p_min_pcol_days: int, p_progress: Callable) -> Dictionary
 		min_t = minf(min_t, t)
 		max_t = maxf(max_t, t)
 		var sev := float(severity_of(t, rad)["severity"])
-		if sev <= 0.0:
+		if sev <= 0.05:
 			hab_days += 1
+			if day < protect_days:
+				protect_hab += 1
 		if sev > 0.34:
 			if not in_harsh:
 				in_harsh = true
@@ -338,36 +433,18 @@ func _validate_current(p_min_pcol_days: int, p_progress: Callable) -> Dictionary
 		else:
 			in_harsh = false
 			cur_harsh = 0
-		if day % 500 == 0 and p_progress.is_valid():
-			p_progress.call(float(day) / float(PREVIEW_SCREEN_DAYS))
+		if day % 400 == 0 and p_progress.is_valid():
+			p_progress.call(float(day) / float(screen_total))
 
 	var hab_frac := float(hab_days) / float(maxi(1, survived))
-	var runway_ok := survived >= p_min_pcol_days
-	var passed := runway_ok \
-		and hab_frac >= 0.18 and hab_frac <= 0.78 \
-		and max_harsh <= MAX_CONSECUTIVE_HARSH \
-		and episodes >= 3 \
-		and max_t >= 52.0 and min_t <= -10.0
-
-	# 评分偏好：保证公平前期起跑窗口，但不抹杀中后期真实宇宙大戏（耀斑 / 恒星融合 / 后期可反制撞星危机）
-	var score := float(mini(survived, 2200)) * 0.22 \
-		- absf(hab_frac - 0.42) * 320.0 \
-		- float(maxi(0, max_harsh - 260)) * 2.0 \
-		+ float(mini(episodes, 14)) * 16.0
+	var prot_ok := protect_days <= 0 or (float(protect_hab) / float(maxi(1, protect_days)) >= 0.72)
+	var runway_ok := survived >= maxi(p_min_pcol_days, protect_days + 240)
+	var passed := runway_ok and prot_ok and hab_frac >= 0.20 and max_harsh <= MAX_CONSECUTIVE_HARSH and episodes >= 1
+	var score := float(mini(survived, 2200)) * 0.25 + (140.0 if prot_ok else -200.0) + float(mini(episodes, 12)) * 18.0
 	if state.flare_count > 0:
-		score += 110.0
-	if first_merger_day >= 550:
-		score += 180.0
-	elif first_merger_day >= 350:
-		score += 60.0
-	elif first_merger_day > 0:
-		score -= 40.0
-	if first_pcol_day >= p_min_pcol_days + 200:
-		score += 90.0
-	if max_t >= 58.0:
-		score += 35.0
-	if min_t <= -12.0:
-		score += 35.0
+		score += 100.0
+	if first_merger_day >= protect_days + 200:
+		score += 160.0
 	return {
 		"passed": passed,
 		"score": score,
@@ -383,18 +460,7 @@ func _validate_current(p_min_pcol_days: int, p_progress: Callable) -> Dictionary
 
 
 func _enter_chaos(p_state: SkyState) -> void:
-	ephemeris.fill_state(chaos_start_day, p_state.pos, p_state.vel)
-	var total := 0.0
-	var momentum := Vector3.ZERO
-	for index in 4:
-		if not p_state.alive[index]:
-			continue
-		total += p_state.masses[index]
-		momentum += p_state.vel[index] * p_state.masses[index]
-	var drift := momentum / maxf(1e-6, total)
-	for index in 4:
-		if p_state.alive[index]:
-			p_state.vel[index] -= drift
+	# 纯四体路线 A 下无需重写位置/速度，仅更新纪元阶段标签
 	p_state.phase = PHASE_CHAOTIC
 
 
@@ -427,19 +493,24 @@ func _advance(p_state: SkyState, p_use_engine: bool, p_use_defenses: bool, p_rec
 	if p_state.star_clash_cooldown > 0.0:
 		p_state.star_clash_cooldown = maxf(0.0, p_state.star_clash_cooldown - PHYS_DT)
 
+	# 路线 A：从第 0 步起全程运行 100% 真实四体牛顿 RK4 动力学，绝无解析切换！
+	var thrust := Vector3.ZERO
+	if p_use_engine and engine_mode != "off" and engine_accel > 0.0:
+		thrust = steering_direction(engine_mode, p_state) * engine_accel
+	_rk4(p_state, thrust)
+	_resolve_star_interactions(p_state, cur_day, p_record_events)
+	_check_planet_catastrophe(p_state)
+
 	if p_state.phase == PHASE_STABLE:
-		if next_step >= _transition_step:
-			_enter_chaos(p_state)
-		else:
-			var local_day := float(next_step - system_start_step) * PHYS_DT
-			ephemeris.fill_state(local_day, p_state.pos, p_state.vel)
-	else:
-		var thrust := Vector3.ZERO
-		if p_use_engine and engine_mode != "off" and engine_accel > 0.0:
-			thrust = steering_direction(engine_mode, p_state) * engine_accel
-		_rk4(p_state, thrust)
-		_resolve_star_interactions(p_state, cur_day, p_record_events)
-		_check_planet_catastrophe(p_state)
+		var intruded := next_step >= _transition_step
+		if not intruded:
+			var ppos: Vector3 = p_state.pos[PLANET_INDEX]
+			for si in [1, 2]:
+				if p_state.alive[si] and ppos.distance_to(p_state.pos[si]) < semi_major * 2.8:
+					intruded = true
+					break
+		if intruded:
+			p_state.phase = PHASE_CHAOTIC
 
 	p_state.step = next_step
 	_prune_nova_waves(p_state, cur_day)
@@ -1221,6 +1292,163 @@ func _simulate_preview(p_mode: String, p_engine_units: float, p_max_days: int) -
 	}
 
 
+# ── 真实断续轨道观测引擎（自转/朝向/眩光/视差基线/算力门控） ──
+
+func can_open_starmap(p_dev_mode: bool = false) -> bool:
+	return obs_stage >= 1 or p_dev_mode
+
+
+func get_observation_status() -> Dictionary:
+	var cur_day := get_day()
+	var age_days := maxf(0.0, cur_day - last_obs_day) if last_obs_day >= 0.0 else -1.0
+	var disc_count := 0
+	for i in 3:
+		if live != null and live.alive[i] and discovered_stars[i]:
+			disc_count += 1
+	return {
+		"stage": obs_stage,
+		"can_open_starmap": obs_stage >= 1,
+		"discovered_count": disc_count,
+		"discovered_stars": discovered_stars.duplicate(),
+		"last_obs_day": last_obs_day,
+		"obs_age_days": age_days,
+		"active_telescopes": active_telescopes,
+		"parallax_baseline_km": parallax_baseline_km,
+		"visible_stars_now": obs_visible_stars_now,
+		"realtime": obs_stage >= 2,
+		"noise_scale": obs_noise_scale,
+	}
+
+
+## 推进真实望远镜断续观测：检查各联网望远镜的视场、白天眩光与跨区视差基线，产出天体视差观测卷并按算力节奏锁定刷新星图。
+func update_real_observation(p_day: float, p_dt_days: float, p_telescopes: Array,
+		p_compute_power: float, p_has_space_telescope: bool) -> Dictionary:
+	if live == null:
+		return {"astro_log_gain": 0.0, "refreshed": false}
+	var sources := get_star_em_sources(get_rotation_deg())
+	# 近距极其明亮的恒星（<2.2 AU）肉眼亦能察觉
+	for src in sources:
+		var idx := int(src["index"])
+		if float(src["dist_au"]) < 2.2:
+			discovered_stars[idx] = true
+
+	active_telescopes = p_telescopes.size()
+	if active_telescopes == 0 and not p_has_space_telescope:
+		obs_stage = 0
+		obs_visible_stars_now = 0
+		parallax_baseline_km = 0.0
+		return {"astro_log_gain": 0.0, "refreshed": false}
+
+	# 计算已联网多座望远镜之间的最大球面弦距作为三角视差基线（km，50 km 星球最大约 99.5 km）
+	var max_ang := 0.0
+	for i in p_telescopes.size():
+		var di: Vector3 = p_telescopes[i]["dir"]
+		for j in range(i + 1, p_telescopes.size()):
+			var dj: Vector3 = p_telescopes[j]["dir"]
+			max_ang = maxf(max_ang, acos(clampf(di.dot(dj), -1.0, 1.0)))
+	parallax_baseline_km = 2.0 * 49.75 * sin(max_ang * 0.5)
+
+	var primary_dir := Vector3.UP
+	if not sources.is_empty():
+		primary_dir = sources[0]["dir"]
+
+	var vis_stars := 0
+	var total_tel_power := 0.0
+	var any_new_disc := false
+	for src in sources:
+		var sidx := int(src["index"])
+		var sdir: Vector3 = src["dir"]
+		var dist_au := float(src["dist_au"])
+		var seen := p_has_space_telescope
+		if not seen:
+			for tel in p_telescopes:
+				var tdir: Vector3 = tel["dir"]
+				var elev := tdir.dot(sdir)
+				if elev <= 0.06:
+					continue
+				# 远距暗星（>2.8 AU）在白天强光下易受主星眩光遮蔽，须待夜间或跨半球布站观测
+				var glare := dist_au > 2.8 and sidx != 0 and tdir.dot(primary_dir) > 0.42
+				if not glare:
+					seen = true
+					break
+		if seen:
+			vis_stars += 1
+			if not discovered_stars[sidx]:
+				discovered_stars[sidx] = true
+				any_new_disc = true
+
+	for tel in p_telescopes:
+		total_tel_power += float(tel.get("eff", 1.0)) * float(tel.get("tier", 1))
+
+	obs_visible_stars_now = vis_stars
+	obs_stage = 2 if p_has_space_telescope else 1
+	var refreshed := false
+
+	if p_has_space_telescope:
+		set_forecast_config(clampf(0.10 / (1.0 + p_compute_power * 0.45), 0.04, 0.14))
+		extend_forecast(STEPS_PER_DAY * 12)
+		last_obs_day = p_day
+		_capture_observed_snapshot()
+		refreshed = true
+	else:
+		var new_noise := clampf(1.12 / (1.0 + 0.34 * total_tel_power + 0.022 * parallax_baseline_km), 0.14, 1.15)
+		obs_compute_acc += p_dt_days * (0.55 + p_compute_power * 0.55) * (1.0 if vis_stars > 0 else 0.15)
+		if vis_stars > 0 and (last_obs_day < 0.0 or any_new_disc or obs_compute_acc >= 0.75):
+			obs_compute_acc = 0.0
+			last_obs_day = p_day
+			set_forecast_config(new_noise)
+			extend_forecast(STEPS_PER_DAY * 36)
+			_capture_observed_snapshot()
+			refreshed = true
+
+	var parallax_bonus := 1.0 + minf(2.2, parallax_baseline_km * 0.03)
+	var log_gain := float(maxi(1 if p_has_space_telescope else 0, vis_stars)) * maxf(0.4, total_tel_power) * parallax_bonus * 0.95 * p_dt_days
+	return {"astro_log_gain": log_gain, "refreshed": refreshed, "new_discovery": any_new_disc}
+
+
+func _capture_observed_snapshot() -> void:
+	obs_locked_bodies = get_bodies_snapshot()
+	obs_locked_forecast = get_forecast()
+	obs_locked_trajectories = get_ensemble_trajectories(220)
+
+
+func get_observed_bodies_snapshot() -> Array:
+	if obs_stage >= 2 or obs_locked_bodies.is_empty():
+		var raw := get_bodies_snapshot()
+		if obs_stage == 0:
+			return raw
+		var filtered: Array = []
+		for i in raw.size():
+			var item: Dictionary = (raw[i] as Dictionary).duplicate()
+			item["discovered"] = true if i == PLANET_INDEX else discovered_stars[i]
+			filtered.append(item)
+		return filtered
+	var out: Array = []
+	for i in obs_locked_bodies.size():
+		var item: Dictionary = (obs_locked_bodies[i] as Dictionary).duplicate()
+		item["discovered"] = true if i == PLANET_INDEX else discovered_stars[i]
+		out.append(item)
+	return out
+
+
+func get_observed_forecast(p_horizon_days: int = FORECAST_MAX_DAYS) -> Dictionary:
+	if obs_stage == 0:
+		return {"locked": true, "obs_stage": 0, "horizon": 0, "available": 0, "reliable_text": "无望远镜观测", "temperatures": [], "days": []}
+	var base: Dictionary = get_forecast(p_horizon_days) if (obs_stage >= 2 or obs_locked_forecast.is_empty()) else obs_locked_forecast.duplicate()
+	base["locked"] = false
+	base["obs_stage"] = obs_stage
+	base["age_days"] = maxf(0.0, get_day() - last_obs_day) if last_obs_day >= 0.0 else 0.0
+	return base
+
+
+func get_observed_trajectories(p_max_days: int = 220) -> Dictionary:
+	if obs_stage == 0:
+		return {"stars": [PackedVector3Array(), PackedVector3Array(), PackedVector3Array()], "planet_fan": []}
+	if obs_stage >= 2 or obs_locked_trajectories.is_empty():
+		return get_ensemble_trajectories(p_max_days)
+	return obs_locked_trajectories
+
+
 # ── 集合预报（5 条真实噪声轨 + 概率发散扇面 + 算力逼近） ─────────
 
 func set_forecast_config(p_obs_noise_scale: float, p_focus: String = "") -> void:
@@ -1611,6 +1839,12 @@ func get_state() -> Dictionary:
 		"forecast_focus": forecast_focus,
 		"single_star_stable_days": single_star_stable_days,
 		"single_star_victory_ready": single_star_victory_ready,
+		"obs_stage": obs_stage,
+		"discovered_stars": discovered_stars.duplicate(),
+		"last_obs_day": last_obs_day,
+		"active_telescopes": active_telescopes,
+		"parallax_baseline_km": parallax_baseline_km,
+		"obs_compute_acc": obs_compute_acc,
 	}
 
 
@@ -1664,7 +1898,17 @@ func load_state(p_state: Dictionary) -> bool:
 	forecast_focus = str(p_state.get("forecast_focus", "balanced"))
 	single_star_stable_days = float(p_state.get("single_star_stable_days", 0.0))
 	single_star_victory_ready = bool(p_state.get("single_star_victory_ready", false))
+	obs_stage = int(p_state.get("obs_stage", 0))
+	var ds: Array = p_state.get("discovered_stars", [true, false, false])
+	discovered_stars = [bool(ds[0]) if ds.size() > 0 else true, bool(ds[1]) if ds.size() > 1 else false, bool(ds[2]) if ds.size() > 2 else false]
+	last_obs_day = float(p_state.get("last_obs_day", -1.0))
+	active_telescopes = int(p_state.get("active_telescopes", 0))
+	parallax_baseline_km = float(p_state.get("parallax_baseline_km", 0.0))
+	obs_compute_acc = float(p_state.get("obs_compute_acc", 0.0))
 	invalidate_forecast()
+	if obs_stage >= 1:
+		extend_forecast(STEPS_PER_DAY * 36)
+		_capture_observed_snapshot()
 	return true
 
 

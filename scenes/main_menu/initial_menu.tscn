@@ -1,20 +1,23 @@
-[gd_scene load_steps=7 format=3]
+[gd_scene load_steps=6 format=3]
 
 [ext_resource type="Script" path="res://scenes/main_menu/initial_menu.gd" id="1_script"]
 [ext_resource type="Theme" path="res://resources/themes/default_theme.tres" id="2_theme"]
-[ext_resource type="Script" path="res://scripts/ui/starfield_backdrop.gd" id="3_starfield"]
+[ext_resource type="Script" path="res://scenes/main_menu/cover_3d_backdrop.gd" id="3_cover"]
 
-[sub_resource type="LabelSettings" id="1_label_title"]
-font_size = 64
-font_color = Color(0.863, 0.902, 1.0, 1.0)
+[sub_resource type="LabelSettings" id="1_eyebrow"]
+font_size = 13
+font_color = Color(0.50, 0.84, 1.0, 0.92)
 
-[sub_resource type="LabelSettings" id="2_label_subtitle"]
-font_size = 20
-font_color = Color(0.588, 0.651, 0.784, 1.0)
+[sub_resource type="LabelSettings" id="2_title"]
+font_size = 74
+font_color = Color(0.95, 0.97, 1.0, 1.0)
+shadow_size = 14
+shadow_color = Color(0.02, 0.06, 0.16, 0.85)
+shadow_offset = Vector2(0, 4)
 
-[sub_resource type="LabelSettings" id="3_label_version"]
-font_size = 14
-font_color = Color(0.471, 0.510, 0.620, 1.0)
+[sub_resource type="LabelSettings" id="3_tagline"]
+font_size = 18
+font_color = Color(0.76, 0.83, 0.94, 0.92)
 
 [node name="InitialMenu" type="Control"]
 layout_mode = 3
@@ -24,79 +27,112 @@ grow_vertical = 2
 theme = ExtResource("2_theme")
 script = ExtResource("1_script")
 
-[node name="StarBackground" type="Control" parent="."]
+[node name="Cover3DBackdrop" type="Control" parent="."]
 layout_mode = 1
 anchors_preset = 15
 grow_horizontal = 2
 grow_vertical = 2
-script = ExtResource("3_starfield")
+script = ExtResource("3_cover")
 
-[node name="TitleLabel" type="Label" parent="."]
+[node name="HeroColumn" type="VBoxContainer" parent="."]
 layout_mode = 1
-anchors_preset = 5
-anchor_left = 0.5
-anchor_right = 0.5
-offset_left = -300.0
-offset_top = 104.0
-offset_right = 300.0
-offset_bottom = 192.0
-text = "三体文明"
-horizontal_alignment = 1
-label_settings = SubResource("1_label_title")
+anchors_preset = 4
+anchor_top = 0.5
+anchor_bottom = 0.5
+offset_left = 96.0
+offset_top = -255.0
+offset_right = 620.0
+offset_bottom = 265.0
+grow_vertical = 2
+theme_override_constants/separation = 18
 
-[node name="SubtitleLabel" type="Label" parent="."]
-layout_mode = 1
-anchors_preset = 5
-anchor_left = 0.5
-anchor_right = 0.5
-offset_left = -240.0
-offset_top = 200.0
-offset_right = 240.0
-offset_bottom = 234.0
-text = "Three-Body Civilization"
-horizontal_alignment = 1
-label_settings = SubResource("2_label_subtitle")
-
-[node name="MainVBox" type="VBoxContainer" parent="."]
-layout_mode = 1
-anchors_preset = 8
-anchor_left = 0.5
-anchor_right = 0.5
-anchor_top = 0.42
-offset_left = -210.0
-offset_right = 210.0
-offset_bottom = 430.0
-theme_override_constants/separation = 16
-
-[node name="StartGameBtn" type="Button" parent="MainVBox"]
+[node name="TitleBlock" type="HBoxContainer" parent="HeroColumn"]
 layout_mode = 2
-text = "开始游戏"
-custom_minimum_size = Vector2(420, 64)
-theme_override_font_sizes/font_size = 20
+theme_override_constants/separation = 18
 
-[node name="SettingsBtn" type="Button" parent="MainVBox"]
+[node name="AccentBar" type="ColorRect" parent="HeroColumn/TitleBlock"]
+custom_minimum_size = Vector2(4, 148)
 layout_mode = 2
-text = "设置"
-custom_minimum_size = Vector2(420, 64)
-theme_override_font_sizes/font_size = 20
+color = Color(0.40, 0.82, 1.0, 0.95)
 
-[node name="QuitBtn" type="Button" parent="MainVBox"]
+[node name="Titles" type="VBoxContainer" parent="HeroColumn/TitleBlock"]
 layout_mode = 2
-text = "退出"
-custom_minimum_size = Vector2(420, 64)
-theme_override_font_sizes/font_size = 20
+size_flags_horizontal = 3
+theme_override_constants/separation = 6
 
-[node name="VersionLabel" type="Label" parent="."]
+[node name="EyebrowLabel" type="Label" parent="HeroColumn/TitleBlock/Titles"]
+layout_mode = 2
+text = "TRISOLARIS · 50KM PLANETARY INDUSTRIAL SURVIVAL"
+label_settings = SubResource("1_eyebrow")
+
+[node name="TitleLabel" type="Label" parent="HeroColumn/TitleBlock/Titles"]
+layout_mode = 2
+text = "三 体 文 明"
+label_settings = SubResource("2_title")
+
+[node name="TaglineLabel" type="Label" parent="HeroColumn/TitleBlock/Titles"]
+layout_mode = 2
+text = "在混沌三日与断网孤岛之间 · 筑造永续文明火种"
+label_settings = SubResource("3_tagline")
+
+[node name="Spacer" type="Control" parent="HeroColumn"]
+custom_minimum_size = Vector2(0, 22)
+layout_mode = 2
+
+[node name="MainVBox" type="VBoxContainer" parent="HeroColumn"]
+layout_mode = 2
+theme_override_constants/separation = 14
+
+[node name="StartGameBtn" type="Button" parent="HeroColumn/MainVBox"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(380, 60)
+layout_mode = 2
+size_flags_horizontal = 0
+theme_override_font_sizes/font_size = 20
+text = "  开启文明征程"
+alignment = 0
+
+[node name="SettingsBtn" type="Button" parent="HeroColumn/MainVBox"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(380, 56)
+layout_mode = 2
+size_flags_horizontal = 0
+theme_override_font_sizes/font_size = 18
+text = "  系统与观测设置"
+alignment = 0
+
+[node name="QuitBtn" type="Button" parent="HeroColumn/MainVBox"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(380, 52)
+layout_mode = 2
+size_flags_horizontal = 0
+theme_override_font_sizes/font_size = 17
+text = "  退出观测终端"
+alignment = 0
+
+[node name="FooterBar" type="HBoxContainer" parent="."]
 layout_mode = 1
-anchors_preset = 3
-anchor_left = 1.0
+anchors_preset = 12
 anchor_top = 1.0
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = -160.0
-offset_top = -42.0
-offset_right = -24.0
-offset_bottom = -16.0
-text = "v0.1.0-alpha"
+offset_left = 44.0
+offset_top = -40.0
+offset_right = -44.0
+offset_bottom = -12.0
+grow_horizontal = 2
+grow_vertical = 0
+
+[node name="SpecLabel" type="Label" parent="FooterBar"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.56, 0.67, 0.82, 0.86)
+theme_override_font_sizes/font_size = 13
+text = "CUBE-SPHERE R≈50KM  ·  纯电磁频谱气候  ·  路线 A 纯四体混沌  ·  34 种精炼工业链  ·  四阶断网自治"
+
+[node name="VersionLabel" type="Label" parent="FooterBar"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.86, 0.76, 0.50, 0.90)
+theme_override_font_sizes/font_size = 13
+text = "v2.0 · 前中期可玩版"
 horizontal_alignment = 2
-label_settings = SubResource("3_label_version")

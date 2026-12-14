@@ -1,5 +1,5 @@
 extends Node
-## 第一版持久化回归：schema 20 保存 → 扫描 → 加载 → 推演一致性验证 → 拒绝旧版 schema → 删除测试存档（不触碰用户存档）。
+## v2.0 持久化回归：schema 21 保存 → 扫描 → 加载 → 30 天确定性一致（含内温/施工/探险/软黑雾/望远镜观测/中心自动化）→ 拒绝旧版 schema 20 → 删除测试存档。
 
 const CubeSphereMapScript = preload("res://scripts/sim/cube_sphere_map.gd")
 
@@ -15,19 +15,22 @@ func _ready() -> void:
 
 
 func _run() -> void:
-	var uni := "__persist_test_%d" % Time.get_ticks_usec()
+	var uni := "__persist_v2_%d" % Time.get_ticks_usec()
 	_expect(GameState.new_game(uni, {}, {"seed": 4242, "skip_validation": true}), "新建测试宇宙失败")
 	var start_tid: int = GameState.get_start_candidates()[0]
 	_expect(GameState.found_civilization(start_tid)["ok"], "确立发源地失败")
 	var base_c := CubeSphereMapScript.id_to_tile(start_tid)
-	GameState.place_single_conduit("road", CubeSphereMapScript.tile_id(base_c.x, base_c.y + 5, base_c.z + 2))
-	_expect(GameState.place_building_at_tile("farm", CubeSphereMapScript.tile_id(base_c.x, base_c.y + 6, base_c.z + 2))["ok"], "建农田失败")
+	for du in range(22, 42):
+		GameState.net.place_conduit_tile("road", CubeSphereMapScript.tile_id(base_c.x, base_c.y + du, base_c.z + 9), 1)
+	GameState.net.recompute_topology(GameState.sim.buildings)
+	var b_farm := GameState.place_building_at_tile("farm_open", CubeSphereMapScript.tile_id(base_c.x, base_c.y + 24, base_c.z + 10))
+	_expect(b_farm["ok"], "建露天农田失败")
 	_expect(GameState.set_commander_dehydrated_count(2)["ok"], "指挥员脱水失败")
-	GameState.advance_days(15.0)
-	_expect(GameState.game_time >= 14.9, "推进 15 天失败")
+	GameState.advance_days(12.0)
+	_expect(GameState.game_time >= 11.9, "推进 12 天失败")
 
 	# 保存
-	_expect(SaveManager.save_game(GameState, "自动测试存档", uni), "保存存档失败")
+	_expect(SaveManager.save_game(GameState, "自动测试存档v2", uni), "保存存档失败")
 	var saved_path := SaveManager.get_current_save_path()
 	_expect(not saved_path.is_empty() and FileAccess.file_exists(saved_path), "存档文件不存在")
 
@@ -41,6 +44,7 @@ func _run() -> void:
 	var ref_pop: int = GameState.sim.get_current_alive()
 	var ref_cmd_deh: int = GameState.sim.cc_dehydrated_commanders
 	var ref_b_cnt: int = GameState.sim.buildings.size()
+	var ref_tin: float = float(GameState.sim.buildings[int(b_farm["building_id"])].get("internal_temp_c", 0.0))
 
 	# 读档并推进同样的 30 天
 	GameState.reset()
@@ -51,9 +55,10 @@ func _run() -> void:
 	_expect(GameState.sim.get_current_alive() == ref_pop, "读档推进后人口不一致")
 	_expect(GameState.sim.cc_dehydrated_commanders == ref_cmd_deh, "读档推进后指挥员状态不一致")
 	_expect(GameState.sim.buildings.size() == ref_b_cnt, "读档后建筑数量不一致")
+	_expect(absf(float(GameState.sim.buildings[int(b_farm["building_id"])].get("internal_temp_c", 0.0)) - ref_tin) < 0.25, "读档推进后建筑内温不一致")
 
-	# 拒绝旧版 schema 15
-	_expect(not GameState.validate_serialized_state({"schema_version": 15}), "旧版 schema 15 未被拒绝")
+	# 拒绝旧版 schema 20
+	_expect(not GameState.validate_serialized_state({"schema_version": 20}), "旧版 schema 20 未被拒绝")
 
 	# 清理测试存档（不影响用户存档）
 	_expect(SaveManager.delete_save(saved_path), "删除测试存档失败")

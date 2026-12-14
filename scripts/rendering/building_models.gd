@@ -1,41 +1,45 @@
 class_name BuildingModels
 extends RefCounted
-## 第一版写实工业科幻 3D 建筑与载具模型库（匹配 PLANET_RADIUS = 1000.0、6,534 块 128×128 / 4,224×4,224×6 Cube-Sphere）：
-## 1 格 ≈ 0.372 世界单位：每座建筑均由多层混凝土基座、金属骨架、功能罐体/玻璃穹顶/冷却塔/桁架天线与暖色/青色窗带组成。
+## v2.0 写实工业科幻 3D 建筑与载具模型库（归一化 1.0×1.0 占地空间 + 外圈留白缓冲）：
+## 所有建筑在局部 [-0.5, +0.5] 占地正方形内构建，主体约占 0.78、防沉降裙边约占 0.84，四周自带安全留白，
+## 由 GlobeView 按局部球面真实跨度 (span_u, min, span_v) 缩放，彻底消除 Cube-Sphere 边缘压缩重叠与贴合黏连。
 
-const TILE_WORLD_SIZE := 0.372
+const TILE_WORLD_SIZE := 0.139
 
 
-static func create(p_type: String, p_size_tiles: int = 2, p_ghost: bool = false) -> Node3D:
+static func create(p_type: String, _p_size_tiles: int = 8, p_ghost: bool = false, p_under_construction: bool = false) -> Node3D:
 	var root := Node3D.new()
 	root.name = "B_%s" % p_type
 	root.set_meta("building_type", p_type)
-	var foot := maxf(0.32, float(p_size_tiles) * TILE_WORLD_SIZE * 0.94)
+	root.set_meta("under_construction", p_under_construction)
+	# 归一化占地空间：[-0.5, +0.5] 为完整占地矩形；建模主体收敛在 foot=0.78、裙边 0.84 以内，天然留出四周外圈安全间距
+	var foot := 0.78
 	var col := _color_for_type(p_type)
+	var holo := p_ghost or p_under_construction
 
 	# 写实工业 PBR 材质组
-	var pad_mat := _make_mat(Color(0.15, 0.18, 0.22), p_ghost, 0.0, 0.12, 0.88)
-	var concrete_mat := _make_mat(Color(0.34, 0.37, 0.41), p_ghost, 0.0, 0.15, 0.78)
-	var steel_mat := _make_mat(Color(0.44, 0.49, 0.56), p_ghost, 0.0, 0.72, 0.34)
-	var light_hull := _make_mat(Color(0.68, 0.72, 0.78), p_ghost, 0.0, 0.38, 0.42)
-	var accent_mat := _make_mat(col, p_ghost, 0.04, 0.42, 0.44)
-	var glass_mat := _make_mat(Color(0.10, 0.24, 0.36), p_ghost, 0.08, 0.25, 0.12)
-	var win_warm := _make_mat(Color(1.0, 0.84, 0.50), p_ghost, 1.05, 0.05, 0.20)
-	var win_cyan := _make_mat(Color(0.32, 0.90, 1.0), p_ghost, 1.25, 0.05, 0.18)
-	var glow_mat := _make_mat(col.lightened(0.25), p_ghost, 1.15, 0.10, 0.22)
+	var pad_mat := _make_mat(Color(0.14, 0.17, 0.21), holo, 0.0, 0.14, 0.86)
+	var concrete_mat := _make_mat(Color(0.32, 0.36, 0.41), holo, 0.0, 0.16, 0.78)
+	var steel_mat := _make_mat(Color(0.44, 0.50, 0.58), holo, 0.0, 0.72, 0.34)
+	var light_hull := _make_mat(Color(0.70, 0.74, 0.80), holo, 0.0, 0.38, 0.40)
+	var accent_mat := _make_mat(col, holo, 0.05, 0.42, 0.42)
+	var glass_mat := _make_mat(Color(0.10, 0.25, 0.38), holo, 0.10, 0.25, 0.12)
+	var win_warm := _make_mat(Color(1.0, 0.84, 0.50), holo, 1.10, 0.05, 0.20)
+	var win_cyan := _make_mat(Color(0.32, 0.90, 1.0), holo, 1.30, 0.05, 0.18)
+	var glow_mat := _make_mat(col.lightened(0.25), holo, 1.20, 0.10, 0.22)
 
-	# 1. 两级工程防沉降地基（深色混凝土垫层 + 斜切合金平台，紧贴曲面杜绝悬空感）
-	var skirt_h := clampf(foot * 0.06, 0.028, 0.36)
-	var base_h := clampf(foot * 0.08, 0.036, 0.48)
-	_add_box(root, Vector3(foot * 1.02, skirt_h, foot * 1.02), Vector3(0.0, skirt_h * 0.5, 0.0), pad_mat, "Skirt")
-	_add_box(root, Vector3(foot * 0.94, base_h, foot * 0.94), Vector3(0.0, skirt_h + base_h * 0.5, 0.0), concrete_mat, "Plinth")
+	# 1. 两级工程防沉降地基裙边（严格落在 0.84×0.84 以内，四周留出 0.08 净空环带）
+	var skirt_h := 0.038
+	var base_h := 0.048
+	_add_box(root, Vector3(0.84, skirt_h, 0.84), Vector3(0.0, skirt_h * 0.5, 0.0), pad_mat, "Skirt")
+	_add_box(root, Vector3(0.78, base_h, 0.78), Vector3(0.0, skirt_h + base_h * 0.5, 0.0), concrete_mat, "Plinth")
 	var y0 := skirt_h + base_h
 
 	# 2. 按建筑类型构建精细多部件工业写实建筑体
 	match p_type:
 		"command_center":
 			_build_command_center(root, foot, y0, steel_mat, light_hull, accent_mat, glass_mat, win_cyan, win_warm)
-		"shelter":
+		"shelter", "insulated_shelter":
 			_build_shelter(root, foot, y0, steel_mat, light_hull, accent_mat, win_warm, pad_mat)
 		"nursery":
 			_build_nursery(root, foot, y0, light_hull, glass_mat, accent_mat, glow_mat, steel_mat)
@@ -52,20 +56,32 @@ static func create(p_type: String, p_size_tiles: int = 2, p_ghost: bool = false)
 		"hub_power", "hand_generator":
 			_build_power_substation(root, foot, y0, steel_mat, accent_mat, glow_mat, pad_mat)
 		"solar_array":
-			_build_solar_array(root, foot, y0, steel_mat, p_ghost)
-		"hub_thermal", "heater_station":
+			_build_solar_array(root, foot, y0, steel_mat, holo)
+		"hub_thermal", "electric_boiler":
 			_build_thermal_station(root, foot, y0, steel_mat, accent_mat, glow_mat, pad_mat)
-		"thermal_plant":
+		"cooling_tower":
+			_build_cooling_tower(root, foot, y0, concrete_mat, steel_mat, win_cyan)
+		"coal_chp", "fission_reactor":
 			_build_thermal_plant(root, foot, y0, concrete_mat, steel_mat, accent_mat, glow_mat)
-		"farm":
-			_build_farm(root, foot, y0, steel_mat, light_hull, p_ghost)
-		"mine_stone", "mine_fuel":
+		"farm_open", "greenhouse_led":
+			_build_farm(root, foot, y0, steel_mat, light_hull, holo)
+		"quarry_stone", "mine_iron", "mine_copper", "mine_silica", "mine_fuel", "mine_rare":
 			_build_mine(root, foot, y0, steel_mat, accent_mat, pad_mat, win_warm)
-		"alloy_foundry":
+		"concrete_mixer", "steel_smelter", "copper_mill", "glass_kiln", "chem_plant", "silicon_fab", \
+		"mech_factory", "shield_factory", "thermal_unit_factory", "optics_workshop", "electronics_fab", \
+		"alloy_foundry", "chip_fab", "nuclear_refinery", "synth_food_plant":
 			_build_foundry(root, foot, y0, steel_mat, concrete_mat, glow_mat, pad_mat)
-		"observatory":
+		"expedition_hub":
+			_build_expedition_hub(root, foot, y0, steel_mat, light_hull, accent_mat, win_warm, win_cyan)
+		"temp_station", "rad_station":
+			_build_sensor_station(root, foot, y0, steel_mat, light_hull, glow_mat, win_cyan)
+		"telescope_basic", "telescope_array":
 			_build_observatory(root, foot, y0, light_hull, steel_mat, glass_mat, win_cyan)
-		"mech_lab", "thermo_lab", "nuclear_lab":
+		"deep_radar", "balloon_station":
+			_build_comm_tower(root, foot, y0, true, steel_mat, light_hull, glow_mat, win_cyan)
+		"launch_pad":
+			_build_launch_pad(root, foot, y0, concrete_mat, steel_mat, light_hull, win_warm, win_cyan)
+		"lab_survey", "lab_mech", "lab_thermo", "lab_elec", "lab_nuclear":
 			_build_science_lab(root, foot, y0, light_hull, steel_mat, accent_mat, win_cyan, glow_mat)
 		"exchanger":
 			_build_exchanger(root, foot, y0, steel_mat, light_hull, win_cyan, win_warm)
@@ -73,7 +89,7 @@ static func create(p_type: String, p_size_tiles: int = 2, p_ghost: bool = false)
 			_build_fusion_reactor(root, foot, y0, steel_mat, light_hull, win_cyan)
 		"supercomputer":
 			_build_supercomputer(root, foot, y0, pad_mat, steel_mat, win_cyan)
-		"planetary_shield":
+		"orbital_attenuator":
 			_build_planetary_shield(root, foot, y0, steel_mat, light_hull, win_cyan)
 		"orbital_engine":
 			_build_orbital_engine(root, foot, y0, steel_mat, pad_mat, win_cyan)
@@ -83,50 +99,79 @@ static func create(p_type: String, p_size_tiles: int = 2, p_ghost: bool = false)
 			_add_box(root, Vector3(foot * 0.72, foot * 0.30, foot * 0.72), Vector3(0.0, y0 + foot * 0.15, 0.0), light_hull, "Body")
 			_add_box(root, Vector3(foot * 0.74, foot * 0.04, foot * 0.74), Vector3(0.0, y0 + foot * 0.24, 0.0), accent_mat, "Trim")
 
-	if not p_ghost:
-		var ring := MeshInstance3D.new()
-		ring.name = "SelectRing"
-		var tm := TorusMesh.new()
-		tm.inner_radius = foot * 0.56
-		tm.outer_radius = foot * 0.62
-		tm.rings = 32
-		tm.ring_segments = 8
-		ring.mesh = tm
-		ring.position.y = 0.045
-		ring.material_override = _make_mat(Color(0.32, 0.96, 1.0), false, 1.65)
-		ring.visible = false
-		root.add_child(ring)
+	if p_under_construction and not p_ghost:
+		# 施工脚手架四角塔柱与占地边界警示框（清晰区分在建蓝图与已建成设施）
+		var scaf_mat := _make_mat(Color(0.30, 0.92, 1.0), true, 1.1, 0.1, 0.3)
+		for sx in [-1.0, 1.0]:
+			for sz in [-1.0, 1.0]:
+				_add_box(root, Vector3(0.036, 0.42, 0.036), Vector3(sx * 0.43, y0 + 0.21, sz * 0.43), scaf_mat, "Scaffold")
+		var bp_frame := _build_rect_footprint("BlueprintFrame", 0.49, 0.016, 0.014, 0.018, Color(0.98, 0.78, 0.26, 0.85), Color(0.98, 0.78, 0.26, 0.08), false)
+		root.add_child(bp_frame)
+
+	if p_ghost:
+		var gf := _build_rect_footprint("GhostFootprint", 0.495, 0.024, 0.024, 0.024, Color(0.24, 0.96, 0.58, 0.95), Color(0.24, 0.96, 0.58, 0.18), true)
+		root.add_child(gf)
+		root.set_meta("ghost_edge_mat", gf.get_meta("edge_mat"))
+		root.set_meta("ghost_fill_mat", gf.get_meta("fill_mat"))
+	else:
+		# 3D 矩形占地选中高亮框（精确贴合 1.0×1.0 占地边界 + 四角加粗角标 + 半透明底色）
+		var sel := _build_rect_footprint("SelectFootprint", 0.495, 0.024, 0.022, 0.024, Color(0.32, 0.96, 1.0, 0.98), Color(0.28, 0.92, 1.0, 0.16), true)
+		sel.visible = false
+		root.add_child(sel)
 
 		var dmg := MeshInstance3D.new()
 		dmg.name = "DamageBeacon"
 		var sp := SphereMesh.new()
-		sp.radius = clampf(foot * 0.12, 0.065, 0.42)
-		sp.height = sp.radius * 2.0
+		sp.radius = 0.09
+		sp.height = 0.18
 		dmg.mesh = sp
-		dmg.position.y = y0 + foot * 0.62
+		dmg.position.y = y0 + foot * 0.65
 		dmg.material_override = _make_mat(Color(1.0, 0.22, 0.16), false, 2.2)
 		dmg.visible = false
 		root.add_child(dmg)
 
-		# 缺氧风格专业分析视图状态高亮环（默认隐藏，切换电网/水网/温度/辐射/物流/通信视图时按设施状态点亮）
-		var ov := MeshInstance3D.new()
-		ov.name = "OverlayHalo"
-		var ov_m := TorusMesh.new()
-		ov_m.inner_radius = foot * 0.55
-		ov_m.outer_radius = foot * 0.60
-		ov_m.rings = 28
-		ov_m.ring_segments = 6
-		ov.mesh = ov_m
-		ov.position.y = 0.05
-		var ov_mat := StandardMaterial3D.new()
-		ov_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		ov_mat.albedo_color = Color(0.32, 0.96, 1.0, 0.92)
-		ov_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		ov.material_override = ov_mat
+		# 缺氧风格专业分析视图矩形边界高亮框（精准对应建筑占地轮廓）
+		var ov := _build_rect_footprint("OverlayHalo", 0.47, 0.022, 0.020, 0.022, Color(0.32, 0.96, 1.0, 0.92), Color(0.32, 0.96, 1.0, 0.0), false)
 		ov.visible = false
 		root.add_child(ov)
 
 	return root
+
+
+static func _build_rect_footprint(p_name: String, p_half: float, p_bar_w: float, p_bar_h: float, p_y: float,
+		p_edge_col: Color, p_fill_col: Color, p_with_corners: bool) -> Node3D:
+	var holder := Node3D.new()
+	holder.name = p_name
+	var edge_mat := StandardMaterial3D.new()
+	edge_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	edge_mat.albedo_color = p_edge_col
+	if p_edge_col.a < 0.99:
+		edge_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	holder.set_meta("edge_mat", edge_mat)
+
+	var span := p_half * 2.0 + p_bar_w
+	_add_box(holder, Vector3(span, p_bar_h, p_bar_w), Vector3(0.0, p_y, -p_half), edge_mat, "EdgeN")
+	_add_box(holder, Vector3(span, p_bar_h, p_bar_w), Vector3(0.0, p_y, p_half), edge_mat, "EdgeS")
+	_add_box(holder, Vector3(p_bar_w, p_bar_h, span), Vector3(-p_half, p_y, 0.0), edge_mat, "EdgeW")
+	_add_box(holder, Vector3(p_bar_w, p_bar_h, span), Vector3(p_half, p_y, 0.0), edge_mat, "EdgeE")
+
+	if p_with_corners:
+		var clen := 0.14
+		var ch := p_bar_h * 1.45
+		var cw := p_bar_w * 1.45
+		for sx in [-1.0, 1.0]:
+			for sz in [-1.0, 1.0]:
+				_add_box(holder, Vector3(clen, ch, cw), Vector3(sx * (p_half - clen * 0.5 + p_bar_w * 0.5), p_y + p_bar_h * 0.25, sz * p_half), edge_mat, "CornerX")
+				_add_box(holder, Vector3(cw, ch, clen), Vector3(sx * p_half, p_y + p_bar_h * 0.25, sz * (p_half - clen * 0.5 + p_bar_w * 0.5)), edge_mat, "CornerZ")
+
+	if p_fill_col.a > 0.005:
+		var fill_mat := StandardMaterial3D.new()
+		fill_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		fill_mat.albedo_color = p_fill_col
+		fill_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		holder.set_meta("fill_mat", fill_mat)
+		_add_box(holder, Vector3(p_half * 1.96, 0.006, p_half * 1.96), Vector3(0.0, p_y - p_bar_h * 0.35, 0.0), fill_mat, "FillPad")
+	return holder
 
 
 # ── 各建筑精细多部件几何构造 ──────────────────────────────
@@ -404,12 +449,47 @@ static func _build_starship_yard(r: Node3D, f: float, y0: float, steel: Material
 	_add_box(r, Vector3(f * 0.58, f * 0.04, f * 0.07), Vector3(0.0, y0 + f * 0.45, 0.0), warm, "OverheadCrane")
 
 
+static func _build_expedition_hub(r: Node3D, f: float, y0: float, steel: Material, hull: Material, accent: Material, warm: Material, cyan: Material) -> void:
+	# 探险车库机棚 + 测绘天线桅杆 + 整备停机坪
+	_add_box(r, Vector3(f * 0.78, f * 0.24, f * 0.42), Vector3(0.0, y0 + f * 0.12, -f * 0.18), hull, "Garage")
+	_add_box(r, Vector3(f * 0.80, f * 0.04, f * 0.44), Vector3(0.0, y0 + f * 0.24, -f * 0.18), accent, "Roof")
+	_add_box(r, Vector3(f * 0.28, f * 0.14, f * 0.22), Vector3(-f * 0.22, y0 + f * 0.07, f * 0.24), steel, "RoverBay")
+	_add_box(r, Vector3(f * 0.26, f * 0.025, f * 0.20), Vector3(-f * 0.22, y0 + f * 0.14, f * 0.24), warm, "BayLight")
+	_add_cyl(r, f * 0.03, f * 0.05, f * 0.54, Vector3(f * 0.28, y0 + f * 0.27, f * 0.18), steel, "Mast", 8)
+	_add_sphere(r, f * 0.06, Vector3(f * 0.28, y0 + f * 0.56, f * 0.18), cyan, "Beacon")
+
+
+static func _build_sensor_station(r: Node3D, f: float, y0: float, steel: Material, hull: Material, glow: Material, cyan: Material) -> void:
+	# 精密气象/辐射监测百叶箱 + 测杆与遥测球
+	_add_box(r, Vector3(f * 0.52, f * 0.28, f * 0.52), Vector3(0.0, y0 + f * 0.14, 0.0), hull, "ShelterBox")
+	_add_cyl(r, f * 0.04, f * 0.06, f * 0.68, Vector3(0.0, y0 + f * 0.44, 0.0), steel, "SensorMast", 8)
+	_add_sphere(r, f * 0.11, Vector3(0.0, y0 + f * 0.80, 0.0), glow, "SensorHead")
+	_add_box(r, Vector3(f * 0.48, f * 0.04, f * 0.04), Vector3(0.0, y0 + f * 0.62, 0.0), cyan, "CrossArm")
+
+
+static func _build_cooling_tower(r: Node3D, f: float, y0: float, concrete: Material, steel: Material, cyan: Material) -> void:
+	# 双座双曲线蒸发冷却排热塔 + 集水池
+	for sx in [-0.22, 0.22]:
+		_add_cyl(r, f * 0.16, f * 0.24, f * 0.56, Vector3(sx * f, y0 + f * 0.28, 0.0), concrete, "CoolTower", 16)
+		_add_cyl(r, f * 0.17, f * 0.17, f * 0.04, Vector3(sx * f, y0 + f * 0.55, 0.0), cyan, "VaporRim", 16)
+	_add_box(r, Vector3(f * 0.84, f * 0.10, f * 0.26), Vector3(0.0, y0 + f * 0.05, f * 0.30), steel, "PumpHouse")
+
+
+static func _build_launch_pad(r: Node3D, f: float, y0: float, concrete: Material, steel: Material, hull: Material, warm: Material, cyan: Material) -> void:
+	# 重型发射台 + 勤务塔 + 耸立运载火箭
+	_add_box(r, Vector3(f * 0.86, f * 0.14, f * 0.86), Vector3(0.0, y0 + f * 0.07, 0.0), concrete, "BlastDeck")
+	_add_box(r, Vector3(f * 0.16, f * 0.92, f * 0.16), Vector3(-f * 0.26, y0 + f * 0.52, -f * 0.18), steel, "UmbilicalTower")
+	_add_cyl(r, f * 0.06, f * 0.11, f * 0.96, Vector3(0.0, y0 + f * 0.56, 0.0), hull, "RocketBody", 14)
+	_add_cyl(r, 0.01, f * 0.06, f * 0.20, Vector3(0.0, y0 + f * 1.12, 0.0), cyan, "Fairing", 14)
+	_add_box(r, Vector3(f * 0.30, f * 0.04, f * 0.30), Vector3(0.0, y0 + f * 0.15, 0.0), warm, "FlameTrench")
+
+
 # ── 动态更新、矿藏、与精细微型载具 ────────────────────────
 
 static func update(p_node: Node3D, p_building: Dictionary, p_selected: bool, p_time: float) -> void:
-	var ring := p_node.get_node_or_null("SelectRing") as MeshInstance3D
-	if ring != null:
-		ring.visible = p_selected
+	var sel := p_node.get_node_or_null("SelectFootprint") as Node3D
+	if sel != null:
+		sel.visible = p_selected
 	var is_dmg := bool(p_building.get("damaged", false))
 	var dmg := p_node.get_node_or_null("DamageBeacon") as MeshInstance3D
 	if dmg != null:
@@ -421,13 +501,26 @@ static func update(p_node: Node3D, p_building: Dictionary, p_selected: bool, p_t
 		spin.rotation.y = p_time * 0.38
 
 
+static func set_ghost_valid(p_node: Node3D, p_valid: bool) -> void:
+	if p_node == null:
+		return
+	var em: Variant = p_node.get_meta("ghost_edge_mat", null)
+	var fm: Variant = p_node.get_meta("ghost_fill_mat", null)
+	if em is StandardMaterial3D:
+		(em as StandardMaterial3D).albedo_color = Color(0.24, 0.96, 0.58, 0.96) if p_valid else Color(1.0, 0.28, 0.24, 0.96)
+	if fm is StandardMaterial3D:
+		(fm as StandardMaterial3D).albedo_color = Color(0.24, 0.96, 0.58, 0.18) if p_valid else Color(1.0, 0.24, 0.22, 0.22)
+
+
 static func set_overlay_halo(p_node: Node3D, p_visible: bool, p_color: Color = Color.CYAN) -> void:
-	var ov := p_node.get_node_or_null("OverlayHalo") as MeshInstance3D
+	var ov := p_node.get_node_or_null("OverlayHalo") as Node3D
 	if ov == null:
 		return
 	ov.visible = p_visible
-	if p_visible and ov.material_override is StandardMaterial3D:
-		(ov.material_override as StandardMaterial3D).albedo_color = Color(p_color.r, p_color.g, p_color.b, 0.92)
+	if p_visible:
+		var em: Variant = ov.get_meta("edge_mat", null)
+		if em is StandardMaterial3D:
+			(em as StandardMaterial3D).albedo_color = Color(p_color.r, p_color.g, p_color.b, 0.94)
 
 
 static func create_deposit_marker(p_kind: int) -> Node3D:
@@ -459,6 +552,9 @@ static func create_moving_unit_marker(p_kind: String, p_is_wreck: bool) -> Node3
 		"comm": col = Color(0.74, 0.48, 0.98)
 		"repair": col = Color(0.28, 0.84, 1.0)
 		"cc_supply": col = Color(0.96, 0.90, 0.58)
+		"explorer": col = Color(1.0, 0.64, 0.22)
+	if p_kind == "explorer":
+		sc = 1.65
 	var body_mat := _make_mat(col, false, 0.25, 0.45, 0.35)
 	var light_mat := _make_mat(Color(1.0, 0.96, 0.82), false, 1.6)
 	# 底盘与车厢
@@ -472,19 +568,23 @@ static func create_moving_unit_marker(p_kind: String, p_is_wreck: bool) -> Node3
 static func _color_for_type(p_type: String) -> Color:
 	match p_type:
 		"command_center": return Color(0.26, 0.78, 0.96)
-		"shelter", "nursery": return Color(0.34, 0.74, 0.52)
+		"shelter", "insulated_shelter", "nursery": return Color(0.34, 0.78, 0.56)
 		"dehydrator", "dehydration_vault": return Color(0.84, 0.64, 0.28)
 		"hub_material": return Color(0.88, 0.62, 0.20)
 		"hub_people": return Color(0.28, 0.80, 0.50)
 		"hub_comm", "wireless_tx", "wireless_rx": return Color(0.68, 0.44, 0.94)
 		"hub_water", "water_pump", "rain_collector", "ice_melter": return Color(0.22, 0.68, 0.94)
-		"hub_power", "hand_generator", "solar_array", "thermal_plant", "fusion_reactor": return Color(0.94, 0.78, 0.24)
-		"hub_thermal", "heater_station": return Color(0.92, 0.38, 0.24)
+		"hub_power", "hand_generator", "solar_array", "coal_chp", "fission_reactor", "fusion_reactor": return Color(0.94, 0.78, 0.24)
+		"hub_thermal", "electric_boiler", "cooling_tower": return Color(0.92, 0.40, 0.24)
 		"exchanger": return Color(0.80, 0.84, 0.90)
-		"farm": return Color(0.26, 0.68, 0.30)
-		"mine_stone", "mine_fuel", "alloy_foundry": return Color(0.62, 0.54, 0.44)
-		"observatory", "mech_lab", "thermo_lab", "nuclear_lab", "supercomputer": return Color(0.38, 0.78, 0.94)
-		"planetary_shield": return Color(0.36, 0.68, 0.98)
+		"expedition_hub": return Color(0.96, 0.62, 0.24)
+		"temp_station": return Color(0.96, 0.48, 0.30)
+		"rad_station": return Color(0.76, 0.92, 0.24)
+		"telescope_basic", "telescope_array", "deep_radar", "balloon_station", "launch_pad": return Color(0.38, 0.84, 1.0)
+		"farm_open", "greenhouse_led", "synth_food_plant": return Color(0.28, 0.74, 0.36)
+		"quarry_stone", "mine_iron", "mine_copper", "mine_silica", "mine_fuel", "mine_rare": return Color(0.66, 0.56, 0.44)
+		"lab_survey", "lab_mech", "lab_thermo", "lab_elec", "lab_nuclear", "supercomputer": return Color(0.42, 0.80, 0.98)
+		"orbital_attenuator": return Color(0.36, 0.68, 0.98)
 		"orbital_engine": return Color(0.28, 0.84, 0.98)
 		"starship_yard": return Color(0.90, 0.72, 0.34)
 	return Color(0.64, 0.72, 0.82)

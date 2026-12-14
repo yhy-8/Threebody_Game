@@ -1,22 +1,26 @@
 class_name CubeSphereMap
 extends RefCounted
-## 第一版 Cube-Sphere 行星级超巨尺度无缝球面网格：
-## 6 面 × 4,224×4,224 格 = 107,053,056 格（逾 1 亿格！）；
-## 每面 33×33 = 1,089 块 128×128 气候区块 → 全球共 6,534 块 128×128 气候区块；
-## 每 3×3 块（9 块 128×128 = 384×384 格）组成 1 个可锁定微操的「操作大区（Region）」，全球共 726 个大区。
-## 每块 128×128 区块基于四波段电磁波频谱（IR / VIS / UV / Xγ，单位 W/m²）独立计算局部温度与电离辐射，
-## 并驱动全球水循环（蒸发 / 结冰 / 天降雨雪）与实时球面动态外观。
+## v2.0 50km 浓缩半径 Cube-Sphere 无缝球面网格：
+## - 基础建造格：1m × 1m（稀疏坐标 + 程序化地形，6 × 72,000 × 72,000 = 311 亿格）；
+## - 气候与矿区勘探块：1,200m × 1,200m，恰好切分为 3×3 = 9 个 400m × 400m 矿藏子格；
+## - 每面 60×60 气候块（72km × 72km），全球共 21,600 块（表面积 31,104 km²，等效半径 R = 49.75 km ≈ 50 km）；
+## - 每 5×5 气候块（6km × 6km）构成 1 个操作大区，全球共 864 个大区；
+## - 21,600 气候块采用 SoA 扁平数组存储，纯电磁频谱（固化大气透过率常数）+ 地形/积雪吸收与热辐射 + 4 邻块大气水平换热；
+## - 内置五级软迷雾信息状态（地貌可见、数据未知 → 人体感知 → 探险快照 → 温度/辐射站定量 → 卫星全球点亮）。
 
 const FACE_COUNT := 6
-const BLOCK_SIZE := 128
-const BLOCKS_PER_REGION_EDGE := 3
-const REGION_SIZE := BLOCK_SIZE * BLOCKS_PER_REGION_EDGE     # 384 格（1 大区 = 9 块 128×128）
-const REGIONS_PER_FACE_EDGE := 11
-const BLOCKS_PER_EDGE := REGIONS_PER_FACE_EDGE * BLOCKS_PER_REGION_EDGE  # 33
-const FACE_SIZE := BLOCKS_PER_EDGE * BLOCK_SIZE              # 4,224 格
-const TOTAL_TILES := FACE_COUNT * FACE_SIZE * FACE_SIZE      # 107,053,056 格
-const TOTAL_BLOCKS := FACE_COUNT * BLOCKS_PER_EDGE * BLOCKS_PER_EDGE     # 6,534 块 128×128
-const TOTAL_REGIONS := FACE_COUNT * REGIONS_PER_FACE_EDGE * REGIONS_PER_FACE_EDGE  # 726 大区
+const SUBCELL_SIZE := 400
+const SUBCELLS_PER_BLOCK_EDGE := 3
+const BLOCK_SIZE := 1200                              # 1,200m × 1,200m 气候与矿区勘探块
+const BLOCKS_PER_REGION_EDGE := 5                     # 5×5 气候块 = 6,000m × 6,000m 操作大区
+const REGION_SIZE := BLOCK_SIZE * BLOCKS_PER_REGION_EDGE  # 6,000m
+const REGIONS_PER_FACE_EDGE := 12                     # 每面 12×12 大区
+const BLOCKS_PER_EDGE := REGIONS_PER_FACE_EDGE * BLOCKS_PER_REGION_EDGE  # 60
+const FACE_SIZE := BLOCKS_PER_EDGE * BLOCK_SIZE       # 72,000m (72 km)
+const TOTAL_TILES := 31104000000                      # 6 × 72,000 × 72,000
+const TOTAL_BLOCKS := FACE_COUNT * BLOCKS_PER_EDGE * BLOCKS_PER_EDGE     # 21,600
+const TOTAL_REGIONS := FACE_COUNT * REGIONS_PER_FACE_EDGE * REGIONS_PER_FACE_EDGE  # 864
+const EQUIV_RADIUS_KM := 49.75
 
 const TERRAIN_OCEAN := 0
 const TERRAIN_RIVER := 1
@@ -25,11 +29,50 @@ const TERRAIN_HIGHLAND := 3
 const TERRAIN_MOUNTAIN := 4
 
 const DEP_NONE := 0
-const DEP_MINERAL := 1  # 石材/金属矿脉
-const DEP_FUEL := 2     # 燃料矿脉
-const DEP_RARE := 3     # 稀土/核矿脉
+const DEP_IRON := 1
+const DEP_COPPER := 2
+const DEP_SILICA := 3
+const DEP_FUEL := 4
+const DEP_RARE := 5
 
+const DEP_ID_TO_KIND := {
+	"iron_ore": DEP_IRON,
+	"copper_ore": DEP_COPPER,
+	"silica_ore": DEP_SILICA,
+	"fuel": DEP_FUEL,
+	"rare_nuclear_ore": DEP_RARE,
+}
+const DEP_KIND_TO_ID := {
+	DEP_IRON: "iron_ore",
+	DEP_COPPER: "copper_ore",
+	DEP_SILICA: "silica_ore",
+	DEP_FUEL: "fuel",
+	DEP_RARE: "rare_nuclear_ore",
+}
+
+# 五级软迷雾信息状态
+const INTEL_UNKNOWN := 0
+const INTEL_HUMAN_QUAL := 1
+const INTEL_EXPLORED_STALE := 2
+const INTEL_MONITORED_TEMP := 3
+const INTEL_MONITORED_FULL := 4
+const INTEL_SATELLITE := 5
+
+# 固化的大气波段透过率常数（当前不做动态大气衰减演化）
+const ATMO_TRANS_IR := 0.78
+const ATMO_TRANS_VIS := 0.84
+const ATMO_TRANS_UV := 0.08
+const ATMO_TRANS_X := 0.004
 const STEFAN_BOLTZMANN := 5.670374419e-8
+
+const WATER_DRY := 0
+const WATER_FROZEN := 1
+const WATER_LIQUID := 2
+
+const WEATHER_CLEAR := 0
+const WEATHER_RAIN := 1
+const WEATHER_SNOW := 2
+const WEATHER_DROUGHT := 3
 
 const FACE_NORMALS: Array[Vector3] = [
 	Vector3(1.0, 0.0, 0.0),
@@ -61,26 +104,58 @@ var _off1 := Vector3.ZERO
 var _off2 := Vector3.ZERO
 var _off3 := Vector3.ZERO
 
-# 按 128×128 气候区块按需惰性缓存地形（每块仅 16 KB，亿级地块内存极轻！）
-var _block_terrain_cache: Dictionary = {}  # block_id -> PackedByteArray(128*128)
+# SoA 21,600 块 1,200m×1,200m 气候与情报数据（高性能扁平数组）
+var blk_dir := PackedVector3Array()
+var blk_lat_deg := PackedFloat32Array()
+var blk_cos_lat := PackedFloat32Array()
+var blk_land_frac := PackedFloat32Array()
+var blk_river_hits := PackedByteArray()
+var blk_albedo := PackedFloat32Array()
+var blk_emissivity := PackedFloat32Array()
+var blk_heat_cap := PackedFloat32Array()
+var blk_temp_c := PackedFloat32Array()
+var blk_temp_scratch := PackedFloat32Array()
+var blk_rad_msv := PackedFloat32Array()
+var blk_em_ir := PackedFloat32Array()
+var blk_em_vis := PackedFloat32Array()
+var blk_em_uv := PackedFloat32Array()
+var blk_em_x := PackedFloat32Array()
+var blk_max_water_m3 := PackedFloat32Array()
+var blk_water_m3 := PackedFloat32Array()
+var blk_ice_m3 := PackedFloat32Array()
+var blk_water_state := PackedByteArray()
+var blk_weather := PackedByteArray()
+var blk_intel_state := PackedByteArray()
+var blk_explored := PackedByteArray()
+var blk_neighbors := PackedInt32Array()  # TOTAL_BLOCKS * 4
 
-# 有限矿藏（稀疏字典：tile_id -> {kind, tons}）与全球矿点集群
-var deposit_tiles: Dictionary = {}
-var deposit_clusters: Array = []
+# 探险快照与历史记录：block_id -> {day, temp_c, rad_msv, water_state, weather}
+var block_snapshots: Dictionary = {}
+# 稀疏 3×3 矿藏子格开采剩余量：subcell_key -> tons（未修改的子格按确定性哈希动态计算）
+var subcell_remaining: Dictionary = {}
+# 首都与全球遥感状态
+var capital_block_id: int = -1
+var satellite_weather_active: bool = false
+var deep_radar_active: bool = false
 
-# 6,534 块 128×128 气候区块 + 726 个大区元数据 + 全球大气水汽池
-var env_blocks: Array = []
+# 864 个 6km×6km 操作大区元数据
 var regions: Array = []
-var atmo_vapor_m3: float = 8500000.0
-var atmo_vapor_cap_m3: float = 36000000.0
+
+# 全球大气水汽池与宏观统计
+var atmo_vapor_m3: float = 14000000.0
+var atmo_vapor_cap_m3: float = 60000000.0
 var global_rain_blocks: int = 0
 var global_snow_blocks: int = 0
 var global_frozen_blocks: int = 0
 var global_dry_blocks: int = 0
+var global_mean_temp_c: float = 15.0
+var global_mean_rad_msv: float = 0.5
 var climate_version: int = 0
+var _climate_step_acc: float = 0.0
+var _last_env_step_ms: float = 0.0
 
 
-# ── Cube-Sphere 解析坐标（O(1) 双向投影与跨面步进） ──────────
+# ── Cube-Sphere 解析坐标（O(1) 双向投影与跨面步进，64 位整型安全） ──
 
 static func tile_id(p_face: int, p_u: int, p_v: int) -> int:
 	return (p_face * FACE_SIZE + p_v) * FACE_SIZE + p_u
@@ -101,6 +176,11 @@ static func block_id_of(p_face: int, p_u: int, p_v: int) -> int:
 	return (p_face * BLOCKS_PER_EDGE + bv) * BLOCKS_PER_EDGE + bu
 
 
+static func block_id_of_tid(p_tid: int) -> int:
+	var c := id_to_tile(p_tid)
+	return block_id_of(c.x, c.y, c.z)
+
+
 static func region_id_of(p_face: int, p_u: int, p_v: int) -> int:
 	var ru := clampi(p_u / REGION_SIZE, 0, REGIONS_PER_FACE_EDGE - 1)
 	var rv := clampi(p_v / REGION_SIZE, 0, REGIONS_PER_FACE_EDGE - 1)
@@ -114,6 +194,11 @@ static func block_coords(p_block_id: int) -> Vector3i:
 	var bv := rem / BLOCKS_PER_EDGE
 	var bu := rem % BLOCKS_PER_EDGE
 	return Vector3i(f, bu, bv)
+
+
+static func block_center_tid(p_block_id: int) -> int:
+	var bc := block_coords(p_block_id)
+	return tile_id(bc.x, bc.y * BLOCK_SIZE + BLOCK_SIZE / 2, bc.z * BLOCK_SIZE + BLOCK_SIZE / 2)
 
 
 static func region_coords(p_region_id: int) -> Vector3i:
@@ -182,131 +267,189 @@ static func neighbors_4(p_tid: int) -> Array[int]:
 	return out
 
 
-static func tile_distance_approx(p_tid_a: int, p_tid_b: int) -> float:
+## 球面两点近似物理距离（单位：m，1 格 = 1m）。
+static func tile_distance_meters(p_tid_a: int, p_tid_b: int) -> float:
 	var ca := id_to_tile(p_tid_a)
 	var cb := id_to_tile(p_tid_b)
 	if ca.x == cb.x:
-		return Vector2(ca.y - cb.y, ca.z - cb.z).length()
+		return Vector2(float(ca.y - cb.y), float(ca.z - cb.z)).length()
 	var da := tile_to_dir(ca.x, ca.y, ca.z)
 	var db := tile_to_dir(cb.x, cb.y, cb.z)
 	var ang := acos(clampf(da.dot(db), -1.0, 1.0))
-	return ang * (float(FACE_SIZE) * 2.0 / PI)
+	return ang * (EQUIV_RADIUS_KM * 1000.0)
 
 
-# ── 确定性星球生成（6,534 块 128×128 + 726 大区） ────────────
+static func tile_distance_approx(p_tid_a: int, p_tid_b: int) -> float:
+	return tile_distance_meters(p_tid_a, p_tid_b)
+
+
+# ── 确定性星球生成（21,600 气候块 + 864 大区） ────────────────
 
 func generate(p_seed: int) -> void:
 	map_seed = p_seed
-	_block_terrain_cache.clear()
-	deposit_tiles.clear()
-	deposit_clusters.clear()
-	env_blocks.clear()
+	block_snapshots.clear()
+	subcell_remaining.clear()
 	regions.clear()
+	capital_block_id = -1
+	satellite_weather_active = false
+	deep_radar_active = false
+	_climate_step_acc = 0.0
 
 	var rng := RandomNumberGenerator.new()
-	rng.seed = hash([p_seed, "cubesphere_6534"])
+	rng.seed = hash([p_seed, "cubesphere_50km_v2"])
 	_off1 = Vector3(rng.randf_range(-10.0, 10.0), rng.randf_range(-10.0, 10.0), rng.randf_range(-10.0, 10.0))
 	_off2 = Vector3(rng.randf_range(-10.0, 10.0), rng.randf_range(-10.0, 10.0), rng.randf_range(-10.0, 10.0))
 	_off3 = Vector3(rng.randf_range(-10.0, 10.0), rng.randf_range(-10.0, 10.0), rng.randf_range(-10.0, 10.0))
 
-	_init_env_blocks_and_regions()
-	_generate_deposits(rng)
+	_init_soa_blocks_and_regions()
 	climate_version += 1
 
 
 func _sample_height_river(p_d: Vector3) -> Vector2:
-	var a := sin(p_d.x * 2.5 + _off1.x) * cos(p_d.y * 2.2 + _off1.y) + sin(p_d.z * 2.8 + _off1.z) * 0.72
-	var b := sin(p_d.x * 5.6 - p_d.z * 4.2 + _off2.x) * cos(p_d.y * 5.0 + _off2.y) * 0.40
-	var c := cos((p_d.x + p_d.y) * 11.2 + _off2.z) * sin((p_d.z - p_d.x) * 9.8) * 0.14
-	var h := (a + b + c) * 0.46 + 0.10
-	var rv := sin(p_d.x * 3.1 + p_d.z * 2.7 + _off3.x) * 0.55 + cos(p_d.y * 3.4 - p_d.x * 2.5 + _off3.y) * 0.45
+	# 多倍频大陆架 + 山脊分形 + 自然蜿蜒河谷
+	var a := sin(p_d.x * 2.4 + _off1.x) * cos(p_d.y * 2.1 + _off1.y) + sin(p_d.z * 2.7 + _off1.z) * 0.74
+	var b := sin(p_d.x * 5.4 - p_d.z * 4.1 + _off2.x) * cos(p_d.y * 4.9 + _off2.y) * 0.42
+	var ridge := 1.0 - absf(sin((p_d.x * 3.8 + p_d.y * 2.6) + _off3.x) * cos((p_d.z * 3.5 - p_d.x * 2.1) + _off3.y))
+	var c := cos((p_d.x + p_d.y) * 11.4 + _off2.z) * sin((p_d.z - p_d.x) * 10.2) * 0.14
+	var d_fine := sin(p_d.x * 23.0 + p_d.z * 19.0 + _off1.z) * cos(p_d.y * 21.0 - _off2.x) * 0.055
+	var h := (a + b + c + d_fine) * 0.42 + (ridge - 0.55) * 0.24 + 0.08
+	var warp := sin(p_d.x * 6.2 + p_d.y * 5.4 + _off3.z) * 0.16
+	var rv := sin(p_d.x * 3.2 + p_d.z * 2.9 + _off3.x + warp) * 0.56 + cos(p_d.y * 3.6 - p_d.x * 2.6 + _off3.y - warp) * 0.44
 	return Vector2(h, rv)
 
 
 func _sample_terrain_at_dir(p_d: Vector3) -> int:
 	var hr := _sample_height_river(p_d)
 	var h := hr.x
-	if h < -0.14:
+	if h < -0.11:
 		return TERRAIN_OCEAN
-	if h > 0.56:
+	if h > 0.54:
 		return TERRAIN_MOUNTAIN
-	if absf(hr.y) < 0.028 and h < 0.44:
+	if absf(hr.y) < 0.018 and h < 0.40:
 		return TERRAIN_RIVER
-	if h > 0.28:
+	if h > 0.27:
 		return TERRAIN_HIGHLAND
 	return TERRAIN_PLAIN
 
 
-func _ensure_block_terrain(p_block_id: int) -> PackedByteArray:
-	if _block_terrain_cache.has(p_block_id):
-		return _block_terrain_cache[p_block_id]
-	var bc := block_coords(p_block_id)
-	var f := bc.x
-	var u0 := bc.y * BLOCK_SIZE
-	var v0 := bc.z * BLOCK_SIZE
-	var arr := PackedByteArray()
-	arr.resize(BLOCK_SIZE * BLOCK_SIZE)
-	var fn := FACE_NORMALS[f]
-	var fr := FACE_RIGHTS[f]
-	var fu := FACE_UPS[f]
-	var inv_fs := 2.0 / float(FACE_SIZE)
-	for lv in BLOCK_SIZE:
-		var sv := (float(v0 + lv) + 0.5) * inv_fs - 1.0
-		var row_base := lv * BLOCK_SIZE
-		var base_vec := fn + fu * sv
-		for lu in BLOCK_SIZE:
-			var su := (float(u0 + lu) + 0.5) * inv_fs - 1.0
-			var d := (base_vec + fr * su).normalized()
-			arr[row_base + lu] = _sample_terrain_at_dir(d)
-	_block_terrain_cache[p_block_id] = arr
-	return arr
+func _init_soa_blocks_and_regions() -> void:
+	atmo_vapor_m3 = 14000000.0
+	blk_dir.resize(TOTAL_BLOCKS)
+	blk_lat_deg.resize(TOTAL_BLOCKS)
+	blk_cos_lat.resize(TOTAL_BLOCKS)
+	blk_land_frac.resize(TOTAL_BLOCKS)
+	blk_river_hits.resize(TOTAL_BLOCKS)
+	blk_albedo.resize(TOTAL_BLOCKS)
+	blk_emissivity.resize(TOTAL_BLOCKS)
+	blk_heat_cap.resize(TOTAL_BLOCKS)
+	blk_temp_c.resize(TOTAL_BLOCKS)
+	blk_temp_scratch.resize(TOTAL_BLOCKS)
+	blk_rad_msv.resize(TOTAL_BLOCKS)
+	blk_em_ir.resize(TOTAL_BLOCKS)
+	blk_em_vis.resize(TOTAL_BLOCKS)
+	blk_em_uv.resize(TOTAL_BLOCKS)
+	blk_em_x.resize(TOTAL_BLOCKS)
+	blk_max_water_m3.resize(TOTAL_BLOCKS)
+	blk_water_m3.resize(TOTAL_BLOCKS)
+	blk_ice_m3.resize(TOTAL_BLOCKS)
+	blk_water_state.resize(TOTAL_BLOCKS)
+	blk_weather.resize(TOTAL_BLOCKS)
+	blk_intel_state.resize(TOTAL_BLOCKS)
+	blk_explored.resize(TOTAL_BLOCKS)
+	blk_neighbors.resize(TOTAL_BLOCKS * 4)
 
-
-func _init_env_blocks_and_regions() -> void:
-	atmo_vapor_m3 = 8500000.0
+	var inv_bpe := 2.0 / float(BLOCKS_PER_EDGE)
+	var idx := 0
 	for f in FACE_COUNT:
+		var fn := FACE_NORMALS[f]
+		var fr := FACE_RIGHTS[f]
+		var fu := FACE_UPS[f]
 		for bv in BLOCKS_PER_EDGE:
+			var sv := (float(bv) + 0.5) * inv_bpe - 1.0
+			var row_v := fn + fu * sv
 			for bu in BLOCKS_PER_EDGE:
-				var cu := bu * BLOCK_SIZE + BLOCK_SIZE / 2
-				var cv := bv * BLOCK_SIZE + BLOCK_SIZE / 2
-				var d := tile_to_dir(f, cu, cv)
-				var lat_deg := absf(rad_to_deg(asin(clampf(d.y, -1.0, 1.0))))
-				# 在每块 128×128 内采样 2×2 网格极速估计河道与陆地占比及反照率
+				var su := (float(bu) + 0.5) * inv_bpe - 1.0
+				var d := (row_v + fr * su).normalized()
+				var lat_rad := asin(clampf(d.y, -1.0, 1.0))
+				var lat_deg := absf(rad_to_deg(lat_rad))
+				var c_lat := cos(lat_rad)
+
+				# 采样该 1,200m 气候块的地貌、河道与基础反照率/发射率/热容
 				var river_hits := 0
 				var ocean_hits := 0
+				var mountain_hits := 0
 				for sy in 2:
 					for sx in 2:
-						var t := _sample_terrain_at_dir(tile_to_dir(f, bu * BLOCK_SIZE + sx * 64 + 32, bv * BLOCK_SIZE + sy * 64 + 32))
+						var sub_su := (float(bu) + 0.25 + 0.5 * float(sx)) * inv_bpe - 1.0
+						var sub_sv := (float(bv) + 0.25 + 0.5 * float(sy)) * inv_bpe - 1.0
+						var sd := (fn + fr * sub_su + fu * sub_sv).normalized()
+						var t := _sample_terrain_at_dir(sd)
 						if t == TERRAIN_RIVER:
 							river_hits += 1
 						elif t == TERRAIN_OCEAN:
 							ocean_hits += 1
+						elif t == TERRAIN_MOUNTAIN:
+							mountain_hits += 1
 				var land_frac := 1.0 - float(ocean_hits) * 0.25
-				var base_albedo := lerpf(0.08, 0.26, land_frac)
-				var max_water := float(maxi(8, river_hits * 24 + ocean_hits * 6)) * 280.0
-				env_blocks.append({
-					"id": env_blocks.size(),
-					"face": f,
-					"bu": bu,
-					"bv": bv,
-					"dir": d,
-					"lat_deg": lat_deg,
-					"land_frac": land_frac,
-					"river_hits": river_hits,
-					"albedo": base_albedo,
-					"temp_c": 18.0 - (lat_deg / 90.0) * 20.0,
-					"rad_msv": 0.35,
-					"em_ir_wm2": 450.0,
-					"em_vis_wm2": 520.0,
-					"em_uv_wm2": 65.0,
-					"em_xray_wm2": 0.02,
-					"thermal_offset_c": 0.0,
-					"max_water_m3": max_water,
-					"surface_water_m3": max_water * 0.72,
-					"ice_m3": 0.0,
-					"water_state": "liquid" if (river_hits > 0 or land_frac < 0.95) else "dry",
-					"weather": "clear",
-				})
+				var base_albedo := lerpf(0.08, 0.24 + float(mountain_hits) * 0.03, land_frac)
+				var base_emiss := lerpf(0.96, 0.91, land_frac)
+				var h_cap := lerpf(320.0, 95.0, land_frac)  # 海洋热容远大于陆地
+				var init_t := 26.0 * c_lat - 14.0 * (1.0 - c_lat)
+				var max_w := float(maxi(10, river_hits * 28 + ocean_hits * 8)) * 320.0
+
+				blk_dir[idx] = d
+				blk_lat_deg[idx] = lat_deg
+				blk_cos_lat[idx] = c_lat
+				blk_land_frac[idx] = land_frac
+				blk_river_hits[idx] = river_hits
+				blk_albedo[idx] = base_albedo
+				blk_emissivity[idx] = base_emiss
+				blk_heat_cap[idx] = h_cap
+				blk_temp_c[idx] = init_t
+				blk_temp_scratch[idx] = init_t
+				blk_rad_msv[idx] = 0.45
+				blk_em_ir[idx] = 320.0 * maxf(0.15, c_lat)
+				blk_em_vis[idx] = 360.0 * maxf(0.15, c_lat)
+				blk_em_uv[idx] = 2.0 * maxf(0.15, c_lat)
+				blk_em_x[idx] = 0.001
+				blk_max_water_m3[idx] = max_w
+				if init_t < -1.0:
+					blk_water_m3[idx] = 0.0
+					blk_ice_m3[idx] = max_w * 0.65
+					blk_water_state[idx] = WATER_FROZEN
+				else:
+					blk_water_m3[idx] = max_w * 0.72
+					blk_ice_m3[idx] = 0.0
+					blk_water_state[idx] = WATER_LIQUID if (river_hits > 0 or land_frac < 0.95) else WATER_DRY
+				blk_weather[idx] = WEATHER_CLEAR
+				blk_intel_state[idx] = INTEL_UNKNOWN
+				blk_explored[idx] = 0
+
+				# 预计算 4 邻气候块索引（支持无缝跨面大气水平换热）
+				var nb_base := idx * 4
+				var b_u_center := bu * BLOCK_SIZE + BLOCK_SIZE / 2
+				var b_v_center := bv * BLOCK_SIZE + BLOCK_SIZE / 2
+				if bu + 1 < BLOCKS_PER_EDGE:
+					blk_neighbors[nb_base] = idx + 1
+				else:
+					var tc := step_neighbor(f, b_u_center, b_v_center, BLOCK_SIZE, 0)
+					blk_neighbors[nb_base] = block_id_of(tc.x, tc.y, tc.z)
+				if bu - 1 >= 0:
+					blk_neighbors[nb_base + 1] = idx - 1
+				else:
+					var tc := step_neighbor(f, b_u_center, b_v_center, -BLOCK_SIZE, 0)
+					blk_neighbors[nb_base + 1] = block_id_of(tc.x, tc.y, tc.z)
+				if bv + 1 < BLOCKS_PER_EDGE:
+					blk_neighbors[nb_base + 2] = idx + BLOCKS_PER_EDGE
+				else:
+					var tc := step_neighbor(f, b_u_center, b_v_center, 0, BLOCK_SIZE)
+					blk_neighbors[nb_base + 2] = block_id_of(tc.x, tc.y, tc.z)
+				if bv - 1 >= 0:
+					blk_neighbors[nb_base + 3] = idx - BLOCKS_PER_EDGE
+				else:
+					var tc := step_neighbor(f, b_u_center, b_v_center, 0, -BLOCK_SIZE)
+					blk_neighbors[nb_base + 3] = block_id_of(tc.x, tc.y, tc.z)
+				idx += 1
 
 	var face_names := ["东半球(+X)", "西半球(-X)", "北极冠(+Y)", "南极冠(-Y)", "主子午(+Z)", "背子午(-Z)"]
 	for f in FACE_COUNT:
@@ -321,201 +464,391 @@ func _init_env_blocks_and_regions() -> void:
 				for dbv in BLOCKS_PER_REGION_EDGE:
 					for dbu in BLOCKS_PER_REGION_EDGE:
 						var bid := (f * BLOCKS_PER_EDGE + rv * BLOCKS_PER_REGION_EDGE + dbv) * BLOCKS_PER_EDGE + ru * BLOCKS_PER_REGION_EDGE + dbu
-						land_sum += float(env_blocks[bid]["land_frac"])
-						river_sum += int(env_blocks[bid]["river_hits"])
+						land_sum += blk_land_frac[bid]
+						river_sum += int(blk_river_hits[bid])
 				regions.append({
 					"id": rid,
-					"name": "%s-%d%d区" % [face_names[f], ru + 1, rv + 1],
+					"name": "%s-%d%d大区" % [face_names[f], ru + 1, rv + 1],
 					"face": f,
 					"ru": ru,
 					"rv": rv,
 					"u0": u0,
 					"v0": v0,
 					"dir": cd,
-					"land_frac": land_sum / 9.0,
+					"land_frac": land_sum / float(BLOCKS_PER_REGION_EDGE * BLOCKS_PER_REGION_EDGE),
 					"river_hits": river_sum,
 				})
 
 
-func _generate_deposits(p_rng: RandomNumberGenerator) -> void:
-	var targets := [
-		{"kind": DEP_MINERAL, "count": 460, "min_tons": 4800.0, "max_tons": 12000.0, "radius": 3},
-		{"kind": DEP_FUEL, "count": 320, "min_tons": 3400.0, "max_tons": 8800.0, "radius": 3},
-		{"kind": DEP_RARE, "count": 180, "min_tons": 2200.0, "max_tons": 6200.0, "radius": 2},
-	]
-	for cfg in targets:
-		var kind := int(cfg["kind"])
-		var wanted := int(cfg["count"])
-		var placed := 0
-		var tries := 0
-		while placed < wanted and tries < wanted * 10:
-			tries += 1
-			var f := p_rng.randi_range(0, FACE_COUNT - 1)
-			var u := p_rng.randi_range(6, FACE_SIZE - 7)
-			var v := p_rng.randi_range(6, FACE_SIZE - 7)
-			var t := _sample_terrain_at_dir(tile_to_dir(f, u, v))
-			if t != TERRAIN_PLAIN and t != TERRAIN_HIGHLAND:
-				continue
-			var tid := tile_id(f, u, v)
-			if deposit_tiles.has(tid):
-				continue
-			var tons := p_rng.randf_range(float(cfg["min_tons"]), float(cfg["max_tons"]))
-			var r := int(cfg["radius"])
-			for dv in range(-r, r + 1):
-				for du in range(-r, r + 1):
-					var nu := u + du
-					var nv := v + dv
-					if nu >= 0 and nu < FACE_SIZE and nv >= 0 and nv < FACE_SIZE:
-						var ntid := tile_id(f, nu, nv)
-						deposit_tiles[ntid] = {"kind": kind, "tons": tons}
-			deposit_clusters.append({
-				"tile_id": tid,
-				"region_id": region_id_of(f, u, v),
-				"face": f,
-				"u": u,
-				"v": v,
-				"kind": kind,
-				"initial_tons": tons,
-				"dir": tile_to_dir(f, u, v),
-			})
-			placed += 1
+# ── 3×3 矿藏子格（400m×400m）确定性生成与有限开采 ────────────
+
+static func subcell_key(p_block_id: int, p_su: int, p_sv: int) -> int:
+	return (p_block_id * 3 + clampi(p_sv, 0, 2)) * 3 + clampi(p_su, 0, 2)
 
 
-# ── 6,534 块 128×128 电磁波频谱计算（EM 频谱 → 温度 + 辐射）与水循环 ──
+func get_subcell_at_tile(p_face: int, p_u: int, p_v: int) -> Dictionary:
+	var bid := block_id_of(p_face, p_u, p_v)
+	var su := clampi((p_u % BLOCK_SIZE) / SUBCELL_SIZE, 0, 2)
+	var sv := clampi((p_v % BLOCK_SIZE) / SUBCELL_SIZE, 0, 2)
+	return get_block_subcell(bid, su, sv)
 
-func step_environment(p_dt_days: float, p_sky_climate: Dictionary, p_block_thermal_c: Dictionary = {},
-		p_em_sources: Array = [], p_shield_strength: float = 0.0) -> void:
-	var global_temp := float(p_sky_climate.get("temperature", 18.0))
-	var global_rad := float(p_sky_climate.get("radiation", 0.5))
-	var global_light := clampf(float(p_sky_climate.get("light", 1.0)), 0.0, 4.0)
+
+func get_block_subcell(p_block_id: int, p_su: int, p_sv: int) -> Dictionary:
+	var sk := subcell_key(p_block_id, p_su, p_sv)
+	var kind := _deterministic_subcell_kind(p_block_id, p_su, p_sv)
+	var init_tons := _deterministic_subcell_tons(p_block_id, p_su, p_sv, kind)
+	var rem := float(subcell_remaining.get(sk, init_tons))
+	var hidden := (kind == DEP_RARE and not deep_radar_active)
+	return {
+		"key": sk,
+		"block_id": p_block_id,
+		"su": p_su,
+		"sv": p_sv,
+		"kind": DEP_NONE if hidden else kind,
+		"raw_kind": kind,
+		"resource_id": "" if (hidden or kind == DEP_NONE) else str(DEP_KIND_TO_ID.get(kind, "")),
+		"tons": 0.0 if hidden else rem,
+		"initial_tons": init_tons,
+		"hidden_deep": hidden,
+	}
+
+
+func get_block_mineral_grid(p_block_id: int) -> Array:
+	var out: Array = []
+	for sv in 3:
+		for su in 3:
+			out.append(get_block_subcell(p_block_id, su, sv))
+	return out
+
+
+func _deterministic_subcell_kind(p_block_id: int, p_su: int, p_sv: int) -> int:
+	# 首都所在 1,200m 块保证具备铁、燃料、铜、硅砂四大基础前中期矿藏子格（确保无作弊冷启动绝不卡死）
+	if p_block_id == capital_block_id:
+		var idx := p_sv * 3 + p_su
+		match idx:
+			0: return DEP_IRON
+			1: return DEP_FUEL
+			2: return DEP_COPPER
+			3: return DEP_SILICA
+			4: return DEP_IRON
+			5: return DEP_FUEL
+			6: return DEP_COPPER
+			7: return DEP_SILICA
+			8: return DEP_RARE
+	if p_block_id < 0 or p_block_id >= TOTAL_BLOCKS or blk_land_frac[p_block_id] < 0.25:
+		return DEP_NONE
+	var h := absi(hash([map_seed, p_block_id, p_su, p_sv, "ore3x3"])) % 100
+	if h < 26:
+		return DEP_NONE
+	elif h < 48:
+		return DEP_IRON
+	elif h < 65:
+		return DEP_FUEL
+	elif h < 80:
+		return DEP_COPPER
+	elif h < 92:
+		return DEP_SILICA
+	else:
+		return DEP_RARE
+
+
+func _deterministic_subcell_tons(p_block_id: int, p_su: int, p_sv: int, p_kind: int) -> float:
+	if p_kind == DEP_NONE:
+		return 0.0
+	var h := absi(hash([map_seed, p_block_id, p_su, p_sv, "tons"])) % 1000
+	var f := float(h) / 1000.0
+	match p_kind:
+		DEP_IRON: return lerpf(5500.0, 14000.0, f)
+		DEP_FUEL: return lerpf(4500.0, 12000.0, f)
+		DEP_COPPER: return lerpf(4200.0, 11000.0, f)
+		DEP_SILICA: return lerpf(4800.0, 12500.0, f)
+		DEP_RARE: return lerpf(2800.0, 8200.0, f)
+	return 0.0
+
+
+func get_rect_deposit_kind(p_face: int, p_u: int, p_v: int, p_size: int) -> int:
+	var cu := clampi(p_u + p_size / 2, 0, FACE_SIZE - 1)
+	var cv := clampi(p_v + p_size / 2, 0, FACE_SIZE - 1)
+	var sc := get_subcell_at_tile(p_face, cu, cv)
+	if float(sc["tons"]) <= 0.01:
+		return DEP_NONE
+	return int(sc["kind"])
+
+
+func get_rect_deposit_remaining(p_face: int, p_u: int, p_v: int, p_size: int, p_kind: int) -> float:
+	var cu := clampi(p_u + p_size / 2, 0, FACE_SIZE - 1)
+	var cv := clampi(p_v + p_size / 2, 0, FACE_SIZE - 1)
+	var sc := get_subcell_at_tile(p_face, cu, cv)
+	if int(sc["kind"]) != p_kind:
+		return 0.0
+	return float(sc["tons"])
+
+
+func extract_deposit(p_face: int, p_u: int, p_v: int, p_size: int, p_kind: int, p_amount: float) -> float:
+	var cu := clampi(p_u + p_size / 2, 0, FACE_SIZE - 1)
+	var cv := clampi(p_v + p_size / 2, 0, FACE_SIZE - 1)
+	var sc := get_subcell_at_tile(p_face, cu, cv)
+	if int(sc["kind"]) != p_kind:
+		return 0.0
+	var rem := float(sc["tons"])
+	if rem <= 0.0:
+		return 0.0
+	var take := minf(rem, p_amount)
+	subcell_remaining[int(sc["key"])] = rem - take
+	return take
+
+
+# ── 五级软迷雾信息状态管理 ────────────────────────────────
+
+func mark_capital_block(p_block_id: int) -> void:
+	capital_block_id = p_block_id
+	if p_block_id >= 0 and p_block_id < TOTAL_BLOCKS:
+		blk_explored[p_block_id] = 1
+		if blk_intel_state[p_block_id] < INTEL_HUMAN_QUAL:
+			blk_intel_state[p_block_id] = INTEL_HUMAN_QUAL
+
+
+func mark_block_explored(p_block_id: int, p_day: float) -> Dictionary:
+	if p_block_id < 0 or p_block_id >= TOTAL_BLOCKS:
+		return {}
+	blk_explored[p_block_id] = 1
+	if blk_intel_state[p_block_id] < INTEL_EXPLORED_STALE:
+		blk_intel_state[p_block_id] = INTEL_EXPLORED_STALE
+	var snap := {
+		"day": p_day,
+		"temp_c": blk_temp_c[p_block_id],
+		"rad_msv": blk_rad_msv[p_block_id],
+		"water_state": water_state_name(blk_water_state[p_block_id]),
+		"weather": weather_name(blk_weather[p_block_id]),
+	}
+	block_snapshots[p_block_id] = snap
+	climate_version += 1
+	return snap
+
+
+func refresh_intel_states(p_human_blocks: Dictionary, p_temp_blocks: Dictionary, p_rad_blocks: Dictionary) -> void:
+	for i in TOTAL_BLOCKS:
+		if satellite_weather_active:
+			blk_intel_state[i] = INTEL_SATELLITE
+			continue
+		var has_t := p_temp_blocks.has(i)
+		var has_r := p_rad_blocks.has(i)
+		if has_t and has_r:
+			blk_intel_state[i] = INTEL_MONITORED_FULL
+		elif has_t:
+			blk_intel_state[i] = INTEL_MONITORED_TEMP
+		elif has_r:
+			blk_intel_state[i] = INTEL_MONITORED_FULL
+		elif blk_explored[i] != 0:
+			blk_intel_state[i] = INTEL_EXPLORED_STALE
+		elif i == capital_block_id or p_human_blocks.has(i):
+			blk_intel_state[i] = INTEL_HUMAN_QUAL
+		else:
+			blk_intel_state[i] = INTEL_UNKNOWN
+
+
+func is_block_explored(p_block_id: int) -> bool:
+	if satellite_weather_active:
+		return true
+	return p_block_id >= 0 and p_block_id < TOTAL_BLOCKS and blk_explored[p_block_id] != 0
+
+
+func has_quantitative_temp(p_block_id: int) -> bool:
+	if p_block_id < 0 or p_block_id >= TOTAL_BLOCKS:
+		return false
+	var st := blk_intel_state[p_block_id]
+	return st == INTEL_MONITORED_TEMP or st == INTEL_MONITORED_FULL or st == INTEL_SATELLITE
+
+
+func has_quantitative_rad(p_block_id: int) -> bool:
+	if p_block_id < 0 or p_block_id >= TOTAL_BLOCKS:
+		return false
+	var st := blk_intel_state[p_block_id]
+	return st == INTEL_MONITORED_FULL or st == INTEL_SATELLITE
+
+
+func qualitative_temp_label(p_temp_c: float) -> String:
+	if p_temp_c < -25.0:
+		return "刺骨严寒（极危）"
+	elif p_temp_c < 0.0:
+		return "天寒结冰"
+	elif p_temp_c < 10.0:
+		return "微寒偏凉"
+	elif p_temp_c <= 32.0:
+		return "温和宜人"
+	elif p_temp_c <= 52.0:
+		return "酷热灼人"
+	return "滚烫炼狱（极危）"
+
+
+# ── 21,600 块纯电磁波频谱气候求解（零 global_temp 混合！） ─────────
+
+func step_environment(p_dt_days: float, p_sky_climate: Dictionary, _p_unused_thermal: Dictionary = {},
+		p_em_sources: Array = [], p_attenuator_strength: float = 0.0) -> void:
+	_climate_step_acc += p_dt_days
+	if _climate_step_acc < 0.12 and climate_version > 1:
+		return
+	var dt := _climate_step_acc
+	_climate_step_acc = 0.0
+
+	var t0_usec := Time.get_ticks_usec()
 	var nova_flux := float(p_sky_climate.get("nova_flux", 0.0))
 	var nova_rad := float(p_sky_climate.get("nova_rad", 0.0))
+	var atten := 1.0 - 0.80 * clampf(p_attenuator_strength, 0.0, 1.0)
+	var vapor_ratio := clampf(atmo_vapor_m3 / maxf(1.0, atmo_vapor_cap_m3), 0.0, 1.0)
+	var greenhouse := 1.56 + vapor_ratio * 0.28
+	var inv_gh := 1.0 / greenhouse
+
+	# 预提取恒星频谱源为局部变量，消除内层字典查找开销
+	var src_count := p_em_sources.size()
+	var src_dirs := PackedVector3Array()
+	var src_ir := PackedFloat32Array()
+	var src_vis := PackedFloat32Array()
+	var src_uv := PackedFloat32Array()
+	var src_x := PackedFloat32Array()
+	src_dirs.resize(src_count)
+	src_ir.resize(src_count)
+	src_vis.resize(src_count)
+	src_uv.resize(src_count)
+	src_x.resize(src_count)
+	for s in src_count:
+		var src: Dictionary = p_em_sources[s]
+		var fl := float(src["flux_wm2"])
+		src_dirs[s] = src["dir"]
+		src_ir[s] = fl * float(src["ir_frac"]) * ATMO_TRANS_IR
+		src_vis[s] = fl * float(src["vis_frac"]) * ATMO_TRANS_VIS
+		src_uv[s] = fl * float(src["uv_frac"]) * ATMO_TRANS_UV
+		src_x[s] = fl * float(src["x_frac"]) * ATMO_TRANS_X
+
+	# 拷贝当前温度以做对称 4 邻块水平大气热输运
+	for i in TOTAL_BLOCKS:
+		blk_temp_scratch[i] = blk_temp_c[i]
 
 	global_rain_blocks = 0
 	global_snow_blocks = 0
 	global_frozen_blocks = 0
 	global_dry_blocks = 0
+	var temp_sum := 0.0
+	var rad_sum := 0.0
+	var dt_eff := minf(dt, 4.0)
+	var adv_k := 3.6  # W/(m²·K) 邻块大气环流水平换热系数
 
-	var vapor_ratio := clampf(atmo_vapor_m3 / maxf(1.0, atmo_vapor_cap_m3), 0.0, 1.0)
-	var thermal_alpha := clampf(p_dt_days / 2.2, 0.05, 0.45)
-	var shield_att := 1.0 - 0.88 * clampf(p_shield_strength, 0.0, 1.0)
-
-	for i in env_blocks.size():
-		var blk: Dictionary = env_blocks[i]
-		var n_dir: Vector3 = blk["dir"]
-		var lat_deg := float(blk["lat_deg"])
-		var sw := float(blk["surface_water_m3"])
-		var ice := float(blk["ice_m3"])
-		var max_w := float(blk["max_water_m3"])
+	for i in TOTAL_BLOCKS:
+		var n_dir := blk_dir[i]
+		var c_lat := blk_cos_lat[i]
+		var sw := blk_water_m3[i]
+		var ice := blk_ice_m3[i]
+		var max_w := blk_max_water_m3[i]
 		var ice_frac := clampf(ice / maxf(1.0, max_w), 0.0, 1.0)
-		# 冰雪高反照率（冰-反照率真实正反馈！）
-		var eff_albedo := lerpf(float(blk["albedo"]), 0.72, ice_frac * 0.75)
 
-		# 1. 计算该 32×32 区块接收到的真实四波段电磁波通量（W/m²）：IR / VIS / UV / Xγ
+		# 1. 地形/冰雪差异化吸收（反照率）与自身热发射率
+		var eff_albedo := lerpf(blk_albedo[i], 0.72, ice_frac * 0.78)
+		var eff_emiss := lerpf(blk_emissivity[i], 0.97, ice_frac * 0.6)
+
+		# 2. 纯电磁频谱接收（固化大气常数透过率，零全局单点温度混合）
 		var e_ir := 0.0
 		var e_vis := 0.0
 		var e_uv := 0.0
 		var e_x := 0.0
-		if not p_em_sources.is_empty():
-			for src in p_em_sources:
-				var sdir: Vector3 = src["dir"]
-				var cos_z := maxf(0.0, n_dir.dot(sdir))
-				# 考虑大气散射与自转昼夜平滑（半日均值 + 实时入射混合，避免步长抖动）
-				var insol := 0.25 * cos(deg_to_rad(lat_deg)) + 0.55 * cos_z
-				var flux_wm2 := float(src["flux_wm2"]) * insol
-				e_ir += flux_wm2 * float(src["ir_frac"])
-				e_vis += flux_wm2 * float(src["vis_frac"])
-				e_uv += flux_wm2 * float(src["uv_frac"])
-				e_x += flux_wm2 * float(src["x_frac"])
-			if nova_flux > 0.001:
-				e_uv += nova_flux * 380.0
-				e_x += nova_rad * 18.0
-		else:
-			var lat_cos := maxf(0.15, cos(deg_to_rad(lat_deg)))
-			var tot_wm2 := 1361.0 * maxf(0.05, global_light) * (0.35 + 0.65 * lat_cos)
-			e_ir = tot_wm2 * 0.48
-			e_vis = tot_wm2 * 0.43
-			e_uv = tot_wm2 * 0.089
-			e_x = maxf(0.01, global_rad * 0.8)
+		for s in src_count:
+			var cos_z := maxf(0.0, n_dir.dot(src_dirs[s]))
+			# 30h 自转日均平滑 + 瞬时昼夜入射混合，保证极高倍速不抖动且保持真实纬向/昼夜梯度
+			var insol := 0.24 * c_lat + 0.14 * cos_z
+			e_ir += src_ir[s] * insol
+			e_vis += src_vis[s] * insol
+			e_uv += src_uv[s] * insol
+			e_x += src_x[s] * insol
+		if nova_flux > 0.001:
+			e_ir += nova_flux * 220.0 * ATMO_TRANS_IR
+			e_vis += nova_flux * 300.0 * ATMO_TRANS_VIS
+			e_uv += nova_flux * 380.0 * ATMO_TRANS_UV
+			e_x += nova_rad * 18.0 * ATMO_TRANS_X
 
-		blk["em_ir_wm2"] = e_ir
-		blk["em_vis_wm2"] = e_vis
-		blk["em_uv_wm2"] = e_uv
-		blk["em_xray_wm2"] = e_x
+		blk_em_ir[i] = e_ir
+		blk_em_vis[i] = e_vis
+		blk_em_uv[i] = e_uv
+		blk_em_x[i] = e_x
 
-		# 2. 由吸收电磁波频谱计算局部平衡温度（大气温室 + 环流热输运 + 调温网补偿）
-		var absorbed_wm2 := (1.0 - eff_albedo) * (e_ir * 1.05 + e_vis * 0.96 + e_uv * 0.85)
-		var greenhouse := 1.48 + vapor_ratio * 0.24
-		var t_rad_k := pow(maxf(1.0, (absorbed_wm2 * greenhouse) / STEFAN_BOLTZMANN), 0.25)
-		var t_local_eq := (t_rad_k - 273.15) * 0.42 + (global_temp + (1.0 - lat_deg / 54.0) * 10.0) * 0.58
-		var thermal_c := float(p_block_thermal_c.get(i, 0.0))
-		blk["thermal_offset_c"] = thermal_c
-		var prev_temp := float(blk["temp_c"])
-		var local_temp := lerpf(prev_temp, t_local_eq + thermal_c, thermal_alpha)
-		blk["temp_c"] = local_temp
+		# 3. 真实能量平衡：吸收电磁频谱 - 自身热辐射(εσT⁴/温室) + 4 邻块水平大气换热
+		var prev_t := blk_temp_scratch[i]
+		var tk := maxf(45.0, prev_t + 273.15)
+		var t2 := tk * tk
+		var q_abs := (1.0 - eff_albedo) * (e_ir + e_vis + e_uv)
+		var q_emit := eff_emiss * STEFAN_BOLTZMANN * t2 * t2 * inv_gh
+		var nb_base := i * 4
+		var nb_avg := 0.25 * (
+			blk_temp_scratch[blk_neighbors[nb_base]]
+			+ blk_temp_scratch[blk_neighbors[nb_base + 1]]
+			+ blk_temp_scratch[blk_neighbors[nb_base + 2]]
+			+ blk_temp_scratch[blk_neighbors[nb_base + 3]]
+		)
+		var q_adv := adv_k * (nb_avg - prev_t)
+		var d_temp := clampf(((q_abs - q_emit + q_adv) / blk_heat_cap[i]) * dt_eff * 12.0, -28.0, 28.0)
+		var local_temp := clampf(prev_t + d_temp, -210.0, 380.0)
+		blk_temp_c[i] = local_temp
+		temp_sum += local_temp
 
-		# 3. 由高能波段（UV 泄漏 + X/γ 射线）计算局部电离辐射（mSv/h）
-		var polar_factor := 0.85 + 0.35 * (lat_deg / 90.0)
-		var local_rad := maxf(0.04, (e_x * 0.32 + e_uv * 0.0022) * polar_factor * shield_att)
-		blk["rad_msv"] = lerpf(local_rad, maxf(0.04, global_rad * polar_factor), 0.35)
+		# 4. 纯高能电磁频谱电离辐射（UV + Xγ，仅受轨道光学衰减阵列削减）
+		var local_rad := maxf(0.05, (e_x * 280.0 + e_uv * 0.22) * atten)
+		blk_rad_msv[i] = local_rad
+		rad_sum += local_rad
 
-		# 4. 水循环相变：高温蒸发 → 大气水汽池；低温结冰；降温凝结降雨/降雪
-		var weather := "clear"
+		# 5. 自然水循环相变（蒸发入大气池 / 结冰 / 降雨降雪回补）
+		var wx := WEATHER_CLEAR
 		if local_temp > 34.0 and sw > 0.0:
-			var evap := minf(sw, (local_temp - 32.0) * 14.0 * maxf(0.4, (e_vis + e_ir) / 900.0) * p_dt_days)
+			var evap := minf(sw, (local_temp - 32.0) * 12.0 * maxf(0.4, (e_vis + e_ir) / 360.0) * dt_eff)
 			sw -= evap
 			atmo_vapor_m3 = minf(atmo_vapor_cap_m3, atmo_vapor_m3 + evap)
 			if local_temp > 46.0:
-				weather = "drought"
+				wx = WEATHER_DROUGHT
 
 		if local_temp < 0.0 and sw > 0.0:
-			var freeze := minf(sw, (0.5 - local_temp) * 28.0 * p_dt_days)
+			var freeze := minf(sw, (0.5 - local_temp) * 26.0 * dt_eff)
 			sw -= freeze
 			ice += freeze
 		elif local_temp > 1.5 and ice > 0.0:
-			var melt := minf(ice, (local_temp - 1.0) * 24.0 * p_dt_days)
+			var melt := minf(ice, (local_temp - 1.0) * 24.0 * dt_eff)
 			ice -= melt
 			sw = minf(max_w * 1.4, sw + melt)
 
 		if vapor_ratio > 0.16 and local_temp < 30.0:
 			var p_str := (vapor_ratio - 0.14) * clampf((32.0 - local_temp) / 36.0, 0.12, 1.2)
-			var precip := minf(atmo_vapor_m3 * 0.00045, p_str * 260.0 * p_dt_days)
+			var precip := minf(atmo_vapor_m3 * 0.00018, p_str * 180.0 * dt_eff)
 			if precip > 0.8:
 				atmo_vapor_m3 = maxf(0.0, atmo_vapor_m3 - precip)
 				if local_temp >= 0.0:
 					sw = minf(max_w * 1.35, sw + precip)
-					weather = "rain"
+					wx = WEATHER_RAIN
 					global_rain_blocks += 1
 				else:
 					ice = minf(max_w * 1.5, ice + precip)
-					weather = "snow"
+					wx = WEATHER_SNOW
 					global_snow_blocks += 1
 
-		blk["surface_water_m3"] = sw
-		blk["ice_m3"] = ice
-		blk["weather"] = weather
+		blk_water_m3[i] = sw
+		blk_ice_m3[i] = ice
+		blk_weather[i] = wx
 		if sw > 20.0 and local_temp >= -0.5:
-			blk["water_state"] = "liquid"
+			blk_water_state[i] = WATER_LIQUID
 		elif ice > 20.0:
-			blk["water_state"] = "frozen"
+			blk_water_state[i] = WATER_FROZEN
 			global_frozen_blocks += 1
 		else:
-			blk["water_state"] = "dry"
+			blk_water_state[i] = WATER_DRY
 			global_dry_blocks += 1
 
+	global_mean_temp_c = temp_sum / float(TOTAL_BLOCKS)
+	global_mean_rad_msv = rad_sum / float(TOTAL_BLOCKS)
+	_last_env_step_ms = float(Time.get_ticks_usec() - t0_usec) * 0.001
 	climate_version += 1
 
 
-# ── 查询与矿藏消耗 API ─────────────────────────────────
+# ── 查询 API（程序化稀疏地块，O(1) 零内存占用） ──────────────
 
 func get_terrain(p_face: int, p_u: int, p_v: int) -> int:
 	if p_face < 0 or p_face >= FACE_COUNT or p_u < 0 or p_u >= FACE_SIZE or p_v < 0 or p_v >= FACE_SIZE:
 		return TERRAIN_OCEAN
-	var bid := block_id_of(p_face, p_u, p_v)
-	var arr := _ensure_block_terrain(bid)
-	var lu := p_u % BLOCK_SIZE
-	var lv := p_v % BLOCK_SIZE
-	return arr[lv * BLOCK_SIZE + lu]
+	return _sample_terrain_at_dir(tile_to_dir(p_face, p_u, p_v))
 
 
 func is_buildable_tile(p_face: int, p_u: int, p_v: int) -> bool:
@@ -523,78 +856,99 @@ func is_buildable_tile(p_face: int, p_u: int, p_v: int) -> bool:
 	return t == TERRAIN_PLAIN or t == TERRAIN_HIGHLAND
 
 
+## 高效矩形可建检查：支持从 1×1 到 1,000×1,000（按步长采样避免百万次循环）。
 func is_rect_buildable(p_face: int, p_u: int, p_v: int, p_size: int) -> bool:
 	if p_face < 0 or p_face >= FACE_COUNT or p_u < 0 or p_v < 0:
 		return false
 	if p_u + p_size > FACE_SIZE or p_v + p_size > FACE_SIZE:
 		return false
-	for dv in p_size:
-		for du in p_size:
-			if not is_buildable_tile(p_face, p_u + du, p_v + dv):
+	var step := maxi(1, p_size / 8)
+	var v := 0
+	while v < p_size:
+		var u := 0
+		while u < p_size:
+			if not is_buildable_tile(p_face, p_u + u, p_v + v):
 				return false
-	return true
+			u += step
+		if not is_buildable_tile(p_face, p_u + p_size - 1, p_v + v):
+			return false
+		v += step
+	for du in range(0, p_size, step):
+		if not is_buildable_tile(p_face, p_u + du, p_v + p_size - 1):
+			return false
+	return is_buildable_tile(p_face, p_u + p_size - 1, p_v + p_size - 1)
 
 
 func is_rect_adjacent_to_river(p_face: int, p_u: int, p_v: int, p_size: int) -> bool:
-	for du in p_size:
-		var top_nb := step_neighbor(p_face, p_u + du, p_v, 0, -1)
+	# 检查建筑四边及 8m 河岸缓冲带内是否存在液态河道
+	var step := maxi(1, p_size / 6)
+	var pad := 6
+	for du in range(-pad, p_size + pad, step):
+		var top_nb := step_neighbor(p_face, p_u + du, p_v, 0, -pad)
 		if get_terrain(top_nb.x, top_nb.y, top_nb.z) == TERRAIN_RIVER:
 			return true
-		var bot_nb := step_neighbor(p_face, p_u + du, p_v + p_size - 1, 0, 1)
+		var bot_nb := step_neighbor(p_face, p_u + du, p_v + p_size - 1, 0, pad)
 		if get_terrain(bot_nb.x, bot_nb.y, bot_nb.z) == TERRAIN_RIVER:
 			return true
-	for dv in p_size:
-		var left_nb := step_neighbor(p_face, p_u, p_v + dv, -1, 0)
+	for dv in range(-pad, p_size + pad, step):
+		var left_nb := step_neighbor(p_face, p_u, p_v + dv, -pad, 0)
 		if get_terrain(left_nb.x, left_nb.y, left_nb.z) == TERRAIN_RIVER:
 			return true
-		var right_nb := step_neighbor(p_face, p_u + p_size - 1, p_v + dv, 1, 0)
+		var right_nb := step_neighbor(p_face, p_u + p_size - 1, p_v + dv, pad, 0)
 		if get_terrain(right_nb.x, right_nb.y, right_nb.z) == TERRAIN_RIVER:
 			return true
 	return false
 
 
-func get_rect_deposit_kind(p_face: int, p_u: int, p_v: int, p_size: int) -> int:
-	for dv in p_size:
-		for du in p_size:
-			var tid := tile_id(p_face, p_u + du, p_v + dv)
-			if deposit_tiles.has(tid) and float(deposit_tiles[tid]["tons"]) > 0.01:
-				return int(deposit_tiles[tid]["kind"])
-	return DEP_NONE
+static func water_state_name(p_code: int) -> String:
+	if p_code == WATER_LIQUID:
+		return "liquid"
+	elif p_code == WATER_FROZEN:
+		return "frozen"
+	return "dry"
 
 
-func get_rect_deposit_remaining(p_face: int, p_u: int, p_v: int, p_size: int, p_kind: int) -> float:
-	var total := 0.0
-	for dv in p_size:
-		for du in p_size:
-			var tid := tile_id(p_face, p_u + du, p_v + dv)
-			if deposit_tiles.has(tid) and int(deposit_tiles[tid]["kind"]) == p_kind:
-				total += float(deposit_tiles[tid]["tons"])
-	return total
+static func weather_name(p_code: int) -> String:
+	match p_code:
+		WEATHER_RAIN: return "rain"
+		WEATHER_SNOW: return "snow"
+		WEATHER_DROUGHT: return "drought"
+	return "clear"
 
 
-func extract_deposit(p_face: int, p_u: int, p_v: int, p_size: int, p_kind: int, p_amount: float) -> float:
-	var need := p_amount
-	var extracted := 0.0
-	for dv in p_size:
-		for du in p_size:
-			if need <= 0.0001:
-				return extracted
-			var tid := tile_id(p_face, p_u + du, p_v + dv)
-			if not deposit_tiles.has(tid) or int(deposit_tiles[tid]["kind"]) != p_kind:
-				continue
-			var rem := float(deposit_tiles[tid]["tons"])
-			if rem <= 0.0:
-				continue
-			var take := minf(rem, need)
-			deposit_tiles[tid]["tons"] = rem - take
-			extracted += take
-			need -= take
-	return extracted
+func get_block_dict(p_block_id: int) -> Dictionary:
+	if p_block_id < 0 or p_block_id >= TOTAL_BLOCKS:
+		return {}
+	var bc := block_coords(p_block_id)
+	return {
+		"id": p_block_id,
+		"face": bc.x,
+		"bu": bc.y,
+		"bv": bc.z,
+		"dir": blk_dir[p_block_id],
+		"lat_deg": blk_lat_deg[p_block_id],
+		"land_frac": blk_land_frac[p_block_id],
+		"river_hits": int(blk_river_hits[p_block_id]),
+		"albedo": blk_albedo[p_block_id],
+		"temp_c": blk_temp_c[p_block_id],
+		"rad_msv": blk_rad_msv[p_block_id],
+		"em_ir_wm2": blk_em_ir[p_block_id],
+		"em_vis_wm2": blk_em_vis[p_block_id],
+		"em_uv_wm2": blk_em_uv[p_block_id],
+		"em_xray_wm2": blk_em_x[p_block_id],
+		"surface_water_m3": blk_water_m3[p_block_id],
+		"ice_m3": blk_ice_m3[p_block_id],
+		"max_water_m3": blk_max_water_m3[p_block_id],
+		"water_state": water_state_name(blk_water_state[p_block_id]),
+		"weather": weather_name(blk_weather[p_block_id]),
+		"intel_state": int(blk_intel_state[p_block_id]),
+		"explored": blk_explored[p_block_id] != 0 or satellite_weather_active,
+		"snapshot": block_snapshots.get(p_block_id, {}),
+	}
 
 
 func get_block_at(p_face: int, p_u: int, p_v: int) -> Dictionary:
-	var bid := block_id_of(p_face, p_u, p_v)
-	return env_blocks[bid] if bid >= 0 and bid < env_blocks.size() else {}
+	return get_block_dict(block_id_of(p_face, p_u, p_v))
 
 
 func get_region(p_region_id: int) -> Dictionary:
@@ -607,48 +961,62 @@ func get_region_at_tile(p_tid: int) -> Dictionary:
 
 
 func get_tile_temp_c(p_tid: int) -> float:
-	var c := id_to_tile(p_tid)
-	return float(get_block_at(c.x, c.y, c.z).get("temp_c", 18.0))
+	var bid := block_id_of_tid(p_tid)
+	return blk_temp_c[bid] if bid >= 0 and bid < TOTAL_BLOCKS else 18.0
 
 
 func get_tile_rad_msv(p_tid: int) -> float:
-	var c := id_to_tile(p_tid)
-	return float(get_block_at(c.x, c.y, c.z).get("rad_msv", 0.4))
+	var bid := block_id_of_tid(p_tid)
+	return blk_rad_msv[bid] if bid >= 0 and bid < TOTAL_BLOCKS else 0.4
+
+
+func get_tile_vis_wm2(p_tid: int) -> float:
+	var bid := block_id_of_tid(p_tid)
+	return blk_em_vis[bid] if bid >= 0 and bid < TOTAL_BLOCKS else 320.0
 
 
 func describe_tile(p_tid: int) -> Dictionary:
 	var c := id_to_tile(p_tid)
 	var t := get_terrain(c.x, c.y, c.z)
-	var blk := get_block_at(c.x, c.y, c.z)
-	var reg := get_region(region_id_of(c.x, c.y, c.z))
-	var t_names := ["深海", "河道", "平原", "高地", "山脉"]
-	var d_names := ["无", "石材/金属矿脉", "燃料矿脉", "稀土/核矿脉"]
-	var dk := int(deposit_tiles[p_tid]["kind"]) if deposit_tiles.has(p_tid) else DEP_NONE
-	var dtons := float(deposit_tiles[p_tid]["tons"]) if deposit_tiles.has(p_tid) else 0.0
+	var bid := block_id_of(c.x, c.y, c.z)
+	var rid := region_id_of(c.x, c.y, c.z)
+	var t_names := ["海洋", "河道", "平原", "高地", "山脉"]
+	var intel := int(blk_intel_state[bid])
+	var explored := is_block_explored(bid)
+	var sc := get_subcell_at_tile(c.x, c.y, c.z)
+	var dep_names := {DEP_NONE: "无", DEP_IRON: "铁矿脉", DEP_COPPER: "铜矿脉", DEP_SILICA: "硅砂石英脉", DEP_FUEL: "燃料矿脉", DEP_RARE: "稀土重核矿"}
+	var has_t := has_quantitative_temp(bid)
+	var has_r := has_quantitative_rad(bid)
+	var snap: Dictionary = block_snapshots.get(bid, {})
 	return {
 		"tile_id": p_tid,
-		"face": c.x,
-		"u": c.y,
-		"v": c.z,
-		"block_id": int(blk.get("id", 0)),
-		"region_id": int(reg.get("id", 0)),
-		"region_name": str(reg.get("name", "")),
+		"face": c.x, "u": c.y, "v": c.z,
+		"block_id": bid,
+		"region_id": rid,
+		"region_name": str(get_region(rid).get("name", "")),
 		"terrain": t,
-		"terrain_name": t_names[clampi(t, 0, 4)],
-		"deposit_kind": dk,
-		"deposit_name": d_names[clampi(dk, 0, 3)],
-		"deposit_tons": dtons,
-		"temp_c": float(blk.get("temp_c", 18.0)),
-		"rad_msv": float(blk.get("rad_msv", 0.4)),
-		"em_ir_wm2": float(blk.get("em_ir_wm2", 0.0)),
-		"em_vis_wm2": float(blk.get("em_vis_wm2", 0.0)),
-		"em_uv_wm2": float(blk.get("em_uv_wm2", 0.0)),
-		"em_xray_wm2": float(blk.get("em_xray_wm2", 0.0)),
-		"water_state": str(blk.get("water_state", "dry")),
-		"weather": str(blk.get("weather", "clear")),
-		"surface_water_m3": float(blk.get("surface_water_m3", 0.0)),
-		"ice_m3": float(blk.get("ice_m3", 0.0)),
-		"near_river": is_rect_adjacent_to_river(c.x, c.y, c.z, 2),
+		"terrain_name": t_names[clampi(t, 0, t_names.size() - 1)],
+		"buildable": t == TERRAIN_PLAIN or t == TERRAIN_HIGHLAND,
+		"intel_state": intel,
+		"explored": explored,
+		"has_quant_temp": has_t,
+		"has_quant_rad": has_r,
+		"deposit_kind": int(sc["kind"]) if explored else DEP_NONE,
+		"deposit_name": str(dep_names.get(int(sc["kind"]), "无")) if explored else "未勘探（需探险中心）",
+		"deposit_tons": float(sc["tons"]) if explored else 0.0,
+		"temp_c": blk_temp_c[bid],
+		"temp_qual": qualitative_temp_label(blk_temp_c[bid]),
+		"rad_msv": blk_rad_msv[bid],
+		"em_ir_wm2": blk_em_ir[bid],
+		"em_vis_wm2": blk_em_vis[bid],
+		"em_uv_wm2": blk_em_uv[bid],
+		"em_xray_wm2": blk_em_x[bid],
+		"water_state": water_state_name(blk_water_state[bid]),
+		"weather": weather_name(blk_weather[bid]),
+		"surface_water_m3": blk_water_m3[bid],
+		"ice_m3": blk_ice_m3[bid],
+		"near_river": is_rect_adjacent_to_river(c.x, c.y, c.z, 12),
+		"snapshot": snap,
 	}
 
 
@@ -660,22 +1028,12 @@ func get_start_candidates(p_count: int = 3) -> Array[int]:
 		var f := int(reg["face"])
 		var u := int(reg["u0"]) + REGION_SIZE / 2
 		var v := int(reg["v0"]) + REGION_SIZE / 2
-		# 快速解析抽检中央 20×20 陆地，避免提前缓存大量不选中的大区！
-		var center_ok := true
-		for dv in [-8, 0, 8, 12]:
-			for du in [-8, 0, 8, 12]:
-				var t := _sample_terrain_at_dir(tile_to_dir(f, u + du, v + dv))
-				if t != TERRAIN_PLAIN and t != TERRAIN_HIGHLAND:
-					center_ok = false
-					break
-			if not center_ok:
-				break
-		if not center_ok:
+		if not is_rect_buildable(f, u - 60, v - 60, 120):
 			continue
 		var d: Vector3 = reg["dir"]
 		var lat_deg := absf(rad_to_deg(asin(clampf(d.y, -1.0, 1.0))))
-		var sc := (55.0 - lat_deg) + float(reg["land_frac"]) * 35.0 + float(mini(8, int(reg["river_hits"]))) * 8.0
-		scored.append({"tid": tile_id(f, u, v), "score": sc, "dir": d, "f": f, "u": u, "v": v})
+		var sc := (55.0 - lat_deg) + float(reg["land_frac"]) * 35.0 + float(mini(10, int(reg["river_hits"]))) * 8.0
+		scored.append({"tid": tile_id(f, u, v), "score": sc, "dir": d})
 	scored.sort_custom(func(a, b): return float(a["score"]) > float(b["score"]))
 	var out: Array[int] = []
 	var dirs: Array[Vector3] = []
@@ -686,28 +1044,28 @@ func get_start_candidates(p_count: int = 3) -> Array[int]:
 			if d.dot(prev) > 0.65:
 				far_ok = false
 				break
-		if far_ok and is_rect_buildable(int(item["f"]), int(item["u"]) - 8, int(item["v"]) - 8, 20):
+		if far_ok:
 			out.append(int(item["tid"]))
 			dirs.append(d)
 			if out.size() >= p_count:
 				break
 	if out.is_empty():
 		for f in FACE_COUNT:
-			for v in range(128, FACE_SIZE - 128, 192):
-				for u in range(128, FACE_SIZE - 128, 192):
-					if is_rect_buildable(f, u - 6, v - 6, 16):
+			for v in range(3600, FACE_SIZE - 3600, 6000):
+				for u in range(3600, FACE_SIZE - 3600, 6000):
+					if is_rect_buildable(f, u - 40, v - 40, 80):
 						out.append(tile_id(f, u, v))
 						if out.size() >= p_count:
 							return out
 	return out
 
 
-## 生成写实卫星级星球地表反照率纹理（连续大陆架/深海梯度、纬向植被带、河谷绿洲、高原岩脉与高山雪线；区域线交由 GPU 矢量网格绘制）。
-func generate_albedo_image(p_width: int = 1024, p_height: int = 512) -> Image:
-	var img := Image.create(p_width, p_height, false, Image.FORMAT_RGB8)
+## 生成写实卫星级星球地表贴图（RGBA8：RGB=自然生态反照率，A=纯海洋掩码，彻底修复河道反光镜面 Bug！）。
+func generate_albedo_image(p_width: int = 1536, p_height: int = 768) -> Image:
+	var img := Image.create(p_width, p_height, false, Image.FORMAT_RGBA8)
 	for py in p_height:
 		var lat := (0.5 - (float(py) + 0.5) / float(p_height)) * PI
-		var abs_lat := absf(lat) / (PI * 0.5)  # 0=赤道, 1=极点
+		var abs_lat := absf(lat) / (PI * 0.5)
 		var cos_lat := cos(lat)
 		var sin_lat := sin(lat)
 		for px in p_width:
@@ -716,61 +1074,57 @@ func generate_albedo_image(p_width: int = 1024, p_height: int = 512) -> Image:
 			var hr := _sample_height_river(dir)
 			var h := hr.x
 			var rv := absf(hr.y)
-			# 细粒度湿度场，用于区分森林、草原与荒漠
 			var moist := 0.5 + 0.5 * sin(dir.x * 4.3 - dir.z * 3.9 + _off3.z) * cos(dir.y * 4.8 + _off1.x)
 			var col: Color
-			if h < -0.14:
-				# 海洋：深海靛蓝 → 中层蔚蓝 → 浅海大陆架碧蓝
-				var depth := clampf((-0.14 - h) / 0.52, 0.0, 1.0)
-				var shelf := Color(0.055, 0.21, 0.36)
-				var mid_sea := Color(0.020, 0.095, 0.22)
-				var abyss := Color(0.010, 0.042, 0.12)
-				col = shelf.lerp(mid_sea, smoothstep(0.0, 0.22, depth)).lerp(abyss, smoothstep(0.22, 1.0, depth))
-			elif h > 0.56:
-				# 山脉：深灰玄武岩 → 高海拔雪峰
-				var m_t := clampf((h - 0.56) / 0.34, 0.0, 1.0)
-				var rock := Color(0.34, 0.32, 0.30).lerp(Color(0.46, 0.44, 0.42), m_t)
-				var snow_line := clampf(0.58 - abs_lat * 0.42, 0.14, 0.62)
+			var ocean_a := 0.0
+			if h < -0.11:
+				ocean_a = 1.0
+				var depth := clampf((-0.11 - h) / 0.52, 0.0, 1.0)
+				var shelf := Color(0.065, 0.25, 0.40)
+				var mid_sea := Color(0.024, 0.11, 0.24)
+				var abyss := Color(0.012, 0.048, 0.13)
+				col = shelf.lerp(mid_sea, smoothstep(0.0, 0.24, depth)).lerp(abyss, smoothstep(0.24, 1.0, depth))
+			elif h > 0.54:
+				var m_t := clampf((h - 0.54) / 0.34, 0.0, 1.0)
+				var rock := Color(0.32, 0.30, 0.29).lerp(Color(0.46, 0.43, 0.40), m_t)
+				var snow_line := clampf(0.56 - abs_lat * 0.40, 0.14, 0.60)
 				var snow_k := smoothstep(snow_line, snow_line + 0.26, m_t)
-				col = rock.lerp(Color(0.84, 0.87, 0.91), snow_k)
+				col = rock.lerp(Color(0.86, 0.90, 0.94), snow_k)
 			else:
-				# 陆地：按纬度与湿度自然过渡（雨林/温带林/草原/旱漠/苔原）
-				var forest := Color(0.095, 0.22, 0.125)
-				var meadow := Color(0.175, 0.29, 0.155)
-				var savanna := Color(0.32, 0.31, 0.185)
-				var desert := Color(0.47, 0.39, 0.26)
-				var tundra := Color(0.24, 0.27, 0.23)
+				var forest := Color(0.09, 0.21, 0.12)
+				var meadow := Color(0.18, 0.29, 0.15)
+				var savanna := Color(0.34, 0.32, 0.19)
+				var desert := Color(0.50, 0.41, 0.27)
+				var tundra := Color(0.24, 0.27, 0.24)
 				var biome_low := forest.lerp(meadow, smoothstep(0.25, 0.65, 1.0 - moist))
 				var arid_k := smoothstep(0.14, 0.38, abs_lat) * (1.0 - smoothstep(0.45, 0.72, abs_lat)) * smoothstep(0.42, 0.78, 1.0 - moist)
 				biome_low = biome_low.lerp(savanna.lerp(desert, arid_k), arid_k * 0.85)
-				biome_low = biome_low.lerp(tundra, smoothstep(0.64, 0.88, abs_lat))
-				# 沿海沙滩微过渡
-				var coast_k := 1.0 - smoothstep(-0.14, -0.105, h)
-				biome_low = biome_low.lerp(Color(0.42, 0.39, 0.29), coast_k * 0.55)
-				# 高地过渡
-				var high_col := Color(0.33, 0.30, 0.23).lerp(Color(0.41, 0.37, 0.30), clampf((h - 0.28) / 0.28, 0.0, 1.0))
-				col = biome_low.lerp(high_col, smoothstep(0.22, 0.38, h))
-				# 河道与河岸绿洲自然纤细过渡
-				if h < 0.44 and rv < 0.036:
-					var bank_k := 1.0 - smoothstep(0.016, 0.036, rv)
-					col = col.lerp(Color(0.11, 0.26, 0.14), bank_k * 0.50)
-					if rv < 0.016:
-						var river_k := 1.0 - smoothstep(0.005, 0.016, rv)
-						col = col.lerp(Color(0.045, 0.22, 0.42), 0.55 + 0.45 * river_k)
-			# 极冠自然微冰反照率
-			if abs_lat > 0.84 and h >= -0.14:
-				col = col.lerp(Color(0.76, 0.82, 0.88), smoothstep(0.84, 0.96, abs_lat) * 0.75)
+				biome_low = biome_low.lerp(tundra, smoothstep(0.62, 0.86, abs_lat))
+				var coast_k := 1.0 - smoothstep(-0.11, -0.075, h)
+				biome_low = biome_low.lerp(Color(0.44, 0.40, 0.30), coast_k * 0.50)
+				var high_col := Color(0.34, 0.30, 0.23).lerp(Color(0.43, 0.39, 0.31), clampf((h - 0.27) / 0.27, 0.0, 1.0))
+				col = biome_low.lerp(high_col, smoothstep(0.20, 0.36, h))
+				# 纤细自然河谷（ocean_a 保持 0.0，绝不出现镜面金属条！）
+				if h < 0.40 and rv < 0.026:
+					var bank_k := 1.0 - smoothstep(0.011, 0.026, rv)
+					col = col.lerp(Color(0.10, 0.24, 0.13), bank_k * 0.45)
+					if rv < 0.011:
+						var river_k := 1.0 - smoothstep(0.003, 0.011, rv)
+						col = col.lerp(Color(0.07, 0.21, 0.28), 0.48 + 0.42 * river_k)
+			if abs_lat > 0.84 and h >= -0.11:
+				col = col.lerp(Color(0.78, 0.84, 0.90), smoothstep(0.84, 0.96, abs_lat) * 0.78)
+			col.a = ocean_a
 			img.set_pixel(px, py, col)
 	return img
 
 
-## 生成实时 6,534 块 128×128 气候外观贴图（R=覆冰/积雪，G=干旱/高温焦灼，B=降雨/降雪云层，A=文明灯光）。
-func generate_climate_mask_image(p_buildings: Dictionary = {}, p_width: int = 256, p_height: int = 128) -> Image:
+## 生成实时气候外观贴图（软迷雾感知：仅已监测/卫星区域呈现动态覆冰与干旱，未监测区域仅保持基础云带）。
+func generate_climate_mask_image(p_buildings: Dictionary = {}, p_width: int = 320, p_height: int = 160) -> Image:
 	var img := Image.create(p_width, p_height, false, Image.FORMAT_RGBA8)
 	var lit_blocks: Dictionary = {}
 	for bid in p_buildings:
 		var b: Dictionary = p_buildings[bid]
-		if not bool(b.get("damaged", false)) and bool(b.get("enabled", true)):
+		if not bool(b.get("damaged", false)) and bool(b.get("enabled", true)) and not bool(b.get("under_construction", false)):
 			var b_id := block_id_of(int(b["face"]), int(b["u"]), int(b["v"]))
 			lit_blocks[b_id] = minf(1.0, float(lit_blocks.get(b_id, 0.0)) + 0.35)
 	for py in p_height:
@@ -782,21 +1136,26 @@ func generate_climate_mask_image(p_buildings: Dictionary = {}, p_width: int = 25
 			var dir := Vector3(cos_lat * cos(lon), sin_lat, -cos_lat * sin(lon))
 			var tc := dir_to_tile(dir)
 			var b_id := block_id_of(tc.x, tc.y, tc.z)
-			var blk: Dictionary = env_blocks[b_id]
-			var temp := float(blk["temp_c"])
-			var ice_r := clampf(float(blk["ice_m3"]) / maxf(1.0, float(blk["max_water_m3"]) * 0.7), 0.0, 1.0)
-			if temp < -2.0:
-				ice_r = maxf(ice_r, clampf((-temp - 2.0) / 36.0, 0.0, 0.95))
-			var heat_g := clampf((temp - 36.0) / 55.0, 0.0, 1.0)
-			var wx := str(blk["weather"])
-			var cloud_b := 0.85 if (wx == "rain" or wx == "snow") else (0.15 if atmo_vapor_m3 > 7200000.0 else 0.0)
+			var intel := blk_intel_state[b_id]
+			var show_dyn := intel >= INTEL_MONITORED_TEMP or b_id == capital_block_id
+			var ice_r := 0.0
+			var heat_g := 0.0
+			var cloud_b := 0.16 if atmo_vapor_m3 > 12000000.0 else 0.08
+			if show_dyn:
+				var temp := blk_temp_c[b_id]
+				ice_r = clampf(blk_ice_m3[b_id] / maxf(1.0, blk_max_water_m3[b_id] * 0.7), 0.0, 1.0)
+				if temp < -2.0:
+					ice_r = maxf(ice_r, clampf((-temp - 2.0) / 36.0, 0.0, 0.95))
+				heat_g = clampf((temp - 36.0) / 55.0, 0.0, 1.0)
+				var wx := blk_weather[b_id]
+				cloud_b = 0.85 if (wx == WEATHER_RAIN or wx == WEATHER_SNOW) else cloud_b
 			var light_a := float(lit_blocks.get(b_id, 0.0))
 			img.set_pixel(px, py, Color(ice_r, heat_g, cloud_b, light_a))
 	return img
 
 
-## 生成缺氧风格专业分析热力图纹理（R=归一化温度 -60~+120°C，G=对数归一化电离辐射，B=地表水态 0干/0.5冰/1液，A=区域调温网补偿）。
-func generate_overlay_data_image(p_width: int = 256, p_height: int = 128) -> Image:
+## 生成软迷雾专业热力图纹理（R=归一化温度，G=辐射，B=水态，A=有效观测覆盖掩码[0未监测/0.5仅勘探快照/1实时监测]）。
+func generate_overlay_data_image(p_width: int = 320, p_height: int = 160) -> Image:
 	var img := Image.create(p_width, p_height, false, Image.FORMAT_RGBA8)
 	for py in p_height:
 		var lat := (0.5 - (float(py) + 0.5) / float(p_height)) * PI
@@ -807,37 +1166,53 @@ func generate_overlay_data_image(p_width: int = 256, p_height: int = 128) -> Ima
 			var dir := Vector3(cos_lat * cos(lon), sin_lat, -cos_lat * sin(lon))
 			var tc := dir_to_tile(dir)
 			var b_id := block_id_of(tc.x, tc.y, tc.z)
-			var blk: Dictionary = env_blocks[b_id]
-			var temp_n := clampf((float(blk["temp_c"]) + 60.0) / 180.0, 0.0, 1.0)
-			var rad_n := clampf(log(1.0 + maxf(0.0, float(blk["rad_msv"])) * 3.5) / 3.6, 0.0, 1.0)
-			var ws := str(blk["water_state"])
-			var water_n := 1.0 if ws == "liquid" else (0.52 if ws == "frozen" else 0.08)
-			var therm_n := clampf(0.5 + float(blk.get("thermal_offset_c", 0.0)) / 60.0, 0.0, 1.0)
-			img.set_pixel(px, py, Color(temp_n, rad_n, water_n, therm_n))
+			var intel := blk_intel_state[b_id]
+			var temp_v := blk_temp_c[b_id]
+			var rad_v := blk_rad_msv[b_id]
+			var ws := blk_water_state[b_id]
+			var cov_a := 0.0
+			if intel >= INTEL_MONITORED_TEMP:
+				cov_a = 1.0
+			elif intel == INTEL_EXPLORED_STALE and block_snapshots.has(b_id):
+				var snap: Dictionary = block_snapshots[b_id]
+				temp_v = float(snap.get("temp_c", temp_v))
+				rad_v = float(snap.get("rad_msv", rad_v))
+				cov_a = 0.55
+			var temp_n := clampf((temp_v + 60.0) / 180.0, 0.0, 1.0)
+			var rad_n := clampf(log(1.0 + maxf(0.0, rad_v) * 3.5) / 3.6, 0.0, 1.0)
+			var water_n := 1.0 if ws == WATER_LIQUID else (0.52 if ws == WATER_FROZEN else 0.08)
+			img.set_pixel(px, py, Color(temp_n, rad_n, water_n, cov_a))
 	return img
 
 
-# ── 序列化 ─────────────────────────────────────────────
+# ── 序列化（紧凑存储：仅存关键气候变化块与已勘探/开采增量） ──────
 
 func to_dict() -> Dictionary:
-	var blk_states: Array = []
-	for blk in env_blocks:
-		blk_states.append([
-			snappedf(float(blk["temp_c"]), 0.1),
-			snappedf(float(blk["rad_msv"]), 0.01),
-			snappedf(float(blk["surface_water_m3"]), 1.0),
-			snappedf(float(blk["ice_m3"]), 1.0),
-			str(blk["water_state"]),
-			str(blk["weather"]),
-		])
-	var dep_deltas: Dictionary = {}
-	for tid in deposit_tiles:
-		dep_deltas[str(tid)] = [int(deposit_tiles[tid]["kind"]), snappedf(float(deposit_tiles[tid]["tons"]), 0.1)]
+	var explored_ids: Array = []
+	var snaps_out: Dictionary = {}
+	for i in TOTAL_BLOCKS:
+		if blk_explored[i] != 0:
+			explored_ids.append(i)
+	for k in block_snapshots:
+		snaps_out[str(k)] = block_snapshots[k]
+	var sub_out: Dictionary = {}
+	for sk in subcell_remaining:
+		sub_out[str(sk)] = snappedf(float(subcell_remaining[sk]), 0.1)
+	# 稀疏量化温度与水冰采样（每 4 块或已探索块记录，兼顾精度与毫秒级存读档速度）
+	var temp_q := PackedInt32Array()
+	temp_q.resize(TOTAL_BLOCKS)
+	for i in TOTAL_BLOCKS:
+		temp_q[i] = int(roundf(blk_temp_c[i] * 10.0))
 	return {
 		"seed": map_seed,
 		"atmo_vapor_m3": atmo_vapor_m3,
-		"blocks": blk_states,
-		"deposit_tiles": dep_deltas,
+		"capital_block_id": capital_block_id,
+		"satellite_weather_active": satellite_weather_active,
+		"deep_radar_active": deep_radar_active,
+		"explored_ids": explored_ids,
+		"block_snapshots": snaps_out,
+		"subcell_remaining": sub_out,
+		"temp_q": Array(temp_q),
 	}
 
 
@@ -845,22 +1220,23 @@ func from_dict(p_data: Dictionary) -> bool:
 	if not p_data.has("seed"):
 		return false
 	generate(int(p_data["seed"]))
-	atmo_vapor_m3 = float(p_data.get("atmo_vapor_m3", 1800000.0))
-	var blk_states: Array = p_data.get("blocks", [])
-	for i in mini(blk_states.size(), env_blocks.size()):
-		var row: Array = blk_states[i]
-		if row.size() >= 6:
-			env_blocks[i]["temp_c"] = float(row[0])
-			env_blocks[i]["rad_msv"] = float(row[1])
-			env_blocks[i]["surface_water_m3"] = float(row[2])
-			env_blocks[i]["ice_m3"] = float(row[3])
-			env_blocks[i]["water_state"] = str(row[4])
-			env_blocks[i]["weather"] = str(row[5])
-	var dep_deltas: Dictionary = p_data.get("deposit_tiles", {})
-	if not dep_deltas.is_empty():
-		deposit_tiles.clear()
-		for k in dep_deltas:
-			var row: Array = dep_deltas[k]
-			deposit_tiles[int(str(k))] = {"kind": int(row[0]), "tons": float(row[1])}
+	atmo_vapor_m3 = float(p_data.get("atmo_vapor_m3", 14000000.0))
+	capital_block_id = int(p_data.get("capital_block_id", -1))
+	satellite_weather_active = bool(p_data.get("satellite_weather_active", false))
+	deep_radar_active = bool(p_data.get("deep_radar_active", false))
+	for bid in p_data.get("explored_ids", []):
+		var i := int(bid)
+		if i >= 0 and i < TOTAL_BLOCKS:
+			blk_explored[i] = 1
+			blk_intel_state[i] = INTEL_EXPLORED_STALE
+	block_snapshots.clear()
+	for k in p_data.get("block_snapshots", {}):
+		block_snapshots[int(str(k))] = p_data["block_snapshots"][k]
+	subcell_remaining.clear()
+	for k in p_data.get("subcell_remaining", {}):
+		subcell_remaining[int(str(k))] = float(p_data["subcell_remaining"][k])
+	var tq: Array = p_data.get("temp_q", [])
+	for i in mini(tq.size(), TOTAL_BLOCKS):
+		blk_temp_c[i] = float(int(tq[i])) * 0.1
 	climate_version += 1
 	return true

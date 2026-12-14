@@ -1,14 +1,13 @@
 extends Control
-## 第一版真实天文比例 3D 星系轨道视图：
-## - 恒星与行星采用真实天文半径与 AU 距离比例（恒星直径 ≈ 母星 109 倍，1 AU ≈ 215 恒星半径）；
-## - 叠加轻量 2D 战术标尺与标签，让玩家在数 AU 宏观视角下也能一眼锁定真实比例的微小母星；
-## - 一键切换视角锁定：锁定质心 / 锁定母星 / 锁定恒星1·2·3 / 切回母星地表；
-## - 实时渲染 5 条集合预报概率发散扇面、电磁波频谱读数与 32×32 轨道修正推进台。
+## v2.0 真实天文比例 + 真实望远镜断续观测 3D 星系轨道视图：
+## - 严格受望远镜观测阶段约束：仅展示已实测发现的恒星与上次观测锁定推演的轨道；
+## - 顶部与左侧飞行台清晰标明“上次观测锁定：Day X（Y 天前）· 联网望远镜 N 座 · 视差基线 Z km”，全球分布多座望远镜可显著拓宽视差基线；
+## - 发射空间望远镜后升级为全天实时追踪；保留 5 轨集合预报扇面与后期轨道修正推进台。
 
 const UIStyleKitScript = preload("res://scripts/ui/ui_style_kit.gd")
 const SkyModelScript = preload("res://scripts/sim/sky_model.gd")
 
-const POSITION_SCALE := 1.0  # 1 AU = semi_major (~160 世界单位)，严格保持真实物理距离与半径比！
+const POSITION_SCALE := 1.0
 const ENGINE_MODE_META: Array = [
 	{"id": "off", "name": "推进待机"},
 	{"id": "evade_star", "name": "紧急避撞"},
@@ -21,7 +20,7 @@ const ENGINE_MODE_META: Array = [
 var _cam_yaw: float = 0.55
 var _cam_pitch: float = 0.48
 var _cam_dist: float = 540.0
-var _lock_target: int = -1  # -1=质心, 0/1/2=恒星, 3=母星
+var _lock_target: int = -1
 var _dragging: bool = false
 var _down_pos := Vector2.ZERO
 var _last_pos := Vector2.ZERO
@@ -74,9 +73,11 @@ func _real_scale_bodies() -> Array:
 	var out: Array = []
 	for b in raw:
 		var d: Dictionary = (b as Dictionary).duplicate(true)
-		# 严格采用真实天文半径（real_radius_sim），恒星约母星 100 倍，距离 1 AU = 160 单位！
 		var rr := float(d.get("real_radius_sim", 0.5))
 		d["render_radius"] = maxf(0.012, rr)
+		# 未被望远镜发现的恒星在星图中不可见
+		if not bool(d.get("is_planet", false)) and not bool(d.get("discovered", true)):
+			d["alive"] = false
 		out.append(d)
 	return out
 
@@ -102,16 +103,14 @@ func _draw_tactical_reticles() -> void:
 	if vp_size.x < 10.0 or vp_size.y < 10.0:
 		return
 
-	# 1. 黄道面 AU 标尺数字标注（直观展现真实天文距离尺度）
 	var au_unit := maxf(1.0, GameState.sky.semi_major) * POSITION_SCALE
 	for au_mult in [0.5, 1.0, 2.0, 4.0]:
 		var wp_ring := Vector3(au_unit * float(au_mult), 0.0, 0.0)
 		if not cam.is_position_behind(wp_ring):
 			var sp_r := cam.unproject_position(wp_ring)
 			if sp_r.x > 370.0 and sp_r.x < vp_size.x - 400.0 and sp_r.y > 88.0 and sp_r.y < vp_size.y - 76.0:
-				_reticle_layer.draw_string(font, sp_r + Vector2(4.0, -4.0), "%.1f AU" % float(au_mult), HORIZONTAL_ALIGNMENT_LEFT, 80.0, 11, Color(0.36, 0.56, 0.78, 0.72))
+				_reticle_layer.draw_string(font, sp_r + Vector2(4.0, -4.0), "%.1f AU" % float(au_mult), HORIZONTAL_ALIGNMENT_LEFT, 86.0, 13, Color(0.40, 0.62, 0.84, 0.78))
 
-	# 2. 质心微十字标
 	if not cam.is_position_behind(Vector3.ZERO):
 		var origin_sp := cam.unproject_position(Vector3.ZERO)
 		if origin_sp.x > 370.0 and origin_sp.x < vp_size.x - 400.0 and origin_sp.y > 88.0 and origin_sp.y < vp_size.y - 76.0:
@@ -119,7 +118,6 @@ func _draw_tactical_reticles() -> void:
 			_reticle_layer.draw_line(origin_sp - Vector2(6, 0), origin_sp + Vector2(6, 0), oc, 1.0)
 			_reticle_layer.draw_line(origin_sp - Vector2(0, 6), origin_sp + Vector2(0, 6), oc, 1.0)
 
-	# 3. 恒星与母星战术标尺（视口内：物理光晕 + 精准环；视口外：边缘方向指示箭头）
 	var safe_min := Vector2(382.0, 96.0)
 	var safe_max := Vector2(maxf(440.0, vp_size.x - 410.0), maxf(160.0, vp_size.y - 84.0))
 	var center := (safe_min + safe_max) * 0.5
@@ -128,20 +126,21 @@ func _draw_tactical_reticles() -> void:
 		var b: Dictionary = bodies[i]
 		if not bool(b.get("alive", true)):
 			continue
+		var is_p := bool(b.get("is_planet", false))
+		if not is_p and not bool(b.get("discovered", true)):
+			continue
 		var wp: Vector3 = (b["position"] as Vector3) * POSITION_SCALE
 		var behind := cam.is_position_behind(wp)
 		var sp := cam.unproject_position(wp)
-		var is_p := bool(b.get("is_planet", false))
 		var col: Color = Color(0.35, 0.94, 1.0) if is_p else (b["color"] as Color).lightened(0.22)
 		var label := str(b["name"])
 		if not is_p:
 			label += " (%.2f AU)" % float(b.get("dist_au", 0.0))
 		else:
-			label += " [R⊕=6371km]"
+			label += " [R≈50km]"
 
 		var on_screen := (not behind) and sp.x >= 40.0 and sp.x <= vp_size.x - 40.0 and sp.y >= 76.0 and sp.y <= vp_size.y - 64.0
 		if on_screen:
-			# 真实比例下恒星在数 AU 视距仅占数像素，叠加自然衍射光晕使其在星空中熠熠生辉
 			if not is_p:
 				_reticle_layer.draw_circle(sp, 11.0, Color(col.r, col.g, col.b, 0.14))
 				_reticle_layer.draw_circle(sp, 5.5, Color(col.r, col.g, col.b, 0.34))
@@ -152,9 +151,8 @@ func _draw_tactical_reticles() -> void:
 			if i == _lock_target:
 				rad += 4.0
 			_reticle_layer.draw_arc(sp, rad, 0.0, TAU, 28, Color(col.r, col.g, col.b, 0.88), 1.6)
-			_reticle_layer.draw_string(font, sp + Vector2(rad + 6.0, 4.0), label, HORIZONTAL_ALIGNMENT_LEFT, 220.0, 12, col)
+			_reticle_layer.draw_string(font, sp + Vector2(rad + 6.0, 4.0), label, HORIZONTAL_ALIGNMENT_LEFT, 240.0, 14, col)
 		else:
-			# 视口外天体：在安全工作区边缘绘制方向箭头与距离读数
 			var dir2 := (sp - center)
 			if behind:
 				dir2 = -dir2
@@ -177,7 +175,7 @@ func _draw_tactical_reticles() -> void:
 				text_off = Vector2(-50.0, -14.0)
 			elif dir2.y < -0.7:
 				text_off = Vector2(-50.0, 18.0)
-			_reticle_layer.draw_string(font, edge_pos + text_off, label, HORIZONTAL_ALIGNMENT_LEFT, 160.0, 11, Color(col.r, col.g, col.b, 0.90))
+			_reticle_layer.draw_string(font, edge_pos + text_off, label, HORIZONTAL_ALIGNMENT_LEFT, 180.0, 13, Color(col.r, col.g, col.b, 0.92))
 
 
 func _process(p_delta: float) -> void:
@@ -213,7 +211,6 @@ func _input(p_event: InputEvent) -> void:
 	if p_event is InputEventMouseButton:
 		var mb := p_event as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
-			# 支持从 30 AU 宏观星系一直无极缩放到离真实比例母星仅 0.25 单位！
 			_cam_dist = clampf(_cam_dist * 0.82, 0.25, 4800.0)
 		elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed:
 			_cam_dist = clampf(_cam_dist * 1.22, 0.25, 4800.0)
@@ -289,7 +286,6 @@ func _setup_ecliptic_grid() -> void:
 			mesh.surface_set_color(col)
 			mesh.surface_add_vertex(Vector3(cos(ang) * r, 0.0, sin(ang) * r))
 		mesh.surface_end()
-	# 8 条黄道方位辐线
 	var max_r := au_unit * 8.0
 	var spoke_col := Color(0.20, 0.42, 0.66, 0.14)
 	mesh.surface_begin(Mesh.PRIMITIVE_LINES)
@@ -327,7 +323,7 @@ func _redraw_lines(p_bodies: Array) -> void:
 	tmesh.clear_surfaces()
 	for i in mini(4, p_bodies.size()):
 		var tr: Array = _trails[i]
-		if tr.size() < 2:
+		if tr.size() < 2 or not bool(p_bodies[i].get("alive", true)):
 			continue
 		var col: Color = p_bodies[i]["color"]
 		tmesh.surface_begin(Mesh.PRIMITIVE_LINE_STRIP)
@@ -341,6 +337,8 @@ func _redraw_lines(p_bodies: Array) -> void:
 	var ens: Dictionary = GameState.get_ensemble_trajectories(220)
 	var stars_tr: Array = ens.get("stars", [])
 	for si in mini(3, stars_tr.size()):
+		if not bool(p_bodies[si].get("alive", true)):
+			continue
 		var pts: PackedVector3Array = stars_tr[si]
 		if pts.size() < 2:
 			continue
@@ -424,7 +422,7 @@ func _update_camera(p_delta: float, p_bodies: Array) -> void:
 
 
 func _try_pick_body(p_pos: Vector2) -> void:
-	var bodies := GameState.get_bodies_snapshot()
+	var bodies := _real_scale_bodies()
 	var cam := %Camera3D as Camera3D
 	var best := -1
 	var best_d := 48.0
@@ -469,12 +467,22 @@ func _refresh_ui() -> void:
 	%PauseButton.text = "继续" if GameState.paused else "暂停"
 	var sv := GameState.get_sky_view()
 	var fc := GameState.get_forecast_view()
+	var obs := GameState.get_observation_status()
 	var au_dist := _cam_dist / maxf(1.0, GameState.sky.semi_major * POSITION_SCALE)
-	%InfoLabel.text = "真实天文比例（1 AU = 1.496亿 km · R☉/R⊕ ≈ 109）· 视距 %.2f AU · 第 %d 天 · 均温 %.1f°C · 集合预报：%s" % [
-		au_dist, int(floor(float(sv["day"]))), float(sv["climate"]["temperature"]), str(fc.get("reliable_text", ""))
-	]
+	var obs_tag := ""
+	if int(obs.get("stage", 0)) <= 0:
+		obs_tag = "无观测锁定（需至少 1 座联网望远镜）"
+	elif int(obs.get("stage", 0)) >= 2:
+		obs_tag = "空间望远镜实时追踪 · 已发现恒星 %d/3" % int(obs.get("discovered_count", 0))
+	else:
+		obs_tag = "上次观测锁定：Day %.1f（%.1f 天前）· 望远镜 %d 座 · 视差基线 %.1f km · 发现 %d/3 恒星" % [
+			float(obs.get("last_obs_day", 0.0)), float(obs.get("age_days", 0.0)),
+			int(obs.get("active_telescopes", 0)), float(obs.get("parallax_baseline_km", 0.0)),
+			int(obs.get("discovered_count", 0))
+		]
+	%InfoLabel.text = "视距 %.2f AU · Day %d · %s" % [au_dist, int(floor(float(sv["day"]))), obs_tag]
 	_refresh_inspector()
-	_refresh_flight_deck(sv, fc)
+	_refresh_flight_deck(sv, fc, obs)
 
 
 func _refresh_inspector() -> void:
@@ -489,24 +497,26 @@ func _refresh_inspector() -> void:
 		var tot_wm2 := 0.0
 		for src in em_list:
 			tot_wm2 += float(src["flux_wm2"])
-		%BodyDetailLabel.text = "半径：6,371 km (1.0 R⊕)\n距最近恒星：%.3f AU\n接收总电磁通量：%.0f W/m²\n比机械能：%.3f\n单星稳定倒计时：%.0f / 60 天" % [
+		%BodyDetailLabel.text = "半径：≈ 50 km（浓缩真实体）\n距最近恒星：%.3f AU\n接收总电磁通量：%.0f W/m²\n比机械能：%.3f\n单星稳定倒计时：%.0f / 60 天" % [
 			float(metrics["nearest_star_distance"]) / maxf(1.0, GameState.sky.semi_major),
 			tot_wm2, float(metrics["specific_energy"]), float(GameState.sky.single_star_stable_days)
 		]
+	elif not bool(b.get("discovered", true)):
+		%BodyDetailLabel.text = "尚未被望远镜实测发现\n请等待行星自转或在全球经度增建光学望远镜捕捉天区。"
 	else:
-		%BodyDetailLabel.text = "半径：%.0f km（≈ %.0f R⊕）\n黑体有效温度：%.0f K\n距母星：%.3f AU\n母星天空视直径：%.2f°" % [
+		%BodyDetailLabel.text = "半径：%.0f km\n黑体有效温度：%.0f K\n距母星（实测推演）：%.3f AU\n天空视直径：%.2f°" % [
 			float(b.get("radius_km", 696340.0)),
-			float(b.get("radius_km", 696340.0)) / 6371.0,
 			float(b.get("temp_k", 5780.0)),
 			float(b.get("dist_au", 1.0)),
 			float(b.get("angular_deg", 0.53))
 		]
 
 
-func _refresh_flight_deck(p_sv: Dictionary, p_fc: Dictionary) -> void:
-	var sig := "%d|%s|%s|%.2f|%.1f|%d" % [
+func _refresh_flight_deck(p_sv: Dictionary, p_fc: Dictionary, p_obs: Dictionary) -> void:
+	var sig := "%d|%s|%s|%.2f|%.1f|%d|%d|%d|%.1f" % [
 		_lock_target, str(p_sv["engine_mode"]), str(p_fc.get("focus", "balanced")),
-		float(p_sv["engine_thrust"]), float(p_sv["ark_progress"]), int(p_sv["alive_stars"])
+		float(p_sv["engine_thrust"]), float(p_sv["ark_progress"]), int(p_sv["alive_stars"]),
+		int(p_obs.get("stage", 0)), int(p_obs.get("active_telescopes", 0)), float(p_obs.get("last_obs_day", 0.0))
 	]
 	if sig == _deck_signature:
 		return
@@ -517,12 +527,31 @@ func _refresh_flight_deck(p_sv: Dictionary, p_fc: Dictionary) -> void:
 		c.queue_free()
 
 	var hdr := Label.new()
-	hdr.text = "轨道锁定与集合预报台"
-	hdr.add_theme_font_size_override("font_size", 16)
+	hdr.text = "实测轨道观测与集合预报台"
+	hdr.add_theme_font_size_override("font_size", 17)
 	hdr.add_theme_color_override("font_color", UIStyleKitScript.COLOR_CYAN)
 	vbox.add_child(hdr)
 
-	# 快捷视角锁定行：一键锁质心 / 锁母星 / 锁各恒星 / 切回地表微操
+	var obs_lbl := Label.new()
+	if int(p_obs.get("stage", 0)) >= 2:
+		obs_lbl.text = "观测体制：空间望远镜实时追踪\n联网望远镜：%d 座 · 视差基线：全轨\n已锁定恒星：%d / 3" % [
+			int(p_obs.get("active_telescopes", 0)), int(p_obs.get("discovered_count", 0))
+		]
+		obs_lbl.add_theme_color_override("font_color", UIStyleKitScript.COLOR_EMERALD)
+	elif int(p_obs.get("stage", 0)) == 1:
+		obs_lbl.text = "观测体制：地面望远镜断续观测\n上次锁定：Day %.1f（%.1f 天前）\n联网望远镜：%d 座 · 视差基线：%.1f km\n当前视野内恒星：%d 颗（全球布站可缩短盲窗）" % [
+			float(p_obs.get("last_obs_day", 0.0)), float(p_obs.get("age_days", 0.0)),
+			int(p_obs.get("active_telescopes", 0)), float(p_obs.get("parallax_baseline_km", 0.0)),
+			int(p_obs.get("visible_now", 0))
+		]
+		obs_lbl.add_theme_color_override("font_color", UIStyleKitScript.COLOR_AMBER)
+	else:
+		obs_lbl.text = "未联网任何望远镜：轨道星图暂无实测快照。"
+		obs_lbl.add_theme_color_override("font_color", UIStyleKitScript.COLOR_CORAL)
+	obs_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	obs_lbl.add_theme_font_size_override("font_size", 14)
+	vbox.add_child(obs_lbl)
+
 	var lrow := HBoxContainer.new()
 	lrow.add_theme_constant_override("separation", 4)
 	for pair in [["质心", -1], ["母星", 3], ["星1", 0], ["星2", 1], ["星3", 2]]:
@@ -531,16 +560,16 @@ func _refresh_flight_deck(p_sv: Dictionary, p_fc: Dictionary) -> void:
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var tidx := int(pair[1])
 		if _lock_target == tidx:
-			UIStyleKitScript.apply_button_accent(btn, UIStyleKitScript.COLOR_CYAN, 0.30, 4.0, 3.0)
+			UIStyleKitScript.apply_button_accent(btn, UIStyleKitScript.COLOR_CYAN, 0.30, 5.0, 4.0, 14)
 		else:
-			UIStyleKitScript.apply_compact_button(btn, 12, 4.0, 3.0)
+			UIStyleKitScript.apply_compact_button(btn, 14, 5.0, 4.0)
 		btn.pressed.connect(func(): _set_lock_target(tidx))
 		lrow.add_child(btn)
 	vbox.add_child(lrow)
 
 	var surf_btn := Button.new()
 	surf_btn.text = "◎ 切回母星地表 / 锁定区域微操"
-	UIStyleKitScript.apply_button_accent(surf_btn, UIStyleKitScript.COLOR_EMERALD, 0.25, 8.0, 4.0)
+	UIStyleKitScript.apply_button_accent(surf_btn, UIStyleKitScript.COLOR_EMERALD, 0.25, 8.0, 5.0, 14)
 	surf_btn.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/game/main_screen.tscn"))
 	vbox.add_child(surf_btn)
 
@@ -548,7 +577,7 @@ func _refresh_flight_deck(p_sv: Dictionary, p_fc: Dictionary) -> void:
 	var f_lbl := Label.new()
 	f_lbl.text = "集合预报（5 轨）：%s" % str(p_fc.get("reliable_text", ""))
 	f_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	f_lbl.add_theme_font_size_override("font_size", 13)
+	f_lbl.add_theme_font_size_override("font_size", 14)
 	vbox.add_child(f_lbl)
 
 	var frow := HBoxContainer.new()
@@ -559,9 +588,9 @@ func _refresh_flight_deck(p_sv: Dictionary, p_fc: Dictionary) -> void:
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var fid := str(pair[1])
 		if str(p_fc.get("focus", "balanced")) == fid:
-			UIStyleKitScript.apply_button_accent(btn, UIStyleKitScript.COLOR_EMERALD, 0.28, 5.0, 3.0)
+			UIStyleKitScript.apply_button_accent(btn, UIStyleKitScript.COLOR_EMERALD, 0.28, 5.0, 4.0, 14)
 		else:
-			UIStyleKitScript.apply_compact_button(btn, 12, 5.0, 3.0)
+			UIStyleKitScript.apply_compact_button(btn, 14, 5.0, 4.0)
 		btn.pressed.connect(func():
 			GameState.set_forecast_focus(fid)
 			_deck_signature = ""
@@ -572,8 +601,8 @@ func _refresh_flight_deck(p_sv: Dictionary, p_fc: Dictionary) -> void:
 
 	vbox.add_child(HSeparator.new())
 	var ehdr := Label.new()
-	ehdr.text = "32×32 轨道修正推力：%.2f · 方舟：%.1f%%" % [float(p_sv["engine_thrust"]), float(p_sv["ark_progress"])]
-	ehdr.add_theme_font_size_override("font_size", 13)
+	ehdr.text = "巨构轨道修正推力：%.2f · 方舟：%.1f%%" % [float(p_sv["engine_thrust"]), float(p_sv["ark_progress"])]
+	ehdr.add_theme_font_size_override("font_size", 14)
 	ehdr.add_theme_color_override("font_color", UIStyleKitScript.COLOR_AMBER)
 	vbox.add_child(ehdr)
 
@@ -583,9 +612,9 @@ func _refresh_flight_deck(p_sv: Dictionary, p_fc: Dictionary) -> void:
 		var btn := Button.new()
 		btn.text = ("● " if mid == cur_mode else "") + str(item["name"])
 		if mid == cur_mode:
-			UIStyleKitScript.apply_button_accent(btn, UIStyleKitScript.COLOR_CYAN, 0.28, 6.0, 3.0)
+			UIStyleKitScript.apply_button_accent(btn, UIStyleKitScript.COLOR_CYAN, 0.28, 6.0, 4.0, 14)
 		else:
-			UIStyleKitScript.apply_compact_button(btn, 12, 6.0, 3.0)
+			UIStyleKitScript.apply_compact_button(btn, 14, 6.0, 4.0)
 		btn.pressed.connect(func():
 			var res := GameState.set_engine_mode(mid)
 			if not res["ok"]:

@@ -2,15 +2,43 @@
 	"resources": [
 		{"id": "food", "name": "口粮", "unit": "人·日", "category": "survival", "color": "#5ce09e"},
 		{"id": "water", "name": "液态水", "unit": "m³", "category": "survival", "color": "#4dc4ff"},
-		{"id": "stone", "name": "石材", "unit": "t", "category": "material", "color": "#b8c2cc"},
-		{"id": "metal", "name": "金属", "unit": "t", "category": "material", "color": "#8da4c2"},
-		{"id": "fuel", "name": "燃料", "unit": "t", "category": "material", "color": "#ffb347"},
-		{"id": "alloy", "name": "精密合金", "unit": "t", "category": "material", "color": "#b78bff"},
-		{"id": "obs_data", "name": "基础观测卷", "unit": "份", "category": "tech", "color": "#6de8ff"},
-		{"id": "mech_sample", "name": "力学材料样本", "unit": "份", "category": "tech", "color": "#8be68b"},
-		{"id": "thermo_pack", "name": "热工水电包", "unit": "份", "category": "tech", "color": "#ffd166"},
-		{"id": "nuclear_theory", "name": "核能电磁卷", "unit": "份", "category": "tech", "color": "#ff85a2"},
-		{"id": "orbital_compute", "name": "轨道算力包", "unit": "份", "category": "tech", "color": "#c89bff"}
+		{"id": "stone", "name": "石材骨料", "unit": "t", "category": "survival", "color": "#b8c2cc"},
+		{"id": "fuel", "name": "有机燃料", "unit": "t", "category": "survival", "color": "#ffb347"},
+		{"id": "power_grid", "name": "电力(流态)", "unit": "kW", "category": "utility", "virtual": true, "color": "#ffe156"},
+		{"id": "thermal_grid", "name": "热能(流态)", "unit": "kW_th", "category": "utility", "virtual": true, "color": "#ff7354"},
+
+		{"id": "iron_ore", "name": "铁矿石", "unit": "t", "category": "ore", "color": "#9aa8ba"},
+		{"id": "copper_ore", "name": "铜矿石", "unit": "t", "category": "ore", "color": "#e08c55"},
+		{"id": "silica_ore", "name": "硅砂石英", "unit": "t", "category": "ore", "color": "#d8d6c2"},
+		{"id": "rare_nuclear_ore", "name": "稀土重核矿", "unit": "t", "category": "ore", "color": "#b878ff"},
+
+		{"id": "concrete", "name": "混凝土", "unit": "t", "category": "processed", "color": "#c7ccd1"},
+		{"id": "steel", "name": "钢材", "unit": "t", "category": "processed", "color": "#7f9ec2"},
+		{"id": "copper_wire", "name": "铜线导热管", "unit": "t", "category": "processed", "color": "#f09d5e"},
+		{"id": "glass", "name": "光学玻璃", "unit": "t", "category": "processed", "color": "#9de8f5"},
+		{"id": "chemicals", "name": "工业化学品", "unit": "t", "category": "processed", "color": "#7ce87c"},
+		{"id": "silicon_wafer", "name": "高纯硅片", "unit": "t", "category": "processed", "color": "#64b6ff"},
+
+		{"id": "mech_part", "name": "机械构件", "unit": "t", "category": "intermediate", "color": "#a8b8d0"},
+		{"id": "shield_panel", "name": "保温屏蔽板", "unit": "t", "category": "intermediate", "color": "#d4a86a"},
+		{"id": "thermal_unit", "name": "热泵制冷机组", "unit": "t", "category": "intermediate", "color": "#ff8866"},
+		{"id": "optics_kit", "name": "精密光学组件", "unit": "t", "category": "intermediate", "color": "#6de8ff"},
+		{"id": "circuit_board", "name": "基础电路板", "unit": "t", "category": "intermediate", "color": "#4ce0a8"},
+		{"id": "super_alloy", "name": "高强耐热合金", "unit": "t", "category": "intermediate", "color": "#c392ff"},
+		{"id": "compute_chip", "name": "精密算力芯片", "unit": "t", "category": "intermediate", "color": "#58a8ff"},
+		{"id": "nuclear_fuel", "name": "核燃料靶丸", "unit": "t", "category": "intermediate", "color": "#ff6b9d"},
+
+		{"id": "geo_core", "name": "地表勘探岩芯", "unit": "份", "category": "field", "color": "#e8c07d"},
+		{"id": "deep_sample", "name": "极地深层矿样", "unit": "份", "category": "field", "color": "#94d2ff"},
+		{"id": "astro_log", "name": "天体视差观测卷", "unit": "份", "category": "field", "color": "#7af0ff"},
+		{"id": "orbital_telemetry", "name": "高空轨道遥测", "unit": "份", "category": "field", "color": "#d29eff"},
+
+		{"id": "sci_survey", "name": "测绘地质卷", "unit": "份", "category": "tech", "color": "#f0c869"},
+		{"id": "sci_mech", "name": "机械水利包", "unit": "份", "category": "tech", "color": "#7be396"},
+		{"id": "sci_thermo", "name": "热工制冷包", "unit": "份", "category": "tech", "color": "#ff9666"},
+		{"id": "sci_elec", "name": "光学电磁矩阵", "unit": "份", "category": "tech", "color": "#5cd9ff"},
+		{"id": "sci_nuclear", "name": "核物理材料矩阵", "unit": "份", "category": "tech", "color": "#ff7aa8"},
+		{"id": "sci_orbital", "name": "宇航算力矩阵", "unit": "份", "category": "tech", "color": "#c48aff"}
 	],
 	"networks": [
 		{"id": "material", "name": "物质网", "short": "物质", "color": "#f4b942", "unit": "t/天", "separated": true, "conduit": "road"},
@@ -23,310 +51,630 @@
 	"conduits": [
 		{
 			"id": "road", "name": "基础道路", "shared_networks": ["material", "people", "comm", "water"],
-			"separated": true, "cost": {"stone": 1.0}, "opt_min": -120.0, "opt_max": 180.0,
-			"dmg_min": -220.0, "dmg_max": 400.0, "rad_dmg": 120.0, "base_speed": 6.0,
-			"description": "前期通用基础设施：同时承载物质、送人、信使通信与人力运水；高低温不毁道路本体，仅影响在途移动小建筑。"
+			"separated": true, "cost": {"stone": 0.25}, "unlock_tech": "",
+			"opt_min": -120.0, "opt_max": 180.0, "dmg_min": -240.0, "dmg_max": 420.0, "rad_dmg": 150.0,
+			"base_speed_kmh": 6.0, "description": "前期共用基础设施（1m 格）：同时承载物质、送人、信使通信与人力运水；高低温不毁道路本体，仅影响在途移动小建筑。"
+		},
+		{
+			"id": "highway", "name": "高速工业路", "shared_networks": ["material", "people", "comm"],
+			"separated": true, "cost": {"concrete": 0.35, "steel": 0.15}, "unlock_tech": "wireless_automation",
+			"opt_min": -140.0, "opt_max": 220.0, "dmg_min": -260.0, "dmg_max": 480.0, "rad_dmg": 180.0,
+			"base_speed_kmh": 60.0, "description": "高承载硬化路网：大幅提升重卡、通勤班车与勘探车移速（60 km/h），支撑跨数十公里区域联通。"
 		},
 		{
 			"id": "pipe_water", "name": "输水管道", "shared_networks": ["water"],
-			"separated": false, "cost": {"metal": 1.5}, "opt_min": 1.0, "opt_max": 85.0,
-			"dmg_min": -12.0, "dmg_max": 115.0, "rad_dmg": 40.0, "base_speed": 20.0,
-			"description": "一体型管道小建筑：高吞吐输水（m³/天），环境超阈值会损坏断流，需调温网伴热或加固。"
+			"separated": false, "cost": {"steel": 0.25}, "unlock_tech": "hydraulics",
+			"opt_min": 1.0, "opt_max": 85.0, "dmg_min": -14.0, "dmg_max": 120.0, "rad_dmg": 45.0,
+			"base_speed_kmh": 24.0, "description": "一体型管道小建筑：高吞吐输水（m³/天），环境超阈值会损坏断流，需调温或加固。"
 		},
 		{
 			"id": "pipe_thermal", "name": "调温管道", "shared_networks": ["thermal"],
-			"separated": false, "cost": {"metal": 2.0}, "opt_min": -45.0, "opt_max": 110.0,
-			"dmg_min": -75.0, "dmg_max": 160.0, "rad_dmg": 50.0, "base_speed": 24.0,
-			"description": "一体型调温管网：向接触建筑与伴行设施输送热泵温控能力（kW_th）。"
+			"separated": false, "cost": {"steel": 0.25, "copper_wire": 0.20}, "unlock_tech": "thermodynamics",
+			"opt_min": -50.0, "opt_max": 120.0, "dmg_min": -85.0, "dmg_max": 175.0, "rad_dmg": 55.0,
+			"base_speed_kmh": 30.0, "description": "一体型热力循环管网（kW_th）：输出线向建筑供热，输入线将建筑多余热量抽回中心排往冷却塔。"
 		},
 		{
 			"id": "power_line", "name": "输电线路", "shared_networks": ["power"],
-			"separated": false, "cost": {"metal": 1.5}, "opt_min": -60.0, "opt_max": 120.0,
-			"dmg_min": -95.0, "dmg_max": 175.0, "rad_dmg": 28.0, "base_speed": 40.0,
-			"description": "一体型输电线网（kW）：无距离传输损耗，但超阈值或极端辐射将损坏断电。"
+			"separated": false, "cost": {"steel": 0.15, "copper_wire": 0.25}, "unlock_tech": "electrification",
+			"opt_min": -65.0, "opt_max": 125.0, "dmg_min": -100.0, "dmg_max": 185.0, "rad_dmg": 32.0,
+			"base_speed_kmh": 120.0, "description": "一体型输电线网（kW）：无距离传输损耗，但超阈值损坏会立刻引发区域停电。"
 		},
 		{
 			"id": "comm_cable", "name": "电子通信线缆", "shared_networks": ["comm"],
-			"separated": false, "cost": {"metal": 1.2}, "opt_min": -55.0, "opt_max": 105.0,
-			"dmg_min": -85.0, "dmg_max": 150.0, "rad_dmg": 22.0, "base_speed": 60.0,
-			"description": "有线电子通信线路：消除人工传信延迟，支持远程实时控制与灾后黑启动。"
+			"separated": false, "cost": {"copper_wire": 0.20, "glass": 0.10}, "unlock_tech": "electrification",
+			"opt_min": -60.0, "opt_max": 115.0, "dmg_min": -90.0, "dmg_max": 165.0, "rad_dmg": 26.0,
+			"base_speed_kmh": 300.0, "description": "有线电子通信线路：将信息延迟降至秒级，同时支撑片区内局域通信自治与自动化传感总线。"
 		}
 	],
 	"categories": [
 		{"id": "survival", "name": "生存与人口"},
 		{"id": "network", "name": "六大网络"},
-		{"id": "industry", "name": "资源与工业"},
-		{"id": "energy", "name": "能源与调温"},
-		{"id": "science", "name": "多维科研"},
+		{"id": "explore", "name": "探索与观测"},
+		{"id": "extract", "name": "开采与水利"},
+		{"id": "industry", "name": "深度装配线"},
+		{"id": "energy", "name": "能源与热力学"},
+		{"id": "science", "name": "实证科研"},
 		{"id": "mega", "name": "行星巨构"}
 	],
 	"buildings": [
 		{
-			"id": "command_center", "name": "指挥中心", "category": "survival", "size": 4,
-			"buildable": false, "demolishable": false, "cost": {},
-			"workers": 0, "housing": 0, "power_kw": 2.0, "min_power_ratio": 0.0, "water_m3": 0.05,
-			"opt_min": -20.0, "opt_max": 55.0, "dmg_min": -95.0, "dmg_max": 145.0, "rad_safe": 12.0, "rad_dmg": 48.0,
-			"threshold_jitter": 0.0, "storage_cap": 600.0, "battery_kwh": 240.0, "tank_m3": 40.0,
-			"description": "文明水晶：固定 5 名指挥员（绝境最多 4 人原地脱水产水存库，留 1 人守核）+ 0~10 名高防护特殊供应员。全局最高供应优先级。"
+			"id": "command_center", "name": "指挥中心", "category": "survival", "size": 16,
+			"buildable": false, "demolishable": false, "cost": {}, "build_days": 0.0,
+			"workers": 0, "housing": 0, "power_kw": 4.0, "min_power_ratio": 0.0, "water_m3": 0.08,
+			"insulation_u": 1.2, "heat_cap": 180.0, "self_heat_kw": 8.0, "target_temp_c": 20.0,
+			"opt_min": -15.0, "opt_max": 52.0, "dmg_min": -95.0, "dmg_max": 145.0, "rad_safe": 14.0, "rad_dmg": 55.0,
+			"threshold_jitter": 0.0, "storage_cap": 1000.0, "battery_kwh": 320.0, "tank_m3": 60.0,
+			"description": "文明水晶（16m×16m）：固定 5 名指挥员（绝境最多 4 人原地脱水产水存库，留 1 人守核）+ 0~10 名高防护特殊供应员。全局最高供应优先级。"
 		},
 		{
-			"id": "shelter", "name": "居所", "category": "survival", "size": 2,
-			"buildable": true, "cost": {"stone": 12.0}, "unlock_tech": "",
-			"workers": 0, "housing": 40, "power_kw": 0.0, "water_m3": 0.0,
-			"opt_min": 4.0, "opt_max": 34.0, "dmg_min": -22.0, "dmg_max": 58.0, "rad_safe": 2.5, "rad_dmg": 10.0,
-			"threshold_jitter": 2.5, "description": "容纳 40 名居住人口并统一补给食物与饮水；升级加固可大幅拓宽极温耐受。"
+			"id": "shelter", "name": "基础居所", "category": "survival", "size": 10,
+			"buildable": true, "cost": {"stone": 24.0}, "unlock_tech": "", "build_days": 0.4,
+			"workers": 0, "housing": 60, "power_kw": 0.0, "water_m3": 0.0,
+			"insulation_u": 4.5, "heat_cap": 55.0, "self_heat_kw": 4.5, "target_temp_c": 20.0,
+			"opt_min": 5.0, "opt_max": 33.0, "dmg_min": -22.0, "dmg_max": 58.0, "rad_safe": 2.5, "rad_dmg": 11.0,
+			"threshold_jitter": 2.5, "description": "容纳 60 名居住人口并统一补给口粮与饮水；接入调温网与加固保温板可显著降低内外温差漏热。"
 		},
 		{
-			"id": "nursery", "name": "人口培育中心", "category": "survival", "size": 2,
-			"buildable": true, "cost": {"stone": 16.0, "metal": 8.0}, "unlock_tech": "basic_civil",
-			"workers": 8, "power_kw": 25.0, "min_power_ratio": 0.3, "water_m3": 3.0,
-			"inputs": {"food": 6.0}, "pop_growth_per_day": 3.5,
-			"opt_min": 8.0, "opt_max": 32.0, "dmg_min": -18.0, "dmg_max": 54.0, "rad_safe": 2.0, "rad_dmg": 9.0,
-			"threshold_jitter": 2.0, "description": "专门的人口培育设施：消耗口粮、液态水与电力稳定增长文明人口。"
+			"id": "insulated_shelter", "name": "高抗保温公寓", "category": "survival", "size": 12,
+			"buildable": true, "cost": {"concrete": 36.0, "steel": 20.0, "shield_panel": 14.0}, "unlock_tech": "thermodynamics", "build_days": 0.9,
+			"workers": 0, "housing": 120, "power_kw": 25.0, "min_power_ratio": 0.0, "water_m3": 0.0,
+			"insulation_u": 1.6, "heat_cap": 120.0, "self_heat_kw": 10.0, "target_temp_c": 21.0,
+			"opt_min": 4.0, "opt_max": 35.0, "dmg_min": -58.0, "dmg_max": 98.0, "rad_safe": 7.0, "rad_dmg": 26.0,
+			"threshold_jitter": 2.5, "description": "采用保温屏蔽复合板的高密居所（120 人），隔热漏热系数 U 极低，大幅减轻极端乱纪元调温负荷。"
 		},
 		{
-			"id": "dehydrator", "name": "脱水浸泡中心", "category": "survival", "size": 2,
-			"buildable": true, "cost": {"stone": 14.0, "metal": 6.0}, "unlock_tech": "",
+			"id": "nursery", "name": "人口培育中心", "category": "survival", "size": 10,
+			"buildable": true, "cost": {"concrete": 24.0, "steel": 12.0}, "unlock_tech": "civil_engineering", "build_days": 0.7,
+			"workers": 9, "power_kw": 20.0, "min_power_ratio": 0.0, "water_m3": 3.0,
+			"inputs": {"food": 8.0}, "pop_growth_per_day": 6.0,
+			"insulation_u": 2.8, "heat_cap": 65.0, "self_heat_kw": 6.0, "target_temp_c": 22.0,
+			"opt_min": 10.0, "opt_max": 32.0, "dmg_min": -18.0, "dmg_max": 54.0, "rad_safe": 2.0, "rad_dmg": 9.5,
+			"threshold_jitter": 2.0, "description": "和平期人口培育设施：消耗口粮与液态水稳定增长文明人口（接入电网可进一步提速）。"
+		},
+		{
+			"id": "dehydrator", "name": "脱水浸泡中心", "category": "survival", "size": 10,
+			"buildable": true, "cost": {"stone": 26.0, "steel": 8.0}, "unlock_tech": "", "build_days": 0.5,
 			"workers": 6, "power_kw": 0.0, "water_m3": 4.0, "river_direct_water": true,
-			"dehydrate_rate": 30.0, "rehydrate_rate": 24.0, "water_per_person_m3": 0.08,
-			"opt_min": -5.0, "opt_max": 42.0, "dmg_min": -32.0, "dmg_max": 72.0, "rad_safe": 3.5, "rad_dmg": 14.0,
-			"threshold_jitter": 2.5, "description": "专门的脱水/唤醒设施：脱水产出液态水回流水网，浸泡唤醒消耗液态水；建于河边可直接取水。"
+			"dehydrate_rate": 36.0, "rehydrate_rate": 28.0, "water_per_person_m3": 0.08,
+			"insulation_u": 3.5, "heat_cap": 60.0, "self_heat_kw": 5.0, "target_temp_c": 20.0,
+			"opt_min": -5.0, "opt_max": 42.0, "dmg_min": -32.0, "dmg_max": 74.0, "rad_safe": 3.5, "rad_dmg": 14.0,
+			"threshold_jitter": 2.5, "description": "专用脱水/唤醒设施：脱水产出液态水回流水网，浸泡唤醒消耗液态水；紧贴河道可直接取水。"
 		},
 		{
-			"id": "dehydration_vault", "name": "分级脱水仓库", "category": "survival", "size": 4,
-			"buildable": true, "cost": {"stone": 24.0, "metal": 12.0}, "unlock_tech": "",
-			"workers": 4, "vault_cap": 200, "power_kw": 10.0, "min_power_ratio": 0.0, "water_m3": 0.0,
-			"opt_min": -40.0, "opt_max": 68.0, "dmg_min": -78.0, "dmg_max": 125.0, "rad_safe": 8.0, "rad_dmg": 28.0,
-			"threshold_jitter": 3.0, "description": "存放 200 名脱水干体（可升级扩容与加固）。超阈值损坏将人货同灭，建议分散多仓。"
+			"id": "dehydration_vault", "name": "分级脱水仓库", "category": "survival", "size": 14,
+			"buildable": true, "cost": {"concrete": 36.0, "steel": 20.0}, "unlock_tech": "", "build_days": 0.7,
+			"workers": 3, "vault_cap": 240, "power_kw": 8.0, "min_power_ratio": 0.0, "water_m3": 0.0,
+			"insulation_u": 1.4, "heat_cap": 150.0, "self_heat_kw": 2.0, "target_temp_c": 12.0,
+			"opt_min": -40.0, "opt_max": 68.0, "dmg_min": -82.0, "dmg_max": 128.0, "rad_safe": 9.0, "rad_dmg": 30.0,
+			"threshold_jitter": 3.0, "description": "封存 240 名脱水干体（可升级扩容与保温加固）。超阈值损坏将人货同灭，建议分散多仓。"
+		},
+		{
+			"id": "farm_open", "name": "露天聚落农田", "category": "survival", "size": 16,
+			"buildable": true, "cost": {"stone": 14.0}, "unlock_tech": "", "build_days": 0.35,
+			"workers": 9, "power_kw": 0.0, "water_m3": 4.5, "river_direct_water": true, "uses_vis_spectrum": true,
+			"outputs": {"food": 56.0},
+			"insulation_u": 12.0, "heat_cap": 35.0, "self_heat_kw": 0.0, "target_temp_c": 20.0,
+			"opt_min": 6.0, "opt_max": 34.0, "dmg_min": -14.0, "dmg_max": 52.0, "rad_safe": 2.2, "rad_dmg": 8.5,
+			"threshold_jitter": 2.0, "description": "依赖可见光谱（VIS）与液态水产出基础口粮；遇红星低 VIS 或严寒时大幅减产，建于河边可直接取水。"
+		},
+		{
+			"id": "greenhouse_led", "name": "人工光源温室", "category": "survival", "size": 16,
+			"buildable": true, "cost": {"steel": 24.0, "glass": 28.0, "shield_panel": 12.0}, "unlock_tech": "thermodynamics", "build_days": 0.9,
+			"workers": 9, "power_kw": 160.0, "min_power_ratio": 0.4, "water_m3": 4.0, "uses_vis_spectrum": false,
+			"outputs": {"food": 115.0},
+			"insulation_u": 2.2, "heat_cap": 85.0, "self_heat_kw": 18.0, "target_temp_c": 22.0,
+			"opt_min": 6.0, "opt_max": 36.0, "dmg_min": -48.0, "dmg_max": 86.0, "rad_safe": 5.5, "rad_dmg": 20.0,
+			"threshold_jitter": 2.5, "description": "以电力驱动人工植物光谱（不依赖室外 VIS），结合调温网可在暗夜极寒与红星期稳定产粮。"
+		},
+		{
+			"id": "synth_food_plant", "name": "合成营养液工厂", "category": "survival", "size": 16,
+			"buildable": true, "cost": {"steel": 42.0, "chemicals": 24.0, "circuit_board": 14.0}, "unlock_tech": "wireless_automation", "build_days": 1.2,
+			"workers": 12, "power_kw": 260.0, "min_power_ratio": 0.5, "water_m3": 6.0,
+			"inputs": {"chemicals": 3.5}, "outputs": {"food": 240.0},
+			"insulation_u": 2.0, "heat_cap": 95.0, "self_heat_kw": 28.0, "target_temp_c": 22.0,
+			"opt_min": -10.0, "opt_max": 48.0, "dmg_min": -58.0, "dmg_max": 102.0, "rad_safe": 7.0, "rad_dmg": 24.0,
+			"threshold_jitter": 2.5, "description": "高密化工合成口粮产线：以化学品、电力与液态水高速供给大型工业聚落。"
 		},
 
 		{
-			"id": "hub_material", "name": "物质网络中心", "category": "network", "size": 2,
-			"buildable": true, "cost": {"stone": 14.0}, "unlock_tech": "",
-			"network_type": "material", "is_hub": true, "hub_radius": 24, "interface_cap": 30.0,
-			"max_units": 6, "max_repair_units": 2, "workers": 6, "power_kw": 0.0, "water_m3": 0.4,
-			"inputs": {"food": 1.2}, "electric_upgrade_kw": 45.0,
-			"opt_min": -8.0, "opt_max": 42.0, "dmg_min": -34.0, "dmg_max": 74.0, "rad_safe": 4.0, "rad_dmg": 15.0,
-			"threshold_jitter": 2.5, "description": "铺设物质网并派出运输/维修移动小建筑；1 级人力消耗粮水，升级电力化后大幅提速增容。"
+			"id": "hub_material", "name": "物质网络中心", "category": "network", "size": 8,
+			"buildable": true, "cost": {"stone": 18.0}, "unlock_tech": "", "build_days": 0.45,
+			"network_type": "material", "is_hub": true, "hub_radius": 220, "interface_cap": 60.0,
+			"max_units": 8, "max_repair_units": 2, "workers": 6, "power_kw": 0.0, "water_m3": 0.4,
+			"inputs": {"food": 1.2}, "electric_upgrade_kw": 55.0,
+			"insulation_u": 3.2, "heat_cap": 70.0, "self_heat_kw": 4.0, "target_temp_c": 18.0,
+			"opt_min": -8.0, "opt_max": 42.0, "dmg_min": -36.0, "dmg_max": 76.0, "rad_safe": 4.0, "rad_dmg": 16.0,
+			"threshold_jitter": 2.5, "description": "管理运输与施工建材载体及维修队（内置维护底仓防死锁）；支持挂载四阶本地自动化预案。"
 		},
 		{
-			"id": "hub_people", "name": "送人网络中心", "category": "network", "size": 2,
-			"buildable": true, "cost": {"stone": 12.0}, "unlock_tech": "",
-			"network_type": "people", "is_hub": true, "hub_radius": 24, "interface_cap": 40.0,
-			"max_units": 6, "max_repair_units": 2, "workers": 4, "power_kw": 0.0, "water_m3": 0.3,
-			"electric_upgrade_kw": 40.0,
-			"opt_min": -8.0, "opt_max": 42.0, "dmg_min": -34.0, "dmg_max": 74.0, "rad_safe": 4.0, "rad_dmg": 15.0,
-			"threshold_jitter": 2.5, "description": "组织工人两班倒通勤与居住转运（1 进 1 出双向车道），升级保温班车可显著缩短通勤并提升抗寒。"
+			"id": "hub_people", "name": "送人网络中心", "category": "network", "size": 8,
+			"buildable": true, "cost": {"stone": 16.0}, "unlock_tech": "", "build_days": 0.45,
+			"network_type": "people", "is_hub": true, "hub_radius": 220, "interface_cap": 60.0,
+			"max_units": 8, "max_repair_units": 2, "workers": 3, "power_kw": 0.0, "water_m3": 0.3,
+			"electric_upgrade_kw": 45.0,
+			"insulation_u": 3.2, "heat_cap": 65.0, "self_heat_kw": 3.0, "target_temp_c": 18.0,
+			"opt_min": -8.0, "opt_max": 42.0, "dmg_min": -36.0, "dmg_max": 76.0, "rad_safe": 4.0, "rad_dmg": 16.0,
+			"threshold_jitter": 2.5, "description": "管理三班两倒（30h 制 20h 工/10h 休）通勤班车与施工工人派遣（1 进 1 出双向车道）。"
 		},
 		{
-			"id": "hub_comm", "name": "通信网络中心", "category": "network", "size": 2,
-			"buildable": true, "cost": {"stone": 12.0}, "unlock_tech": "",
-			"network_type": "comm", "is_hub": true, "hub_radius": 28, "interface_cap": 16.0,
-			"max_units": 4, "max_repair_units": 1, "workers": 4, "power_kw": 0.0, "water_m3": 0.2,
-			"electric_upgrade_kw": 30.0,
-			"opt_min": -10.0, "opt_max": 45.0, "dmg_min": -38.0, "dmg_max": 78.0, "rad_safe": 4.0, "rad_dmg": 16.0,
-			"threshold_jitter": 2.5, "description": "独立通信网中心：容量=可连接建筑上限，区分上行/下行；1 级人工传文件存在延迟，升级电气/无线实现实时遥控与黑启动。"
+			"id": "hub_comm", "name": "通信网络中心", "category": "network", "size": 8,
+			"buildable": true, "cost": {"stone": 16.0}, "unlock_tech": "", "build_days": 0.45,
+			"network_type": "comm", "is_hub": true, "hub_radius": 280, "interface_cap": 24.0,
+			"max_units": 5, "max_repair_units": 1, "workers": 3, "power_kw": 0.0, "water_m3": 0.2,
+			"electric_upgrade_kw": 35.0,
+			"insulation_u": 2.8, "heat_cap": 60.0, "self_heat_kw": 3.0, "target_temp_c": 18.0,
+			"opt_min": -10.0, "opt_max": 45.0, "dmg_min": -40.0, "dmg_max": 80.0, "rad_safe": 4.0, "rad_dmg": 16.0,
+			"threshold_jitter": 2.5, "description": "独立通信中枢：容量=可连建筑上限；主干断网时仍支撑局域通信自治群内自动化传感联动。"
 		},
 		{
-			"id": "hub_water", "name": "水网中心", "category": "network", "size": 2,
-			"buildable": true, "cost": {"stone": 14.0, "metal": 10.0}, "unlock_tech": "hydraulics",
-			"network_type": "water", "is_hub": true, "hub_radius": 28, "interface_cap": 60.0,
-			"max_units": 0, "max_repair_units": 2, "workers": 4, "power_kw": 25.0, "min_power_ratio": 0.25, "water_m3": 0.0,
+			"id": "hub_water", "name": "水网中心", "category": "network", "size": 8,
+			"buildable": true, "cost": {"concrete": 20.0, "steel": 14.0, "mech_part": 6.0}, "unlock_tech": "hydraulics", "build_days": 0.65,
+			"network_type": "water", "is_hub": true, "hub_radius": 280, "interface_cap": 120.0,
+			"max_units": 0, "max_repair_units": 2, "workers": 3, "power_kw": 25.0, "min_power_ratio": 0.2, "water_m3": 0.0,
+			"insulation_u": 2.6, "heat_cap": 80.0, "self_heat_kw": 4.0, "target_temp_c": 16.0,
 			"opt_min": 0.0, "opt_max": 60.0, "dmg_min": -24.0, "dmg_max": 95.0, "rad_safe": 5.0, "rad_dmg": 20.0,
-			"threshold_jitter": 2.5, "description": "加压输水管网核心（m³/天），网络内自保次高优，自动修复受损水管。"
+			"threshold_jitter": 2.5, "description": "加压输水管网核心（m³/天），保障生活、工业、浸泡复苏与冷却塔蒸发散热供水。"
 		},
 		{
-			"id": "hub_power", "name": "电网中心", "category": "network", "size": 2,
-			"buildable": true, "cost": {"stone": 14.0, "metal": 12.0}, "unlock_tech": "electrification",
-			"network_type": "power", "is_hub": true, "hub_radius": 32, "interface_cap": 600.0,
-			"max_units": 0, "max_repair_units": 2, "workers": 4, "power_kw": 10.0, "min_power_ratio": 0.0, "water_m3": 0.0,
-			"opt_min": -30.0, "opt_max": 65.0, "dmg_min": -60.0, "dmg_max": 115.0, "rad_safe": 6.0, "rad_dmg": 22.0,
-			"threshold_jitter": 2.5, "description": "区域配电中枢（kW），无传输损耗，断电即停摆需靠不断电或应急发电黑启动。"
+			"id": "hub_power", "name": "电网中心", "category": "network", "size": 8,
+			"buildable": true, "cost": {"concrete": 20.0, "steel": 16.0, "copper_wire": 16.0}, "unlock_tech": "electrification", "build_days": 0.65,
+			"network_type": "power", "is_hub": true, "hub_radius": 320, "interface_cap": 1200.0,
+			"max_units": 0, "max_repair_units": 2, "workers": 3, "power_kw": 8.0, "min_power_ratio": 0.0, "water_m3": 0.0,
+			"insulation_u": 2.6, "heat_cap": 75.0, "self_heat_kw": 8.0, "target_temp_c": 18.0,
+			"opt_min": -30.0, "opt_max": 65.0, "dmg_min": -62.0, "dmg_max": 118.0, "rad_safe": 6.0, "rad_dmg": 22.0,
+			"threshold_jitter": 2.5, "description": "区域配电中枢（kW），无传输损耗，断电即停摆；支持挂载按优先级自动切负荷预案。"
 		},
 		{
-			"id": "hub_thermal", "name": "调温网中心", "category": "network", "size": 2,
-			"buildable": true, "cost": {"stone": 16.0, "metal": 14.0}, "unlock_tech": "thermodynamics",
-			"network_type": "thermal", "is_hub": true, "hub_radius": 28, "interface_cap": 400.0,
-			"max_units": 0, "max_repair_units": 2, "workers": 4, "power_kw": 35.0, "min_power_ratio": 0.25, "water_m3": 2.0,
-			"opt_min": -25.0, "opt_max": 65.0, "dmg_min": -58.0, "dmg_max": 115.0, "rad_safe": 6.0, "rad_dmg": 22.0,
-			"threshold_jitter": 2.5, "description": "区域调温管网中枢（kW_th），优先自保并向覆盖建筑与管道提供伴热/制冷。"
+			"id": "hub_thermal", "name": "调温网中心", "category": "network", "size": 10,
+			"buildable": true, "cost": {"steel": 22.0, "copper_wire": 18.0, "thermal_unit": 10.0}, "unlock_tech": "thermodynamics", "build_days": 0.8,
+			"network_type": "thermal", "is_hub": true, "hub_radius": 280, "interface_cap": 900.0,
+			"max_units": 0, "max_repair_units": 2, "workers": 6, "power_kw": 40.0, "min_power_ratio": 0.25, "water_m3": 0.0,
+			"insulation_u": 1.8, "heat_cap": 110.0, "self_heat_kw": 6.0, "target_temp_c": 20.0,
+			"opt_min": -28.0, "opt_max": 68.0, "dmg_min": -60.0, "dmg_max": 120.0, "rad_safe": 6.0, "rad_dmg": 22.0,
+			"threshold_jitter": 2.5, "description": "热力交换枢纽（kW_th）：汇集电热/废热向建筑内部供暖，或由热泵抽热排往冷却塔（热可电造、冷只能转移）。"
 		},
 		{
-			"id": "exchanger", "name": "跨网交换器", "category": "network", "size": 2,
-			"buildable": true, "cost": {"stone": 18.0, "metal": 14.0}, "unlock_tech": "basic_civil",
-			"is_exchanger": true, "workers": 4, "power_kw": 15.0, "min_power_ratio": 0.0, "water_m3": 0.0,
-			"exchange_cap": 80.0, "opt_min": -20.0, "opt_max": 58.0, "dmg_min": -50.0, "dmg_max": 100.0, "rad_safe": 5.0, "rad_dmg": 20.0,
+			"id": "exchanger", "name": "跨网交换器", "category": "network", "size": 6,
+			"buildable": true, "cost": {"concrete": 18.0, "steel": 14.0, "mech_part": 6.0}, "unlock_tech": "civil_engineering", "build_days": 0.6,
+			"is_exchanger": true, "workers": 3, "power_kw": 12.0, "min_power_ratio": 0.0, "water_m3": 0.0,
+			"exchange_cap": 120.0, "insulation_u": 2.6, "heat_cap": 60.0, "self_heat_kw": 3.0, "target_temp_c": 18.0,
+			"opt_min": -20.0, "opt_max": 58.0, "dmg_min": -50.0, "dmg_max": 102.0, "rad_safe": 5.0, "rad_dmg": 20.0,
 			"threshold_jitter": 2.5, "description": "桥接两张同类独立网络（两网间最多 1 座、严禁成环），按水位压力传导自动跨多跳均衡。"
 		},
 		{
-			"id": "wireless_tx", "name": "无线发射天线", "category": "network", "size": 2,
-			"buildable": true, "cost": {"metal": 20.0, "alloy": 8.0}, "unlock_tech": "radio_comm",
-			"wireless_role": "tx", "workers": 2, "power_kw": 60.0, "min_power_ratio": 0.5, "water_m3": 0.0,
-			"opt_min": -45.0, "opt_max": 80.0, "dmg_min": -85.0, "dmg_max": 135.0, "rad_safe": 6.0, "rad_dmg": 20.0,
-			"threshold_jitter": 2.5, "description": "通过电气线路连接通信网并向全球无线接收天线发射零延迟指令与黑启动信号。"
+			"id": "wireless_tx", "name": "无线发射天线", "category": "network", "size": 6,
+			"buildable": true, "cost": {"steel": 24.0, "copper_wire": 16.0, "circuit_board": 12.0}, "unlock_tech": "wireless_automation", "build_days": 0.8,
+			"wireless_role": "tx", "workers": 3, "power_kw": 70.0, "min_power_ratio": 0.5, "water_m3": 0.0,
+			"insulation_u": 2.4, "heat_cap": 65.0, "self_heat_kw": 12.0, "target_temp_c": 20.0,
+			"opt_min": -45.0, "opt_max": 82.0, "dmg_min": -88.0, "dmg_max": 138.0, "rad_safe": 6.0, "rad_dmg": 22.0,
+			"threshold_jitter": 2.5, "description": "经电气线路连接首都通信网，向远方无线接收天线发送实时指令、黑启动信号与望远镜联测同步。"
 		},
 		{
-			"id": "wireless_rx", "name": "无线接收天线", "category": "network", "size": 2,
-			"buildable": true, "cost": {"metal": 18.0, "alloy": 6.0}, "unlock_tech": "radio_comm",
-			"wireless_role": "rx", "workers": 2, "power_kw": 35.0, "min_power_ratio": 0.5, "water_m3": 0.0,
-			"opt_min": -45.0, "opt_max": 80.0, "dmg_min": -85.0, "dmg_max": 135.0, "rad_safe": 6.0, "rad_dmg": 20.0,
-			"threshold_jitter": 2.5, "description": "接收无线发射天线信号，再经电气线路接入本地通信中心与设施，实现跨大洲实时操控。"
-		},
-
-		{
-			"id": "farm", "name": "聚落农田", "category": "industry", "size": 2,
-			"buildable": true, "cost": {"stone": 10.0}, "unlock_tech": "",
-			"workers": 10, "power_kw": 0.0, "water_m3": 4.0, "river_direct_water": true, "needs_light": true,
-			"outputs": {"food": 36.0},
-			"opt_min": 6.0, "opt_max": 34.0, "dmg_min": -14.0, "dmg_max": 52.0, "rad_safe": 2.0, "rad_dmg": 8.0,
-			"threshold_jitter": 2.0, "description": "产出基础口粮（人·日）；建于河边可直接取水，否则需水网供水。"
-		},
-		{
-			"id": "water_pump", "name": "河岸取水站", "category": "industry", "size": 1,
-			"buildable": true, "cost": {"stone": 8.0}, "unlock_tech": "",
-			"require_river": true, "water_injector": true, "workers": 4, "power_kw": 0.0, "water_produce_m3": 45.0,
-			"opt_min": 0.0, "opt_max": 50.0, "dmg_min": -20.0, "dmg_max": 80.0, "rad_safe": 4.0, "rad_dmg": 15.0,
-			"threshold_jitter": 2.0, "description": "必须建于河边：抽取液态河水注入水网（m³/天）；河水结冰或干枯时停产。"
-		},
-		{
-			"id": "rain_collector", "name": "集雨集雪冷凝场", "category": "industry", "size": 2,
-			"buildable": true, "cost": {"stone": 12.0, "metal": 4.0}, "unlock_tech": "basic_civil",
-			"water_injector": true, "weather_collector": true, "workers": 4, "power_kw": 10.0, "min_power_ratio": 0.0, "water_produce_m3": 32.0,
-			"opt_min": -25.0, "opt_max": 55.0, "dmg_min": -55.0, "dmg_max": 95.0, "rad_safe": 5.0, "rad_dmg": 18.0,
-			"threshold_jitter": 2.5, "description": "不依赖河道矿点：采集天降雨雪与大气冷凝水注入水网，受水循环波动大。"
-		},
-		{
-			"id": "ice_melter", "name": "融冰取水厂", "category": "industry", "size": 2,
-			"buildable": true, "cost": {"stone": 14.0, "metal": 10.0}, "unlock_tech": "hydraulics",
-			"water_injector": true, "ice_melter": true, "workers": 6, "power_kw": 40.0, "min_power_ratio": 0.3,
-			"inputs": {"fuel": 1.2}, "water_produce_m3": 55.0,
-			"opt_min": -55.0, "opt_max": 35.0, "dmg_min": -95.0, "dmg_max": 75.0, "rad_safe": 5.0, "rad_dmg": 20.0,
-			"threshold_jitter": 3.0, "description": "在河湖结冰或积雪覆盖期融化冰层注入水网，是极寒乱纪元的供水命脉。"
-		},
-		{
-			"id": "mine_stone", "name": "采矿场", "category": "industry", "size": 2,
-			"buildable": true, "cost": {"stone": 10.0}, "unlock_tech": "",
-			"require_deposit": "mineral", "workers": 10, "power_kw": 0.0, "water_m3": 1.0, "river_direct_water": true,
-			"outputs": {"stone": 16.0, "metal": 8.0},
-			"opt_min": -12.0, "opt_max": 45.0, "dmg_min": -40.0, "dmg_max": 80.0, "rad_safe": 4.0, "rad_dmg": 16.0,
-			"threshold_jitter": 2.5, "description": "开采有限矿藏（石材/金属，会挖完！）；矿脉枯竭后须向外开拓新网络。"
-		},
-		{
-			"id": "mine_fuel", "name": "燃料矿井", "category": "industry", "size": 2,
-			"buildable": true, "cost": {"stone": 14.0, "metal": 6.0}, "unlock_tech": "basic_civil",
-			"require_deposit": "fuel", "workers": 10, "power_kw": 15.0, "min_power_ratio": 0.0, "water_m3": 1.5,
-			"outputs": {"fuel": 14.0},
-			"opt_min": -18.0, "opt_max": 48.0, "dmg_min": -45.0, "dmg_max": 85.0, "rad_safe": 4.0, "rad_dmg": 16.0,
-			"threshold_jitter": 2.5, "description": "开采有限燃料矿脉（t/天，会挖完），供热电厂、融冰厂与重工业消耗。"
-		},
-		{
-			"id": "alloy_foundry", "name": "精密合金厂", "category": "industry", "size": 4,
-			"buildable": true, "cost": {"stone": 24.0, "metal": 28.0}, "unlock_tech": "metallurgy",
-			"workers": 18, "power_kw": 180.0, "min_power_ratio": 0.4, "water_m3": 8.0,
-			"inputs": {"metal": 10.0, "fuel": 5.0}, "outputs": {"alloy": 6.5},
-			"opt_min": -15.0, "opt_max": 60.0, "dmg_min": -48.0, "dmg_max": 105.0, "rad_safe": 5.0, "rad_dmg": 20.0,
-			"threshold_jitter": 3.0, "description": "冶炼高强度抗灾精密合金（t/天），是无线设施、核能与行星巨构的核心建材。"
+			"id": "wireless_rx", "name": "无线接收天线", "category": "network", "size": 6,
+			"buildable": true, "cost": {"steel": 20.0, "copper_wire": 14.0, "circuit_board": 10.0}, "unlock_tech": "wireless_automation", "build_days": 0.8,
+			"wireless_role": "rx", "workers": 3, "power_kw": 40.0, "min_power_ratio": 0.5, "water_m3": 0.0,
+			"insulation_u": 2.4, "heat_cap": 60.0, "self_heat_kw": 8.0, "target_temp_c": 20.0,
+			"opt_min": -45.0, "opt_max": 82.0, "dmg_min": -88.0, "dmg_max": 138.0, "rad_safe": 6.0, "rad_dmg": 22.0,
+			"threshold_jitter": 2.5, "description": "接收无线信号后经电气线路接入本地通信中心，让数十公里外的矿区与望远镜站回归实时联网。"
 		},
 
 		{
-			"id": "hand_generator", "name": "应急人力发电机", "category": "energy", "size": 1,
-			"buildable": true, "cost": {"stone": 8.0, "metal": 6.0}, "unlock_tech": "electrification",
-			"workers": 6, "power_produce_kw": 120.0, "black_start": true,
-			"opt_min": -20.0, "opt_max": 50.0, "dmg_min": -45.0, "dmg_max": 85.0, "rad_safe": 4.0, "rad_dmg": 15.0,
-			"threshold_jitter": 2.5, "description": "黑启动专用：不依赖外部电网即可输出 120 kW 应急电力，并支持经通信网远程启动。"
+			"id": "expedition_hub", "name": "探险中心", "category": "explore", "size": 12,
+			"buildable": true, "cost": {"stone": 24.0, "steel": 8.0}, "unlock_tech": "", "build_days": 0.5,
+			"is_expedition_hub": true, "max_expeditions": 3, "workers": 6, "power_kw": 0.0, "water_m3": 1.0,
+			"inputs": {"food": 2.0}, "insulation_u": 3.0, "heat_cap": 70.0, "self_heat_kw": 3.0, "target_temp_c": 18.0,
+			"opt_min": -12.0, "opt_max": 44.0, "dmg_min": -42.0, "dmg_max": 78.0, "rad_safe": 4.0, "rad_dmg": 15.0,
+			"threshold_jitter": 2.5, "description": "管理并派出探险队/勘探车（移动小建筑）：指定 1,200m 目标区块后自动出发勘探 3×3 矿藏并自动返航带回岩芯。"
 		},
 		{
-			"id": "solar_array", "name": "太阳能电站", "category": "energy", "size": 4,
-			"buildable": true, "cost": {"stone": 16.0, "metal": 18.0}, "unlock_tech": "electrification",
-			"workers": 4, "power_produce_kw": 320.0, "needs_light": true, "black_start": true,
-			"opt_min": -40.0, "opt_max": 75.0, "dmg_min": -80.0, "dmg_max": 130.0, "rad_safe": 6.0, "rad_dmg": 22.0,
-			"threshold_jitter": 3.0, "description": "依赖天体光照发电（320 kW）；大灾回暖日照恢复时可自动重启供电完成黑启动。"
-		},
-		{
-			"id": "thermal_plant", "name": "燃料热电厂", "category": "energy", "size": 4,
-			"buildable": true, "cost": {"stone": 24.0, "metal": 22.0}, "unlock_tech": "thermodynamics",
-			"workers": 14, "power_produce_kw": 900.0, "water_m3": 12.0, "inputs": {"fuel": 6.0},
-			"opt_min": -20.0, "opt_max": 60.0, "dmg_min": -55.0, "dmg_max": 105.0, "rad_safe": 5.0, "rad_dmg": 20.0,
-			"threshold_jitter": 3.0, "description": "稳定高功率发电（900 kW），需燃料与冷却水，适合暗夜极寒期顶梁供电。"
-		},
-		{
-			"id": "heater_station", "name": "热泵调温站", "category": "energy", "size": 2,
-			"buildable": true, "cost": {"stone": 14.0, "metal": 16.0}, "unlock_tech": "thermodynamics",
-			"workers": 6, "power_kw": 120.0, "min_power_ratio": 0.3, "water_m3": 3.0, "thermal_produce_kw": 500.0,
+			"id": "temp_station", "name": "定量温度监测站", "category": "explore", "size": 4,
+			"buildable": true, "cost": {"stone": 10.0, "glass": 4.0, "steel": 4.0}, "unlock_tech": "thermometry_survey", "build_days": 0.35,
+			"monitors_temp": true, "workers": 3, "power_kw": 0.0, "water_m3": 0.1,
+			"insulation_u": 3.2, "heat_cap": 35.0, "self_heat_kw": 1.0, "target_temp_c": 18.0,
 			"opt_min": -45.0, "opt_max": 75.0, "dmg_min": -85.0, "dmg_max": 135.0, "rad_safe": 6.0, "rad_dmg": 22.0,
-			"threshold_jitter": 3.0, "description": "向调温网注入 500 kW_th 双向供暖/制冷功率，拉宽覆盖区内建筑与管道的实际工作温度。"
+			"threshold_jitter": 2.5, "description": "纯粹现实监测站：接入通信网后点亮所在 1,200m 区块定量温度(°C)、升级 L1 告警并充当本地自动化温度传感器。"
 		},
 		{
-			"id": "fusion_reactor", "name": "重核聚变堆", "category": "energy", "size": 8,
-			"buildable": true, "cost": {"metal": 80.0, "alloy": 45.0}, "unlock_tech": "fusion_energy",
-			"workers": 28, "power_produce_kw": 6500.0, "water_m3": 25.0, "inputs": {"fuel": 4.0},
-			"opt_min": -65.0, "opt_max": 100.0, "dmg_min": -120.0, "dmg_max": 180.0, "rad_safe": 14.0, "rad_dmg": 42.0,
-			"threshold_jitter": 3.5, "description": "8×8 行星级聚变能源核心（6,500 kW），支撑超算、磁层护盾与千格巨构。"
+			"id": "rad_station", "name": "电离辐射监测站", "category": "explore", "size": 4,
+			"buildable": true, "cost": {"steel": 12.0, "glass": 6.0, "circuit_board": 4.0}, "unlock_tech": "electrification", "build_days": 0.45,
+			"monitors_rad": true, "workers": 3, "power_kw": 15.0, "min_power_ratio": 0.3, "water_m3": 0.0,
+			"insulation_u": 2.8, "heat_cap": 40.0, "self_heat_kw": 2.0, "target_temp_c": 18.0,
+			"opt_min": -50.0, "opt_max": 80.0, "dmg_min": -95.0, "dmg_max": 145.0, "rad_safe": 12.0, "rad_dmg": 38.0,
+			"threshold_jitter": 2.5, "description": "纯粹现实监测站：接入通信网后点亮所在区块电离辐射(mSv/h)与 F5 热力图，为自动化提供辐射传感输入。"
+		},
+		{
+			"id": "telescope_basic", "name": "光学天文望远镜", "category": "explore", "size": 10,
+			"buildable": true, "cost": {"concrete": 24.0, "steel": 18.0, "optics_kit": 8.0}, "unlock_tech": "optical_astronomy", "build_days": 0.75,
+			"is_telescope": true, "telescope_tier": 1, "forecast_power": 1.2,
+			"workers": 6, "power_kw": 15.0, "min_power_ratio": 0.0, "water_m3": 0.3,
+			"insulation_u": 2.6, "heat_cap": 65.0, "self_heat_kw": 3.0, "target_temp_c": 16.0,
+			"opt_min": -25.0, "opt_max": 48.0, "dmg_min": -58.0, "dmg_max": 90.0, "rad_safe": 5.0, "rad_dmg": 18.0,
+			"threshold_jitter": 2.5, "description": "受星球自转、朝向与白天眩光制约断续观星；接入通信网后解锁星图与集合预报，并在有效窗口产出「天体视差观测卷」。"
+		},
+		{
+			"id": "telescope_array", "name": "高精度联测望远镜阵", "category": "explore", "size": 14,
+			"buildable": true, "cost": {"steel": 42.0, "optics_kit": 20.0, "circuit_board": 16.0}, "unlock_tech": "wireless_automation", "build_days": 1.1,
+			"is_telescope": true, "telescope_tier": 2, "forecast_power": 3.0,
+			"workers": 9, "power_kw": 90.0, "min_power_ratio": 0.4, "water_m3": 1.0,
+			"insulation_u": 2.0, "heat_cap": 95.0, "self_heat_kw": 12.0, "target_temp_c": 16.0,
+			"opt_min": -38.0, "opt_max": 58.0, "dmg_min": -78.0, "dmg_max": 112.0, "rad_safe": 7.0, "rad_dmg": 24.0,
+			"threshold_jitter": 2.5, "description": "配合跨区无线通信多点布站可拉长三角视差基线、大幅压缩集合预报误差并高效产出「天体视差观测卷」。"
+		},
+		{
+			"id": "deep_radar", "name": "深层地质勘探雷达", "category": "explore", "size": 12,
+			"buildable": true, "cost": {"steel": 36.0, "copper_wire": 22.0, "circuit_board": 14.0}, "unlock_tech": "wireless_automation", "build_days": 0.9,
+			"reveals_deep_ores": true, "workers": 6, "power_kw": 120.0, "min_power_ratio": 0.5, "water_m3": 1.0,
+			"insulation_u": 2.4, "heat_cap": 80.0, "self_heat_kw": 16.0, "target_temp_c": 18.0,
+			"opt_min": -35.0, "opt_max": 60.0, "dmg_min": -70.0, "dmg_max": 110.0, "rad_safe": 6.0, "rad_dmg": 22.0,
+			"threshold_jitter": 2.5, "description": "探测已勘探区块内的深层「稀土重核矿」脉，开启核物理与耐热合金工业线。"
+		},
+		{
+			"id": "balloon_station", "name": "高空探空气球站", "category": "explore", "size": 12,
+			"buildable": true, "cost": {"steel": 28.0, "chemicals": 18.0, "optics_kit": 10.0, "circuit_board": 10.0}, "unlock_tech": "wireless_automation", "build_days": 0.9,
+			"workers": 6, "power_kw": 80.0, "min_power_ratio": 0.4, "water_m3": 1.0,
+			"inputs": {"chemicals": 1.2}, "outputs": {"orbital_telemetry": 3.5},
+			"insulation_u": 2.6, "heat_cap": 70.0, "self_heat_kw": 8.0, "target_temp_c": 18.0,
+			"opt_min": -35.0, "opt_max": 58.0, "dmg_min": -70.0, "dmg_max": 105.0, "rad_safe": 6.0, "rad_dmg": 22.0,
+			"threshold_jitter": 2.5, "description": "持续放飞高空探空气球，实测高层电磁辐射与大气数据，产出早期「高空轨道遥测」。"
+		},
+		{
+			"id": "launch_pad", "name": "轨道火箭发射场", "category": "explore", "size": 24,
+			"buildable": true, "cost": {"concrete": 120.0, "steel": 90.0, "super_alloy": 45.0, "compute_chip": 24.0}, "unlock_tech": "orbital_aerospace", "build_days": 2.4,
+			"is_launch_pad": true, "workers": 18, "power_kw": 480.0, "min_power_ratio": 0.5, "water_m3": 14.0,
+			"inputs": {"fuel": 6.0, "super_alloy": 1.2}, "outputs": {"orbital_telemetry": 10.0},
+			"insulation_u": 2.2, "heat_cap": 220.0, "self_heat_kw": 40.0, "target_temp_c": 20.0,
+			"opt_min": -45.0, "opt_max": 75.0, "dmg_min": -90.0, "dmg_max": 135.0, "rad_safe": 10.0, "rad_dmg": 32.0,
+			"threshold_jitter": 3.0, "description": "发射全球遥感气象卫星（点亮全球实时热力图与气候）与空间望远镜卫星（彻底消除自转与昼夜盲区）。"
 		},
 
 		{
-			"id": "observatory", "name": "观星台", "category": "science", "size": 2,
-			"buildable": true, "cost": {"stone": 14.0, "metal": 6.0}, "unlock_tech": "",
-			"workers": 6, "power_kw": 0.0, "water_m3": 0.5, "outputs": {"obs_data": 5.0},
-			"forecast_power": 1.0,
-			"opt_min": -15.0, "opt_max": 45.0, "dmg_min": -45.0, "dmg_max": 80.0, "rad_safe": 4.0, "rad_dmg": 15.0,
-			"threshold_jitter": 2.5, "description": "产出「基础观测卷」（份/天），并提升集合轨道预报的初始观测精度。"
+			"id": "quarry_stone", "name": "露天采石场", "category": "extract", "size": 10,
+			"buildable": true, "cost": {"stone": 12.0}, "unlock_tech": "", "build_days": 0.3,
+			"workers": 6, "power_kw": 0.0, "water_m3": 0.5, "river_direct_water": true,
+			"outputs": {"stone": 28.0},
+			"insulation_u": 6.0, "heat_cap": 50.0, "self_heat_kw": 2.0, "target_temp_c": 18.0,
+			"opt_min": -15.0, "opt_max": 46.0, "dmg_min": -42.0, "dmg_max": 84.0, "rad_safe": 4.0, "rad_dmg": 16.0,
+			"threshold_jitter": 2.5, "description": "开采地表基岩产出「石材骨料」（t/天），是铺路、地基与混凝土的起点。"
 		},
 		{
-			"id": "mech_lab", "name": "力学工坊", "category": "science", "size": 2,
-			"buildable": true, "cost": {"stone": 16.0, "metal": 12.0}, "unlock_tech": "basic_civil",
-			"workers": 10, "power_kw": 30.0, "min_power_ratio": 0.25, "water_m3": 1.5,
-			"inputs": {"stone": 3.0, "metal": 2.0}, "outputs": {"mech_sample": 4.5},
-			"opt_min": -10.0, "opt_max": 45.0, "dmg_min": -38.0, "dmg_max": 78.0, "rad_safe": 4.0, "rad_dmg": 15.0,
-			"threshold_jitter": 2.5, "description": "消耗石材与金属产出「力学材料样本」，驱动水利、电气与冶金科技解锁。"
+			"id": "mine_iron", "name": "铁矿开采井", "category": "extract", "size": 10,
+			"buildable": true, "cost": {"stone": 18.0}, "unlock_tech": "", "build_days": 0.4,
+			"require_deposit": "iron_ore", "workers": 6, "power_kw": 0.0, "water_m3": 0.8, "river_direct_water": true,
+			"outputs": {"iron_ore": 24.0},
+			"insulation_u": 5.0, "heat_cap": 60.0, "self_heat_kw": 4.0, "target_temp_c": 18.0,
+			"opt_min": -15.0, "opt_max": 48.0, "dmg_min": -44.0, "dmg_max": 86.0, "rad_safe": 4.0, "rad_dmg": 16.0,
+			"threshold_jitter": 2.5, "description": "开采有限铁矿脉（会挖完！）；须建于已勘探铁矿子格或首都露头上。"
 		},
 		{
-			"id": "thermo_lab", "name": "热工研究所", "category": "science", "size": 4,
-			"buildable": true, "cost": {"stone": 24.0, "metal": 22.0}, "unlock_tech": "electrification",
-			"workers": 14, "power_kw": 110.0, "min_power_ratio": 0.4, "water_m3": 4.0,
-			"inputs": {"fuel": 3.0, "metal": 2.0}, "outputs": {"thermo_pack": 4.0},
-			"opt_min": -18.0, "opt_max": 52.0, "dmg_min": -50.0, "dmg_max": 92.0, "rad_safe": 5.0, "rad_dmg": 18.0,
-			"threshold_jitter": 2.5, "description": "产出「热工水电包」，解锁调温网、无线通信与高效抗灾加固技术。"
+			"id": "mine_copper", "name": "铜矿开采井", "category": "extract", "size": 10,
+			"buildable": true, "cost": {"stone": 18.0, "steel": 6.0}, "unlock_tech": "civil_engineering", "build_days": 0.45,
+			"require_deposit": "copper_ore", "workers": 6, "power_kw": 0.0, "water_m3": 0.8, "river_direct_water": true,
+			"outputs": {"copper_ore": 22.0},
+			"insulation_u": 5.0, "heat_cap": 60.0, "self_heat_kw": 4.0, "target_temp_c": 18.0,
+			"opt_min": -15.0, "opt_max": 48.0, "dmg_min": -44.0, "dmg_max": 86.0, "rad_safe": 4.0, "rad_dmg": 16.0,
+			"threshold_jitter": 2.5, "description": "开采有限铜矿脉（会挖完！），为输电线、导热管与电子工业提供原料。"
 		},
 		{
-			"id": "nuclear_lab", "name": "核能电磁实验室", "category": "science", "size": 4,
-			"buildable": true, "cost": {"metal": 40.0, "alloy": 20.0}, "unlock_tech": "metallurgy",
-			"workers": 18, "power_kw": 320.0, "min_power_ratio": 0.5, "water_m3": 8.0,
-			"inputs": {"alloy": 2.5, "fuel": 3.0}, "outputs": {"nuclear_theory": 3.5},
-			"opt_min": -28.0, "opt_max": 60.0, "dmg_min": -68.0, "dmg_max": 110.0, "rad_safe": 8.0, "rad_dmg": 26.0,
-			"threshold_jitter": 3.0, "description": "产出「核能电磁卷」，解锁聚变堆、行星磁层发生器与轨道超算。"
+			"id": "mine_silica", "name": "硅砂采掘场", "category": "extract", "size": 10,
+			"buildable": true, "cost": {"stone": 16.0, "steel": 6.0}, "unlock_tech": "thermometry_survey", "build_days": 0.45,
+			"require_deposit": "silica_ore", "workers": 6, "power_kw": 0.0, "water_m3": 1.0, "river_direct_water": true,
+			"outputs": {"silica_ore": 22.0},
+			"insulation_u": 5.0, "heat_cap": 55.0, "self_heat_kw": 3.0, "target_temp_c": 18.0,
+			"opt_min": -15.0, "opt_max": 50.0, "dmg_min": -44.0, "dmg_max": 88.0, "rad_safe": 4.0, "rad_dmg": 16.0,
+			"threshold_jitter": 2.5, "description": "开采有限硅砂石英脉（会挖完！），制造光学玻璃、望远镜镜片与高纯硅片。"
 		},
 		{
-			"id": "supercomputer", "name": "轨道超算中心", "category": "science", "size": 8,
-			"buildable": true, "cost": {"metal": 70.0, "alloy": 55.0}, "unlock_tech": "radio_comm",
-			"workers": 22, "power_kw": 1200.0, "min_power_ratio": 0.6, "water_m3": 16.0,
-			"inputs": {"alloy": 2.0}, "outputs": {"orbital_compute": 3.5}, "forecast_power": 4.0,
-			"opt_min": -30.0, "opt_max": 48.0, "dmg_min": -70.0, "dmg_max": 95.0, "rad_safe": 9.0, "rad_dmg": 28.0,
-			"threshold_jitter": 3.0, "description": "8×8 超算中心：产出「轨道算力包」，显著收窄集合预报概率扇面并开启 L2 红线预警。"
+			"id": "mine_fuel", "name": "有机燃料矿井", "category": "extract", "size": 10,
+			"buildable": true, "cost": {"stone": 18.0, "steel": 6.0}, "unlock_tech": "", "build_days": 0.45,
+			"require_deposit": "fuel", "workers": 6, "power_kw": 0.0, "water_m3": 1.0, "river_direct_water": true,
+			"outputs": {"fuel": 24.0},
+			"insulation_u": 4.8, "heat_cap": 60.0, "self_heat_kw": 5.0, "target_temp_c": 18.0,
+			"opt_min": -18.0, "opt_max": 48.0, "dmg_min": -46.0, "dmg_max": 86.0, "rad_safe": 4.0, "rad_dmg": 16.0,
+			"threshold_jitter": 2.5, "description": "开采有限有机燃料脉（会挖完！），供炼钢、火电热电联产与化工使用。"
+		},
+		{
+			"id": "mine_rare", "name": "稀土重核矿井", "category": "extract", "size": 12,
+			"buildable": true, "cost": {"concrete": 36.0, "steel": 28.0, "mech_part": 16.0}, "unlock_tech": "wireless_automation", "build_days": 0.9,
+			"require_deposit": "rare_nuclear_ore", "workers": 9, "power_kw": 120.0, "min_power_ratio": 0.4, "water_m3": 3.0,
+			"outputs": {"rare_nuclear_ore": 14.0},
+			"insulation_u": 3.0, "heat_cap": 80.0, "self_heat_kw": 12.0, "target_temp_c": 18.0,
+			"opt_min": -28.0, "opt_max": 58.0, "dmg_min": -64.0, "dmg_max": 105.0, "rad_safe": 8.0, "rad_dmg": 26.0,
+			"threshold_jitter": 2.5, "description": "开采由深层地质雷达发现的有限稀土与重核矿脉，支撑耐热合金、算力芯片与核能。"
+		},
+		{
+			"id": "water_pump", "name": "河岸取水注水站", "category": "extract", "size": 6,
+			"buildable": true, "cost": {"stone": 12.0}, "unlock_tech": "", "build_days": 0.35,
+			"require_river": true, "water_injector": true, "workers": 3, "power_kw": 0.0, "water_produce_m3": 65.0,
+			"insulation_u": 4.5, "heat_cap": 45.0, "self_heat_kw": 2.0, "target_temp_c": 16.0,
+			"opt_min": 0.0, "opt_max": 50.0, "dmg_min": -20.0, "dmg_max": 82.0, "rad_safe": 4.0, "rad_dmg": 15.0,
+			"threshold_jitter": 2.0, "description": "专用河边注水站（普通河边建筑不可向水网注水）：抽取液态河水注入水网，结冰或干枯时停产。"
+		},
+		{
+			"id": "rain_collector", "name": "集雨集雪冷凝场", "category": "extract", "size": 12,
+			"buildable": true, "cost": {"stone": 16.0}, "unlock_tech": "", "build_days": 0.45,
+			"water_injector": true, "weather_collector": true, "workers": 3, "power_kw": 0.0, "min_power_ratio": 0.0, "water_produce_m3": 42.0,
+			"insulation_u": 4.0, "heat_cap": 55.0, "self_heat_kw": 1.0, "target_temp_c": 15.0,
+			"opt_min": -25.0, "opt_max": 55.0, "dmg_min": -58.0, "dmg_max": 98.0, "rad_safe": 5.0, "rad_dmg": 18.0,
+			"threshold_jitter": 2.5, "description": "不依赖河道：采集天降雨雪与大气冷凝水注入水网，保障内陆冷启动不断水。"
+		},
+		{
+			"id": "ice_melter", "name": "融冰取水厂", "category": "extract", "size": 10,
+			"buildable": true, "cost": {"concrete": 20.0, "steel": 14.0, "mech_part": 6.0}, "unlock_tech": "hydraulics", "build_days": 0.6,
+			"water_injector": true, "ice_melter": true, "workers": 6, "power_kw": 35.0, "min_power_ratio": 0.25,
+			"inputs": {"fuel": 1.5}, "water_produce_m3": 75.0,
+			"insulation_u": 2.4, "heat_cap": 70.0, "self_heat_kw": 14.0, "target_temp_c": 15.0,
+			"opt_min": -55.0, "opt_max": 35.0, "dmg_min": -95.0, "dmg_max": 75.0, "rad_safe": 5.0, "rad_dmg": 20.0,
+			"threshold_jitter": 3.0, "description": "在河湖封冻或积雪期融化冰雪注入水网，是极寒乱纪元的供水生命线。"
 		},
 
 		{
-			"id": "planetary_shield", "name": "行星磁层发生器", "category": "mega", "size": 16,
-			"buildable": true, "cost": {"metal": 160.0, "alloy": 120.0}, "unlock_tech": "magnetosphere",
-			"workers": 45, "power_kw": 2600.0, "min_power_ratio": 0.5, "water_m3": 20.0, "shield_power": 0.45,
-			"opt_min": -75.0, "opt_max": 120.0, "dmg_min": -140.0, "dmg_max": 210.0, "rad_safe": 22.0, "rad_dmg": 65.0,
-			"threshold_jitter": 4.0, "description": "16×16（256 格）巨构：张开行星人工磁层大幅削减恒星碰撞与耀斑致命辐射。"
+			"id": "concrete_mixer", "name": "混凝土搅拌站", "category": "industry", "size": 10,
+			"buildable": true, "cost": {"stone": 20.0}, "unlock_tech": "", "build_days": 0.4,
+			"workers": 6, "power_kw": 0.0, "water_m3": 3.0, "river_direct_water": true,
+			"inputs": {"stone": 16.0}, "outputs": {"concrete": 20.0},
+			"insulation_u": 4.2, "heat_cap": 65.0, "self_heat_kw": 6.0, "target_temp_c": 18.0,
+			"opt_min": 0.0, "opt_max": 48.0, "dmg_min": -28.0, "dmg_max": 88.0, "rad_safe": 4.0, "rad_dmg": 16.0,
+			"threshold_jitter": 2.5, "description": "将石材骨料与液态水拌合为「混凝土」（t/天），供高级建筑地基与保温外墙施工。"
 		},
 		{
-			"id": "orbital_engine", "name": "轨道修正推进巨构", "category": "mega", "size": 32,
-			"buildable": true, "cost": {"stone": 240.0, "metal": 280.0, "alloy": 220.0}, "unlock_tech": "orbital_correction",
-			"workers": 80, "power_kw": 4800.0, "min_power_ratio": 0.5, "water_m3": 30.0, "inputs": {"fuel": 12.0},
-			"engine_thrust": 1.2,
-			"opt_min": -85.0, "opt_max": 140.0, "dmg_min": -155.0, "dmg_max": 240.0, "rad_safe": 25.0, "rad_dmg": 75.0,
-			"threshold_jitter": 4.0, "description": "32×32（1,024 格）终极巨构：暂时修正行星轨道、避开撞星或在关键窗口诱发单恒星稳定态。"
+			"id": "steel_smelter", "name": "炼钢高炉", "category": "industry", "size": 12,
+			"buildable": true, "cost": {"stone": 24.0, "concrete": 10.0}, "unlock_tech": "", "build_days": 0.5,
+			"workers": 9, "power_kw": 0.0, "water_m3": 2.5, "river_direct_water": true,
+			"inputs": {"iron_ore": 14.0, "fuel": 5.0}, "outputs": {"steel": 14.0}, "waste_heat_export": 45.0,
+			"insulation_u": 3.5, "heat_cap": 95.0, "self_heat_kw": 32.0, "target_temp_c": 26.0,
+			"opt_min": -18.0, "opt_max": 58.0, "dmg_min": -52.0, "dmg_max": 110.0, "rad_safe": 5.0, "rad_dmg": 18.0,
+			"threshold_jitter": 2.5, "description": "冶炼铁矿与燃料产出「钢材」，运行期间产生可观废热，接入调温网可用于极寒区供暖。"
 		},
 		{
-			"id": "starship_yard", "name": "星际逃离方舟船坞", "category": "mega", "size": 32,
-			"buildable": true, "cost": {"metal": 320.0, "alloy": 320.0, "fuel": 180.0}, "unlock_tech": "interstellar_escape",
-			"workers": 100, "power_kw": 5200.0, "min_power_ratio": 0.6, "water_m3": 35.0, "inputs": {"alloy": 6.0, "fuel": 8.0},
-			"ark_builder": true,
-			"opt_min": -80.0, "opt_max": 130.0, "dmg_min": -150.0, "dmg_max": 230.0, "rad_safe": 22.0, "rad_dmg": 70.0,
-			"threshold_jitter": 4.0, "description": "32×32（1,024 格）终极巨构：持续总装星际远征舰队，竣工启航后达成「结局二：星际逃离」。"
+			"id": "copper_mill", "name": "铜线拉制厂", "category": "industry", "size": 10,
+			"buildable": true, "cost": {"concrete": 18.0, "steel": 14.0}, "unlock_tech": "civil_engineering", "build_days": 0.55,
+			"workers": 6, "power_kw": 20.0, "min_power_ratio": 0.0, "water_m3": 1.5,
+			"inputs": {"copper_ore": 12.0, "fuel": 2.0}, "outputs": {"copper_wire": 14.0},
+			"insulation_u": 3.4, "heat_cap": 70.0, "self_heat_kw": 16.0, "target_temp_c": 22.0,
+			"opt_min": -14.0, "opt_max": 52.0, "dmg_min": -44.0, "dmg_max": 96.0, "rad_safe": 4.5, "rad_dmg": 18.0,
+			"threshold_jitter": 2.5, "description": "将铜矿精炼拉制为「铜线导热管」，服务电网、通信缆、热泵与电子产线。"
+		},
+		{
+			"id": "glass_kiln", "name": "光学玻璃窑炉", "category": "industry", "size": 10,
+			"buildable": true, "cost": {"concrete": 18.0, "steel": 12.0}, "unlock_tech": "thermometry_survey", "build_days": 0.55,
+			"workers": 6, "power_kw": 0.0, "water_m3": 1.5,
+			"inputs": {"silica_ore": 12.0, "fuel": 4.0}, "outputs": {"glass": 12.0}, "waste_heat_export": 30.0,
+			"insulation_u": 3.2, "heat_cap": 85.0, "self_heat_kw": 26.0, "target_temp_c": 25.0,
+			"opt_min": -16.0, "opt_max": 56.0, "dmg_min": -48.0, "dmg_max": 108.0, "rad_safe": 5.0, "rad_dmg": 18.0,
+			"threshold_jitter": 2.5, "description": "高温熔炼硅砂产出「光学玻璃」，制造温度站仪表、温室、光伏面板与望远镜镜坯。"
+		},
+		{
+			"id": "chem_plant", "name": "基础化工厂", "category": "industry", "size": 12,
+			"buildable": true, "cost": {"concrete": 26.0, "steel": 20.0, "copper_wire": 10.0}, "unlock_tech": "hydraulics", "build_days": 0.7,
+			"workers": 9, "power_kw": 65.0, "min_power_ratio": 0.0, "water_m3": 6.0,
+			"inputs": {"fuel": 6.0}, "outputs": {"chemicals": 12.0},
+			"insulation_u": 2.8, "heat_cap": 85.0, "self_heat_kw": 22.0, "target_temp_c": 22.0,
+			"opt_min": -10.0, "opt_max": 52.0, "dmg_min": -42.0, "dmg_max": 94.0, "rad_safe": 5.0, "rad_dmg": 18.0,
+			"threshold_jitter": 2.5, "description": "合成制冷工质、隔热发泡、半导体蚀刻液与营养液前驱体「工业化学品」。"
+		},
+		{
+			"id": "silicon_fab", "name": "高纯硅精炼厂", "category": "industry", "size": 12,
+			"buildable": true, "cost": {"concrete": 28.0, "steel": 24.0, "copper_wire": 16.0}, "unlock_tech": "electrification", "build_days": 0.8,
+			"workers": 9, "power_kw": 130.0, "min_power_ratio": 0.4, "water_m3": 5.0,
+			"inputs": {"silica_ore": 10.0, "chemicals": 3.0}, "outputs": {"silicon_wafer": 9.0},
+			"insulation_u": 2.4, "heat_cap": 90.0, "self_heat_kw": 30.0, "target_temp_c": 22.0,
+			"opt_min": -8.0, "opt_max": 48.0, "dmg_min": -40.0, "dmg_max": 92.0, "rad_safe": 4.5, "rad_dmg": 16.0,
+			"threshold_jitter": 2.5, "description": "提纯拉晶产出「高纯硅片」，是太阳能电池、电路板与算力芯片的工业咽喉。"
+		},
+		{
+			"id": "mech_factory", "name": "机械构件装配厂", "category": "industry", "size": 12,
+			"buildable": true, "cost": {"concrete": 22.0, "steel": 18.0}, "unlock_tech": "civil_engineering", "build_days": 0.65,
+			"workers": 9, "power_kw": 35.0, "min_power_ratio": 0.0, "water_m3": 1.5,
+			"inputs": {"steel": 10.0, "copper_wire": 5.0}, "outputs": {"mech_part": 10.0},
+			"insulation_u": 3.0, "heat_cap": 80.0, "self_heat_kw": 16.0, "target_temp_c": 20.0,
+			"opt_min": -14.0, "opt_max": 50.0, "dmg_min": -44.0, "dmg_max": 94.0, "rad_safe": 5.0, "rad_dmg": 18.0,
+			"threshold_jitter": 2.5, "description": "加工齿轮、加压泵体与底盘「机械构件」，供水网、载具重建与光学支架使用。"
+		},
+		{
+			"id": "shield_factory", "name": "保温屏蔽板厂", "category": "industry", "size": 12,
+			"buildable": true, "cost": {"concrete": 28.0, "steel": 24.0, "mech_part": 10.0}, "unlock_tech": "thermodynamics", "build_days": 0.75,
+			"workers": 9, "power_kw": 85.0, "min_power_ratio": 0.35, "water_m3": 3.0,
+			"inputs": {"concrete": 10.0, "steel": 6.0, "chemicals": 3.0}, "outputs": {"shield_panel": 9.0},
+			"insulation_u": 2.4, "heat_cap": 90.0, "self_heat_kw": 18.0, "target_temp_c": 20.0,
+			"opt_min": -18.0, "opt_max": 54.0, "dmg_min": -50.0, "dmg_max": 98.0, "rad_safe": 6.0, "rad_dmg": 22.0,
+			"threshold_jitter": 2.5, "description": "压制隔热与电离辐射物理屏蔽复合板，用于建筑保温加固（降低漏热 U 值）与高抗居所。"
+		},
+		{
+			"id": "thermal_unit_factory", "name": "热泵制冷机工厂", "category": "industry", "size": 12,
+			"buildable": true, "cost": {"concrete": 26.0, "steel": 24.0, "mech_part": 12.0}, "unlock_tech": "hydraulics", "build_days": 0.75,
+			"workers": 9, "power_kw": 90.0, "min_power_ratio": 0.35, "water_m3": 2.5,
+			"inputs": {"steel": 8.0, "copper_wire": 6.0, "chemicals": 3.5}, "outputs": {"thermal_unit": 8.0},
+			"insulation_u": 2.6, "heat_cap": 85.0, "self_heat_kw": 20.0, "target_temp_c": 20.0,
+			"opt_min": -16.0, "opt_max": 52.0, "dmg_min": -48.0, "dmg_max": 96.0, "rad_safe": 5.5, "rad_dmg": 20.0,
+			"threshold_jitter": 2.5, "description": "装配压缩机与换热盘管「热泵制冷机组」，建造调温网中心、冷却塔与热工实验包。"
+		},
+		{
+			"id": "optics_workshop", "name": "精密光学工坊", "category": "industry", "size": 10,
+			"buildable": true, "cost": {"concrete": 20.0, "steel": 14.0, "glass": 14.0}, "unlock_tech": "optical_astronomy", "build_days": 0.65,
+			"workers": 6, "power_kw": 30.0, "min_power_ratio": 0.0, "water_m3": 1.5,
+			"inputs": {"glass": 8.0, "mech_part": 4.0}, "outputs": {"optics_kit": 7.5},
+			"insulation_u": 2.4, "heat_cap": 65.0, "self_heat_kw": 8.0, "target_temp_c": 20.0,
+			"opt_min": 0.0, "opt_max": 42.0, "dmg_min": -36.0, "dmg_max": 82.0, "rad_safe": 4.0, "rad_dmg": 16.0,
+			"threshold_jitter": 2.5, "description": "研磨镀膜镜片与赤道仪支架「精密光学组件」，是建造望远镜与光学电磁科研的核心。"
+		},
+		{
+			"id": "electronics_fab", "name": "电子电路装配厂", "category": "industry", "size": 12,
+			"buildable": true, "cost": {"concrete": 30.0, "steel": 24.0, "silicon_wafer": 16.0}, "unlock_tech": "electrification", "build_days": 0.85,
+			"workers": 9, "power_kw": 140.0, "min_power_ratio": 0.45, "water_m3": 3.5,
+			"inputs": {"copper_wire": 6.0, "silicon_wafer": 6.0, "chemicals": 3.0}, "outputs": {"circuit_board": 8.0},
+			"insulation_u": 2.2, "heat_cap": 85.0, "self_heat_kw": 26.0, "target_temp_c": 20.0,
+			"opt_min": 2.0, "opt_max": 42.0, "dmg_min": -38.0, "dmg_max": 86.0, "rad_safe": 3.5, "rad_dmg": 15.0,
+			"threshold_jitter": 2.5, "description": "制造「基础电路板」，支撑无线通信天线、辐射监测站与网络中心 2 阶电子逻辑自动化。"
+		},
+		{
+			"id": "alloy_foundry", "name": "耐热特种合金厂", "category": "industry", "size": 16,
+			"buildable": true, "cost": {"concrete": 48.0, "steel": 42.0, "thermal_unit": 14.0}, "unlock_tech": "nuclear_materials", "build_days": 1.2,
+			"workers": 12, "power_kw": 280.0, "min_power_ratio": 0.5, "water_m3": 8.0,
+			"inputs": {"steel": 12.0, "rare_nuclear_ore": 6.0}, "outputs": {"super_alloy": 8.0}, "waste_heat_export": 70.0,
+			"insulation_u": 2.0, "heat_cap": 140.0, "self_heat_kw": 55.0, "target_temp_c": 26.0,
+			"opt_min": -24.0, "opt_max": 64.0, "dmg_min": -64.0, "dmg_max": 122.0, "rad_safe": 8.0, "rad_dmg": 28.0,
+			"threshold_jitter": 3.0, "description": "真空电弧熔炼「高强耐热合金」，服务核反应堆壳体、运载火箭与行星级巨构。"
+		},
+		{
+			"id": "chip_fab", "name": "精密算力芯片厂", "category": "industry", "size": 16,
+			"buildable": true, "cost": {"concrete": 46.0, "super_alloy": 20.0, "circuit_board": 24.0, "optics_kit": 14.0}, "unlock_tech": "nuclear_materials", "build_days": 1.3,
+			"workers": 12, "power_kw": 360.0, "min_power_ratio": 0.6, "water_m3": 9.0,
+			"inputs": {"circuit_board": 6.0, "silicon_wafer": 6.0, "rare_nuclear_ore": 3.0}, "outputs": {"compute_chip": 6.0},
+			"insulation_u": 1.8, "heat_cap": 115.0, "self_heat_kw": 48.0, "target_temp_c": 20.0,
+			"opt_min": 4.0, "opt_max": 38.0, "dmg_min": -44.0, "dmg_max": 86.0, "rad_safe": 4.0, "rad_dmg": 16.0,
+			"threshold_jitter": 2.5, "description": "光刻封装「精密算力芯片」，驱动轨道超算中心、卫星载荷与 3 阶可编程状态机自动化。"
+		},
+		{
+			"id": "nuclear_refinery", "name": "核燃料精制厂", "category": "industry", "size": 16,
+			"buildable": true, "cost": {"concrete": 52.0, "steel": 40.0, "shield_panel": 24.0, "circuit_board": 16.0}, "unlock_tech": "nuclear_materials", "build_days": 1.3,
+			"workers": 12, "power_kw": 320.0, "min_power_ratio": 0.5, "water_m3": 12.0,
+			"inputs": {"rare_nuclear_ore": 8.0, "chemicals": 5.0}, "outputs": {"nuclear_fuel": 6.0},
+			"insulation_u": 1.8, "heat_cap": 135.0, "self_heat_kw": 38.0, "target_temp_c": 20.0,
+			"opt_min": -26.0, "opt_max": 58.0, "dmg_min": -68.0, "dmg_max": 115.0, "rad_safe": 14.0, "rad_dmg": 42.0,
+			"threshold_jitter": 3.0, "description": "浓缩提纯重核与聚变靶丸「核燃料」，为裂变/聚变堆与宇航推进提供高密能量源。"
+		},
+
+		{
+			"id": "hand_generator", "name": "应急人力发电机", "category": "energy", "size": 6,
+			"buildable": true, "cost": {"stone": 12.0, "steel": 8.0, "copper_wire": 6.0}, "unlock_tech": "electrification", "build_days": 0.35,
+			"workers": 6, "power_produce_kw": 160.0, "black_start": true,
+			"insulation_u": 3.6, "heat_cap": 45.0, "self_heat_kw": 4.0, "target_temp_c": 18.0,
+			"opt_min": -20.0, "opt_max": 50.0, "dmg_min": -48.0, "dmg_max": 88.0, "rad_safe": 4.0, "rad_dmg": 16.0,
+			"threshold_jitter": 2.5, "description": "黑启动专用：无需外部供电即可输出 160 kW 应急电力，支持经通信网远程启动重启电网。"
+		},
+		{
+			"id": "solar_array", "name": "太阳能光伏阵列", "category": "energy", "size": 16,
+			"buildable": true, "cost": {"steel": 18.0, "glass": 20.0, "silicon_wafer": 14.0}, "unlock_tech": "electrification", "build_days": 0.7,
+			"workers": 3, "power_produce_kw": 480.0, "uses_vis_spectrum": true, "black_start": true,
+			"insulation_u": 6.0, "heat_cap": 65.0, "self_heat_kw": 4.0, "target_temp_c": 22.0,
+			"opt_min": -45.0, "opt_max": 78.0, "dmg_min": -88.0, "dmg_max": 138.0, "rad_safe": 7.0, "rad_dmg": 26.0,
+			"threshold_jitter": 3.0, "description": "直接转换可见光谱（VIS）输出 480 kW 清洁电力；极寒回暖日照恢复时可自动黑启动供电。"
+		},
+		{
+			"id": "coal_chp", "name": "燃煤热电联产厂", "category": "energy", "size": 16,
+			"buildable": true, "cost": {"concrete": 36.0, "steel": 30.0, "copper_wire": 18.0, "mech_part": 12.0}, "unlock_tech": "electrification", "build_days": 0.9,
+			"workers": 12, "power_produce_kw": 1100.0, "waste_heat_export": 420.0, "water_m3": 10.0,
+			"inputs": {"fuel": 8.0},
+			"insulation_u": 2.8, "heat_cap": 135.0, "self_heat_kw": 45.0, "target_temp_c": 24.0,
+			"opt_min": -24.0, "opt_max": 60.0, "dmg_min": -60.0, "dmg_max": 112.0, "rad_safe": 5.5, "rad_dmg": 20.0,
+			"threshold_jitter": 3.0, "description": "主力发电（1,100 kW）并同步向调温网输出 420 kW_th 工业废热（热电联产），大幅节省极寒期供暖电力。"
+		},
+		{
+			"id": "electric_boiler", "name": "电热供暖锅炉站", "category": "energy", "size": 10,
+			"buildable": true, "cost": {"steel": 18.0, "copper_wire": 14.0, "thermal_unit": 8.0}, "unlock_tech": "thermodynamics", "build_days": 0.6,
+			"workers": 3, "power_kw": 260.0, "min_power_ratio": 0.25, "water_m3": 1.0, "thermal_produce_kw": 650.0,
+			"insulation_u": 2.2, "heat_cap": 85.0, "self_heat_kw": 15.0, "target_temp_c": 24.0,
+			"opt_min": -55.0, "opt_max": 75.0, "dmg_min": -95.0, "dmg_max": 135.0, "rad_safe": 6.5, "rad_dmg": 24.0,
+			"threshold_jitter": 3.0, "description": "热可通过电制造：向调温网注入 650 kW_th 供热功率，守护极寒期建筑内部温度。"
+		},
+		{
+			"id": "cooling_tower", "name": "蒸发冷却排热塔", "category": "energy", "size": 14,
+			"buildable": true, "cost": {"concrete": 32.0, "steel": 24.0, "thermal_unit": 14.0}, "unlock_tech": "thermodynamics", "build_days": 0.8,
+			"workers": 6, "power_kw": 140.0, "min_power_ratio": 0.3, "water_m3": 14.0, "river_direct_water": true,
+			"cooling_reject_kw": 900.0, "cooling_water_m3": 14.0,
+			"insulation_u": 2.6, "heat_cap": 115.0, "self_heat_kw": 6.0, "target_temp_c": 22.0,
+			"opt_min": -20.0, "opt_max": 85.0, "dmg_min": -55.0, "dmg_max": 145.0, "rad_safe": 7.0, "rad_dmg": 26.0,
+			"threshold_jitter": 3.0, "description": "冷只能转移热量：以蒸发液态水向外界排放 900 kW_th 建筑余热！酷热乱纪元断水或断电将致制冷瘫痪。"
+		},
+		{
+			"id": "fission_reactor", "name": "核裂变反应堆", "category": "energy", "size": 20,
+			"buildable": true, "cost": {"concrete": 90.0, "super_alloy": 40.0, "shield_panel": 36.0, "circuit_board": 24.0}, "unlock_tech": "nuclear_materials", "build_days": 1.8,
+			"workers": 18, "power_produce_kw": 4200.0, "waste_heat_export": 900.0, "water_m3": 22.0,
+			"inputs": {"nuclear_fuel": 2.5},
+			"insulation_u": 1.6, "heat_cap": 240.0, "self_heat_kw": 85.0, "target_temp_c": 24.0,
+			"opt_min": -50.0, "opt_max": 88.0, "dmg_min": -105.0, "dmg_max": 165.0, "rad_safe": 16.0, "rad_dmg": 48.0,
+			"threshold_jitter": 3.5, "description": "4,200 kW 高密核电与 900 kW_th 余热核心，彻底摆脱日照与化石燃料束缚。"
+		},
+		{
+			"id": "fusion_reactor", "name": "重核聚变电站", "category": "energy", "size": 28,
+			"buildable": true, "cost": {"super_alloy": 120.0, "compute_chip": 48.0, "shield_panel": 60.0}, "unlock_tech": "orbital_aerospace", "build_days": 3.0,
+			"workers": 24, "power_produce_kw": 14000.0, "waste_heat_export": 1600.0, "water_m3": 30.0,
+			"inputs": {"nuclear_fuel": 3.0},
+			"insulation_u": 1.4, "heat_cap": 340.0, "self_heat_kw": 110.0, "target_temp_c": 24.0,
+			"opt_min": -70.0, "opt_max": 108.0, "dmg_min": -130.0, "dmg_max": 195.0, "rad_safe": 22.0, "rad_dmg": 62.0,
+			"threshold_jitter": 4.0, "description": "14,000 kW 行星级聚变能源核心，支撑轨道超算、发射场与后期百米级巨构。"
+		},
+
+		{
+			"id": "lab_survey", "name": "地质测绘研究院", "category": "science", "size": 10,
+			"buildable": true, "cost": {"stone": 20.0}, "unlock_tech": "", "build_days": 0.45,
+			"workers": 6, "power_kw": 0.0, "water_m3": 0.5,
+			"inputs": {"geo_core": 1.0, "stone": 2.0}, "outputs": {"sci_survey": 6.0},
+			"insulation_u": 3.2, "heat_cap": 60.0, "self_heat_kw": 3.0, "target_temp_c": 20.0,
+			"opt_min": -10.0, "opt_max": 42.0, "dmg_min": -38.0, "dmg_max": 76.0, "rad_safe": 4.0, "rad_dmg": 15.0,
+			"threshold_jitter": 2.5, "description": "实证科研：分析探险队带回的「地表勘探岩芯」，产出「测绘地质卷」解锁测温、土木与早期光学。"
+		},
+		{
+			"id": "lab_mech", "name": "力学与水利实验室", "category": "science", "size": 12,
+			"buildable": true, "cost": {"concrete": 24.0, "steel": 18.0}, "unlock_tech": "civil_engineering", "build_days": 0.65,
+			"workers": 9, "power_kw": 25.0, "min_power_ratio": 0.0, "water_m3": 2.5,
+			"inputs": {"mech_part": 2.0, "steel": 2.5}, "outputs": {"sci_mech": 6.0},
+			"insulation_u": 2.8, "heat_cap": 75.0, "self_heat_kw": 10.0, "target_temp_c": 20.0,
+			"opt_min": -12.0, "opt_max": 45.0, "dmg_min": -40.0, "dmg_max": 82.0, "rad_safe": 4.5, "rad_dmg": 16.0,
+			"threshold_jitter": 2.5, "description": "工程实验科研：消耗机械构件、钢材与试验水力产出「机械水利包」，驱动管网、电气化与 1 阶自动化。"
+		},
+		{
+			"id": "lab_thermo", "name": "热工与制冷实验室", "category": "science", "size": 12,
+			"buildable": true, "cost": {"concrete": 28.0, "steel": 24.0, "thermal_unit": 10.0}, "unlock_tech": "hydraulics", "build_days": 0.75,
+			"workers": 9, "power_kw": 110.0, "min_power_ratio": 0.35, "water_m3": 4.0,
+			"inputs": {"thermal_unit": 1.6, "fuel": 3.0}, "outputs": {"sci_thermo": 6.0},
+			"insulation_u": 2.4, "heat_cap": 85.0, "self_heat_kw": 24.0, "target_temp_c": 22.0,
+			"opt_min": -16.0, "opt_max": 52.0, "dmg_min": -48.0, "dmg_max": 94.0, "rad_safe": 5.0, "rad_dmg": 18.0,
+			"threshold_jitter": 2.5, "description": "工程实验科研：消耗热泵机组、燃料与电力进行真实热循环实验，产出「热工制冷包」。"
+		},
+		{
+			"id": "lab_elec", "name": "光学电磁与天体研究院", "category": "science", "size": 14,
+			"buildable": true, "cost": {"concrete": 32.0, "optics_kit": 14.0, "circuit_board": 14.0}, "unlock_tech": "optical_astronomy", "build_days": 0.85,
+			"workers": 12, "power_kw": 140.0, "min_power_ratio": 0.4, "water_m3": 2.5,
+			"inputs": {"optics_kit": 1.4, "circuit_board": 1.4, "astro_log": 1.2}, "outputs": {"sci_elec": 6.0},
+			"insulation_u": 2.2, "heat_cap": 95.0, "self_heat_kw": 20.0, "target_temp_c": 20.0,
+			"opt_min": -14.0, "opt_max": 48.0, "dmg_min": -46.0, "dmg_max": 88.0, "rad_safe": 5.0, "rad_dmg": 18.0,
+			"threshold_jitter": 2.5, "description": "实证科研：结合望远镜真实捕获的「天体视差观测卷」与光学电路实验产出「光学电磁矩阵」，解锁无线通信与 2 阶自动化。"
+		},
+		{
+			"id": "lab_nuclear", "name": "核物理与特种材料院", "category": "science", "size": 16,
+			"buildable": true, "cost": {"concrete": 48.0, "steel": 42.0, "shield_panel": 24.0, "circuit_board": 16.0}, "unlock_tech": "wireless_automation", "build_days": 1.1,
+			"workers": 15, "power_kw": 320.0, "min_power_ratio": 0.5, "water_m3": 7.0,
+			"inputs": {"rare_nuclear_ore": 2.5, "deep_sample": 1.0, "steel": 3.0}, "outputs": {"sci_nuclear": 5.5},
+			"insulation_u": 1.8, "heat_cap": 130.0, "self_heat_kw": 38.0, "target_temp_c": 20.0,
+			"opt_min": -26.0, "opt_max": 58.0, "dmg_min": -68.0, "dmg_max": 112.0, "rad_safe": 10.0, "rad_dmg": 32.0,
+			"threshold_jitter": 3.0, "description": "实证科研：消耗深层极地矿样与重核矿产出「核物理材料矩阵」，解锁核能、3 阶可编程状态机与航天。"
+		},
+		{
+			"id": "supercomputer", "name": "轨道超算中心", "category": "science", "size": 20,
+			"buildable": true, "cost": {"concrete": 64.0, "super_alloy": 36.0, "compute_chip": 32.0}, "unlock_tech": "nuclear_materials", "build_days": 1.6,
+			"workers": 18, "power_kw": 1100.0, "min_power_ratio": 0.6, "water_m3": 14.0,
+			"inputs": {"compute_chip": 1.0, "orbital_telemetry": 1.5}, "outputs": {"sci_orbital": 5.5},
+			"forecast_power": 5.5, "is_supercomputer": true,
+			"insulation_u": 1.8, "heat_cap": 160.0, "self_heat_kw": 180.0, "target_temp_c": 18.0,
+			"opt_min": -25.0, "opt_max": 40.0, "dmg_min": -65.0, "dmg_max": 86.0, "rad_safe": 8.0, "rad_dmg": 26.0,
+			"threshold_jitter": 3.0, "description": "巨量发热量（180 kW_th，极度依赖冷却塔排热！）：消化遥测数据产出「宇航算力矩阵」，驱动实时高精度预报与算力选择性逼近。"
+		},
+
+		{
+			"id": "orbital_attenuator", "name": "轨道辐射衰减阵列发射港", "category": "mega", "size": 64,
+			"buildable": true, "cost": {"super_alloy": 260.0, "optics_kit": 140.0, "compute_chip": 90.0}, "unlock_tech": "planetary_megastructures", "build_days": 4.0,
+			"workers": 45, "power_kw": 3200.0, "min_power_ratio": 0.5, "water_m3": 24.0, "shield_power": 0.50,
+			"insulation_u": 1.4, "heat_cap": 420.0, "self_heat_kw": 140.0, "target_temp_c": 20.0,
+			"opt_min": -75.0, "opt_max": 120.0, "dmg_min": -140.0, "dmg_max": 210.0, "rad_safe": 24.0, "rad_dmg": 70.0,
+			"threshold_jitter": 4.0, "description": "64m×64m 行星工程：部署同步轨道光学折射与高能电磁衰减阵列，物理削减超级耀斑与撞星高能电磁辐射。"
+		},
+		{
+			"id": "orbital_engine", "name": "轨道修正推进巨构", "category": "mega", "size": 128,
+			"buildable": true, "cost": {"concrete": 600.0, "super_alloy": 420.0, "compute_chip": 140.0, "nuclear_fuel": 120.0}, "unlock_tech": "orbital_correction", "build_days": 6.0,
+			"workers": 75, "power_kw": 6800.0, "min_power_ratio": 0.5, "water_m3": 40.0, "inputs": {"nuclear_fuel": 6.0},
+			"engine_thrust": 1.35, "insulation_u": 1.2, "heat_cap": 680.0, "self_heat_kw": 300.0, "target_temp_c": 22.0,
+			"opt_min": -85.0, "opt_max": 140.0, "dmg_min": -155.0, "dmg_max": 240.0, "rad_safe": 28.0, "rad_dmg": 80.0,
+			"threshold_jitter": 4.0, "description": "128m×128m 行星推进巨构：实施暂时性变轨避撞或在关键窗口主动诱发单恒星长期稳定态。"
+		},
+		{
+			"id": "starship_yard", "name": "星际逃离方舟船坞", "category": "mega", "size": 128,
+			"buildable": true, "cost": {"super_alloy": 520.0, "compute_chip": 180.0, "shield_panel": 220.0, "nuclear_fuel": 160.0}, "unlock_tech": "interstellar_escape", "build_days": 7.0,
+			"workers": 90, "power_kw": 7600.0, "min_power_ratio": 0.6, "water_m3": 45.0,
+			"inputs": {"super_alloy": 6.0, "nuclear_fuel": 4.0}, "ark_builder": true,
+			"insulation_u": 1.2, "heat_cap": 720.0, "self_heat_kw": 260.0, "target_temp_c": 20.0,
+			"opt_min": -80.0, "opt_max": 135.0, "dmg_min": -150.0, "dmg_max": 230.0, "rad_safe": 25.0, "rad_dmg": 75.0,
+			"threshold_jitter": 4.0, "description": "128m×128m 星际船坞：总装星际远征方舟，竣工启航达成「结局二：星际逃离」。"
 		}
 	]
 }

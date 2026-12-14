@@ -3,7 +3,7 @@
 [ext_resource type="Script" path="res://scenes/main_menu/start_game_menu.gd" id="1_script"]
 [ext_resource type="Theme" path="res://resources/themes/default_theme.tres" id="2_theme"]
 [ext_resource type="PackedScene" path="res://scenes/shared/save_browser.tscn" id="3_save_browser"]
-[ext_resource type="Script" path="res://scripts/ui/starfield_backdrop.gd" id="4_starfield"]
+[ext_resource type="Script" path="res://scenes/main_menu/cover_3d_backdrop.gd" id="4_starfield"]
 
 [sub_resource type="LabelSettings" id="1_title"]
 font_size = 52
@@ -38,65 +38,71 @@ script = ExtResource("4_starfield")
 
 [node name="TitleLabel" type="Label" parent="."]
 layout_mode = 1
-anchors_preset = 5
-anchor_left = 0.5
-anchor_right = 0.5
-offset_left = -240.0
-offset_top = 92.0
-offset_right = 240.0
-offset_bottom = 166.0
+anchors_preset = 4
+anchor_left = 0.05
+anchor_top = 0.22
+anchor_right = 0.05
+anchor_bottom = 0.22
+offset_left = 0.0
+offset_top = 0.0
+offset_right = 460.0
+offset_bottom = 76.0
 text = "三体文明"
-horizontal_alignment = 1
+horizontal_alignment = 0
 label_settings = SubResource("1_title")
 
 [node name="SubtitleLabel" type="Label" parent="."]
 layout_mode = 1
-anchors_preset = 5
-anchor_left = 0.5
-anchor_right = 0.5
-offset_left = -260.0
-offset_top = 174.0
-offset_right = 260.0
-offset_bottom = 212.0
-text = "选择一个选项开始你的旅程"
-horizontal_alignment = 1
+anchors_preset = 4
+anchor_left = 0.05
+anchor_top = 0.31
+anchor_right = 0.05
+anchor_bottom = 0.31
+offset_left = 0.0
+offset_top = 0.0
+offset_right = 480.0
+offset_bottom = 38.0
+text = "选择一个选项开始你的星际生存征程"
+horizontal_alignment = 0
 label_settings = SubResource("2_subtitle")
 
 [node name="MainVBox" type="VBoxContainer" parent="."]
 unique_name_in_owner = true
 layout_mode = 1
-anchors_preset = 8
-anchor_left = 0.5
-anchor_right = 0.5
-anchor_top = 0.38
-offset_left = -210.0
-offset_right = 210.0
-offset_bottom = 420.0
-theme_override_constants/separation = 16
+anchors_preset = 4
+anchor_left = 0.05
+anchor_top = 0.40
+anchor_right = 0.05
+anchor_bottom = 0.40
+offset_left = 0.0
+offset_top = 0.0
+offset_right = 380.0
+offset_bottom = 320.0
+theme_override_constants/separation = 14
 
 [node name="NewGameBtn" type="Button" parent="MainVBox"]
 layout_mode = 2
-text = "新游戏"
-custom_minimum_size = Vector2(420, 64)
-theme_override_font_sizes/font_size = 20
+text = "新游戏 · 创立新宇宙"
+custom_minimum_size = Vector2(360, 56)
+theme_override_font_sizes/font_size = 19
 
 [node name="ContinueBtn" type="Button" parent="MainVBox"]
 layout_mode = 2
 text = "继续游戏"
-custom_minimum_size = Vector2(420, 64)
-theme_override_font_sizes/font_size = 20
+custom_minimum_size = Vector2(360, 56)
+theme_override_font_sizes/font_size = 19
 
 [node name="LoadBtn" type="Button" parent="MainVBox"]
 layout_mode = 2
-text = "加载存档"
-custom_minimum_size = Vector2(420, 64)
-theme_override_font_sizes/font_size = 20
+text = "加载历史存档"
+custom_minimum_size = Vector2(360, 56)
+theme_override_font_sizes/font_size = 19
 
 [node name="BackBtn" type="Button" parent="MainVBox"]
 layout_mode = 2
-text = "返回"
-custom_minimum_size = Vector2(420, 64)
-theme_override_font_sizes/font_size = 20
+text = "返回封面"
+custom_minimum_size = Vector2(360, 56)
+theme_override_font_sizes/font_size = 19
 
 [node name="NamingContainer" type="Control" parent="."]
 unique_name_in_owner = true

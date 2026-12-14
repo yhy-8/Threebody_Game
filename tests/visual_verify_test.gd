@@ -1,14 +1,19 @@
 extends Node
-## 真实游玩闭环 + UI 零重叠数学检测 + 实机渲染截图抓取脚本：
-## 抓取 4 张实机画面供人工/AI 逐帧视觉审查：
-## 1) 全球 6,534 块 128×128 写实 Cube-Sphere 星球 + 分层顶栏/底栏（默认收起抽屉）
-## 2) 锁定 384×384（9 块 128×128）大区微操近景 + 精细多部件建筑/自动连通 3D 路网管廊/微型载具 + 指挥中心检视 + 展开态势抽屉
-## 3) 科技树模态层
-## 4) 真实天文比例 3D 星系轨道视图（锁定母星 + 5 轨概率发散扇面）
+## v2.0 真实游玩闭环 + 双分辨率(1920×1080 & 1280×720)零重叠数学检测 + 9 张实机渲染截图验收脚本：
+## 1) 01_cover_title.png                - 全新实时 3D 三体英雄封面主菜单
+## 2) 02_start_menu.png                 - 3D 英雄背景下的新建宇宙开始菜单
+## 3) 03_global_soft_fog.png            - 50km 全球视角（6km 自适应大区网格 + FPS + 零重叠分层 HUD）
+## 4) 04_micro_colony_construction.png  - 原点偏移微操近景（球面精准占地 + 外圈留白 + 3D 矩形选中框 + 1m/10m 网格）
+## 5) 05_overlay_thermal_softfog.png    - F4 软黑雾温度热力图（已监测首都亮彩 + 陈旧快照 + 未监测盲区航天斜纹）
+## 6) 06_hub_automation_disconnected.png- 右侧检视器：网络中心本地自动化面板 + 断联冻结快照红幅与禁操锁定
+## 7) 07_tech_tree_empirical.png        - 12 项实证科技 DAG 树（绿/青/锁三态连线，右侧零裁切）
+## 8) 08_starmap_intermittent_obs.png   - 望远镜实测锁定后的 3D 星系轨道星图（观测锁定时间戳 + 视差基线 + 5 轨扇面）
+## 9) 09_blueprint_cancel.png           - 在建蓝图选中态（施工脚手架 + 矩形占地框 + 取消蓝图 100% 退材按钮）
 
 const CubeSphereMapScript = preload("res://scripts/sim/cube_sphere_map.gd")
-const SHOT_DIR := "/home/a/.gemini/antigravity-cli/brain/778d49db-e062-4173-bd65-a136f4e8dd4a/scratch/"
+const DEFAULT_SHOT_DIR := "/tmp/threebody_verify_shots/"
 
+var _shot_dir: String = DEFAULT_SHOT_DIR
 var _failures: int = 0
 
 
@@ -17,101 +22,165 @@ func _ready() -> void:
 
 
 func _run() -> void:
-	DirAccess.make_dir_recursive_absolute(SHOT_DIR)
-	_expect(GameState.new_game("视觉验收宇宙", {}, {"seed": 202612, "skip_validation": true}), "新建宇宙失败")
+	var env_dir := OS.get_environment("THREEBODY_SHOT_DIR").strip_edges()
+	if not env_dir.is_empty():
+		_shot_dir = env_dir if env_dir.ends_with("/") else (env_dir + "/")
+	else:
+		_shot_dir = DEFAULT_SHOT_DIR
+	DirAccess.make_dir_recursive_absolute(_shot_dir)
+	print("SHOT_DIR=", _shot_dir)
 
+	# ── 截图 1：全新 3D 英雄封面主菜单 ──
+	var im_packed: PackedScene = load("res://scenes/main_menu/initial_menu.tscn")
+	var im := im_packed.instantiate()
+	add_child(im)
+	await _wait_frames(8)
+	_save_shot("01_cover_title.png")
+	im.queue_free()
+	await _wait_frames(2)
+
+	# ── 截图 2：开始菜单 ──
+	var smenu_packed: PackedScene = load("res://scenes/main_menu/start_game_menu.tscn")
+	var smenu := smenu_packed.instantiate()
+	add_child(smenu)
+	await _wait_frames(6)
+	_save_shot("02_start_menu.png")
+	smenu.queue_free()
+	await _wait_frames(2)
+
+	# ── 初始化 50km 星球与丰富前中期工业聚落 ──
+	_expect(GameState.new_game("视觉验收宇宙", {}, {"seed": 202612, "skip_validation": true}), "新建视觉验收宇宙失败")
 	var ms_packed: PackedScene = load("res://scenes/game/main_screen.tscn")
 	var ms := ms_packed.instantiate()
 	add_child(ms)
 	await _wait_frames(4)
 
-	# 确立发源地，铺设一片真实聚落（农田、观星台、居所、脱水设施、道路与管线）
 	var cands := GameState.get_start_candidates()
 	_expect(GameState.found_civilization(cands[0])["ok"], "确立发源地失败")
 	GameState.dev_grant_resources()
-	# 部分解锁至 T2（保留 T3 可解锁、T4~T6 待前置），便于在科技树截图中清晰呈现绿/青/灰三态依赖连线！
-	for tid in ["thermometry", "basic_civil", "hydraulics", "electrification"]:
+	GameState.dev_grant_resources()
+	GameState.dev_grant_resources()
+	# 部分解锁至 T4（使科技树呈现绿已完成 / 青可解锁 / 暗待前置三态清晰对比）
+	for tid in ["thermometry_survey", "civil_engineering", "optical_astronomy", "hydraulics", "electrification", "thermodynamics", "wireless_automation"]:
 		GameState.unlock_tech(tid)
-	# 为铺设热力演示也解锁调温网，其余高阶科技保持未解锁展示树状依赖
-	GameState.unlock_tech("thermodynamics")
+
 	var c := CubeSphereMapScript.id_to_tile(cands[0])
-	# 铺设丁字路口与十字路口连续沥青道路 + 架空水/热双管 + 输电铁塔线 + 光纤通信廊道
-	for du in range(5, 13):
-		GameState.place_single_conduit("road", CubeSphereMapScript.tile_id(c.x, c.y + du, c.z + 2))
-		GameState.place_single_conduit("pipe_water", CubeSphereMapScript.tile_id(c.x, c.y + du, c.z + 2))
-		GameState.place_single_conduit("power_line", CubeSphereMapScript.tile_id(c.x, c.y + du, c.z + 2))
-		GameState.place_single_conduit("comm_cable", CubeSphereMapScript.tile_id(c.x, c.y + du, c.z + 2))
-	for dv in range(-2, 6):
-		GameState.place_single_conduit("road", CubeSphereMapScript.tile_id(c.x, c.y + 8, c.z + dv))
-		GameState.place_single_conduit("pipe_thermal", CubeSphereMapScript.tile_id(c.x, c.y + 8, c.z + dv))
-		GameState.place_single_conduit("power_line", CubeSphereMapScript.tile_id(c.x, c.y + 8, c.z + dv))
-	GameState.place_building_at_tile("farm", CubeSphereMapScript.tile_id(c.x, c.y + 6, c.z + 3))
-	GameState.place_building_at_tile("observatory", CubeSphereMapScript.tile_id(c.x, c.y + 9, c.z + 3))
-	GameState.place_building_at_tile("solar_array", CubeSphereMapScript.tile_id(c.x, c.y + 6, c.z - 1))
-	var dehyd_res := GameState.place_building_at_tile("dehydrator", CubeSphereMapScript.tile_id(c.x, c.y + 11, c.z - 1))
-	GameState.place_building_at_tile("thermal_plant", CubeSphereMapScript.tile_id(c.x, c.y + 11, c.z + 3))
-	GameState.advance_days(16.0)
+	# 铺设高规格十字街区路网 + 水/热/电/光缆四网合一管廊
+	for du in range(-32, 56):
+		var tid := CubeSphereMapScript.tile_id(c.x, c.y + du, c.z + 9)
+		for cid in ["road", "pipe_water", "pipe_thermal", "power_line", "comm_cable"]:
+			GameState.net.place_conduit_tile(cid, tid, 2)
+	for dv in range(-22, 34):
+		var tid := CubeSphereMapScript.tile_id(c.x, c.y + 10, c.z + dv)
+		for cid in ["road", "pipe_water", "pipe_thermal", "power_line", "comm_cable"]:
+			GameState.net.place_conduit_tile(cid, tid, 2)
+	GameState.net.recompute_topology(GameState.sim.buildings)
 
-	# 截图 1：全球视角 + 极简 Layer 1 HUD（抽屉收起，零重叠检查）
+	# 建造代表性前中期设施组合（严格与道路/建筑零重叠，且每座建筑外缘均紧贴道路接口以保证真实施工竣工）
+	var r_farm := GameState.place_building_at_tile("farm_open", CubeSphereMapScript.tile_id(c.x, c.y + 24, c.z + 10))
+	var r_tele := GameState.place_building_at_tile("telescope_basic", CubeSphereMapScript.tile_id(c.x, c.y + 24, c.z - 1))
+	var r_temp := GameState.place_building_at_tile("temp_station", CubeSphereMapScript.tile_id(c.x, c.y + 36, c.z + 5))
+	var r_rad := GameState.place_building_at_tile("rad_station", CubeSphereMapScript.tile_id(c.x, c.y + 42, c.z + 5))
+	var r_hpwr := GameState.place_building_at_tile("hub_power", CubeSphereMapScript.tile_id(c.x, c.y + 42, c.z + 10))
+	var r_chp := GameState.place_building_at_tile("coal_chp", CubeSphereMapScript.tile_id(c.x, c.y - 30, c.z + 10))
+	var r_cool := GameState.place_building_at_tile("cooling_tower", CubeSphereMapScript.tile_id(c.x, c.y + 11, c.z - 22))
+	var r_exp := GameState.place_building_at_tile("expedition_hub", CubeSphereMapScript.tile_id(c.x, c.y + 11, c.z + 22))
+	_expect(r_farm["ok"] and r_tele["ok"] and r_temp["ok"] and r_rad["ok"] and r_hpwr["ok"] and r_chp["ok"] and r_cool["ok"] and r_exp["ok"],
+		"视觉验收聚落建置失败: farm=%s tele=%s hpwr=%s chp=%s cool=%s exp=%s" % [str(r_farm), str(r_tele), str(r_hpwr), str(r_chp), str(r_cool), str(r_exp)])
+	GameState.advance_days(12.0)
+
+	# 留一座正在施工中的全息脚手架蓝图在街区旁，验证施工视觉区分 + 矩形占地框 + 取消蓝图按钮！
+	var r_bp := GameState.place_building_at_tile("solar_array", CubeSphereMapScript.tile_id(c.x, c.y + 26, c.z - 19))
+	_expect(r_bp["ok"], "放置验收蓝图 solar_array 失败: %s" % str(r_bp))
+	# 再为相邻 3 个区块标记已勘探陈旧快照，使 F4 热力图同时展现 实时监测 + 陈旧快照 + 盲区斜纹 三层软黑雾！
+	var cap_bid := CubeSphereMapScript.block_id_of(c.x, c.y, c.z)
+	var bc := CubeSphereMapScript.block_coords(cap_bid)
+	for off in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(1, 1)]:
+		var nbu := clampi(bc.y + off.x, 0, CubeSphereMapScript.BLOCKS_PER_EDGE - 1)
+		var nbv := clampi(bc.z + off.y, 0, CubeSphereMapScript.BLOCKS_PER_EDGE - 1)
+		var nbid := (bc.x * CubeSphereMapScript.BLOCKS_PER_EDGE + nbv) * CubeSphereMapScript.BLOCKS_PER_EDGE + nbu
+		GameState.planet.mark_block_explored(nbid, GameState.game_time - 4.0)
+
+	# ── 截图 3：50km 全球宏观视角（开启自适应 6km 大区/1.2km 区块网格 + FPS + 放大字体） ──
 	ms._globe.unlock_region()
-	ms._globe.focus_tile(cands[0], true, 1320.0)
+	ms._globe.focus_tile(cands[0], true, 6800.0)
+	ms._globe.set_grid_enabled(true)
 	ms._refresh_all()
-	await _wait_frames(5)
-	_check_hud_no_overlap(ms, "Shot1_Global")
-	_save_shot("01_global_planet.png")
+	await _wait_frames(8)
+	_check_hud_no_overlap(ms, "Shot3_Global_1920x1080")
+	_save_shot("03_global_soft_fog.png")
 
-	# 截图 2：锁定 384×384 区域实景微操（平时零网格清爽地面 + 点选脱水浸泡中心验证建筑专属脱水 UI！）
-	ms._lock_region_at_tile(cands[0])
-	ms._globe.lock_region_at_tile(cands[0], 11.5)
+	# ── 1280×720 最小标准窗口数学零重叠校验（含抽屉+检视器+网格全展开压力测试） ──
+	get_window().size = Vector2i(1280, 720)
 	ms._toggle_drawer()
-	if dehyd_res["ok"]:
-		ms._on_building_clicked(int(dehyd_res["building_id"]))
+	ms._on_building_clicked(GameState.sim.cc_id)
+	await _wait_frames(5)
+	_check_hud_no_overlap(ms, "Stress_1280x720")
+	ms._toggle_drawer()
+	ms._on_empty_clicked()
+	get_window().size = Vector2i(1920, 1080)
+	await _wait_frames(4)
+
+	# ── 截图 4：原点偏移微操近景（开启网格 + 选中建筑显示矩形占地框 + 外圈留白零重叠 + 更大 UI 字体 + FPS） ──
+	ms._globe.lock_region_at_tile(CubeSphereMapScript.tile_id(c.x, c.y + 18, c.z + 6), 14.5)
+	ms._globe.set_grid_enabled(true)
+	ms._on_building_clicked(int(r_farm["building_id"]) if r_farm["ok"] else GameState.sim.cc_id)
+	ms._refresh_all()
+	await _wait_frames(8)
+	_check_hud_no_overlap(ms, "Shot4_MicroColony")
+	_save_shot("04_micro_colony_construction.png")
+
+	# ── 截图 4b (09)：选中在建蓝图，展示矩形占地框 + 施工脚手架 + 取消蓝图施工（退还 100% 建材）按钮 ──
+	if r_bp["ok"]:
+		ms._globe.lock_region_at_tile(CubeSphereMapScript.tile_id(c.x, c.y + 26, c.z - 8), 14.0)
+		ms._on_building_clicked(int(r_bp["building_id"]))
+		ms._refresh_all()
+		await _wait_frames(6)
+		_check_hud_no_overlap(ms, "Shot9_BlueprintCancel")
+		_save_shot("09_blueprint_cancel.png")
+	ms._on_empty_clicked()
+	ms._globe.set_grid_enabled(false)
+
+	# ── 截图 5：F4 软黑雾温度热力图 ──
+	ms._globe.unlock_region()
+	ms._globe.focus_tile(cands[0], true, 5200.0)
+	ms._set_overlay_mode("thermal")
+	await _wait_frames(6)
+	_check_hud_no_overlap(ms, "Shot5_ThermalSoftFog")
+	_save_shot("05_overlay_thermal_softfog.png")
+	ms._set_overlay_mode("normal")
+
+	# ── 截图 6：右侧检视器（电网中心本地自动化面板 + 断联冻结快照红幅与禁操锁定） ──
+	ms._globe.lock_region_at_tile(CubeSphereMapScript.tile_id(c.x, c.y + 30, c.z + 10), 18.0)
+	if r_hpwr["ok"]:
+		var hp_id := int(r_hpwr["building_id"])
+		GameState.set_hub_automation_rules(hp_id, [
+			{"metric": "comm_lost_hours", "op": ">", "value": 6.0, "hysteresis": 1.0, "action": "mode_cold_turtle"},
+			{"metric": "temp_c", "op": "<", "value": -5.0, "hysteresis": 3.0, "action": "mode_cold_turtle"},
+		])
+		GameState.net.comm_status[hp_id] = {"connected": false, "delay_min": -1, "wireless": false, "comm_lost_hours": 14.0}
+		ms._on_building_clicked(hp_id)
 	else:
 		ms._on_building_clicked(GameState.sim.cc_id)
 	await _wait_frames(5)
-	_check_hud_no_overlap(ms, "Shot2_RegionMicro")
-	_save_shot("02_region_locked_micro.png")
-
-	# 截图 5：建造模式街区微操（仅建造时显示 1×1 精密网格！）
-	ms._toggle_drawer()
+	_check_hud_no_overlap(ms, "Shot6_HubAutoDisconnected")
+	_save_shot("06_hub_automation_disconnected.png")
 	ms._on_empty_clicked()
-	ms._globe.lock_region_at_tile(CubeSphereMapScript.tile_id(c.x, c.y + 6, c.z + 2), 5.4)
-	ms._enter_placement("building", "shelter", 2)
-	await _wait_frames(5)
-	_check_hud_no_overlap(ms, "Shot5_BuildGridMicro")
-	_save_shot("05_region_street_micro.png")
-	ms._cancel_placement()
 
-	# 截图 6：缺氧风格电网专业视图（F2）
-	ms._set_overlay_mode("power")
-	await _wait_frames(4)
-	_check_hud_no_overlap(ms, "Shot6_PowerOverlay")
-	_save_shot("06_overlay_power.png")
-
-	# 截图 7：缺氧风格温度热力图视图（F4，全球视角展示 6,534 块温度光谱）
-	ms._globe.unlock_region()
-	ms._globe.focus_tile(cands[0], true, 1320.0)
-	ms._set_overlay_mode("thermal")
-	await _wait_frames(5)
-	_check_hud_no_overlap(ms, "Shot7_ThermalOverlay")
-	_save_shot("07_overlay_thermal.png")
-	ms._set_overlay_mode("normal")
-
-	# 截图 3：缺氧风格节点连线科技树模态层
+	# ── 截图 7：12 项实证科技树 DAG（零右侧裁切） ──
 	ms._toggle_modal(ms._tech_modal, ms._refresh_tech_modal)
-	await _wait_frames(4)
-	_save_shot("03_tech_overlay.png")
+	await _wait_frames(5)
+	_save_shot("07_tech_tree_empirical.png")
 
 	ms.queue_free()
 	await _wait_frames(2)
 
-	# 截图 4：真实天文比例 3D 星系轨道视图（5 轨集合概率发散扇面）
+	# ── 截图 8：望远镜实测锁定后的 3D 星系轨道视图 ──
 	var sm_packed: PackedScene = load("res://scenes/starmap/starmap_view.tscn")
 	var sm := sm_packed.instantiate()
 	add_child(sm)
-	await _wait_frames(5)
-	_save_shot("04_starmap_real_scale.png")
-
+	await _wait_frames(6)
+	_save_shot("08_starmap_intermittent_obs.png")
 	sm.queue_free()
 	await _wait_frames(2)
 
@@ -150,7 +219,7 @@ func _save_shot(p_filename: String) -> void:
 	if img == null:
 		_expect(false, "无法抓取视口截图: %s" % p_filename)
 		return
-	var err := img.save_png(SHOT_DIR + p_filename)
+	var err := img.save_png(_shot_dir + p_filename)
 	_expect(err == OK, "保存 PNG 失败: %s" % p_filename)
 	print("SAVED_SHOT ", p_filename, " ", img.get_width(), "x", img.get_height())
 

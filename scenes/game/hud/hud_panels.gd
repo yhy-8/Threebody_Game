@@ -1,6 +1,6 @@
 class_name HudPanels
 extends RefCounted
-## 第一版大覆盖层面板：多维科技资源解锁树 (T)、编年史 (L)、双结局胜利+无尽模式、指挥中心覆灭墓志铭与开发者工具。
+## v2.0 大覆盖层面板：实证多维科技树 (T)、34 种工业与实地资源仓储总览 (I)、编年史 (L)、双结局胜利+无尽模式、墓志铭与开发者工具。
 
 const UIStyleKitScript = preload("res://scripts/ui/ui_style_kit.gd")
 const TechTreeCanvasScript = preload("res://scenes/game/hud/tech_tree_canvas.gd")
@@ -31,13 +31,13 @@ static func make_overlay_shell(p_name: String, p_title: String, p_size: Vector2,
 	panel.add_child(margin)
 
 	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 12)
+	vbox.add_theme_constant_override("separation", 10)
 	margin.add_child(vbox)
 
 	var header := HBoxContainer.new()
 	var title := Label.new()
 	title.text = p_title
-	title.add_theme_font_size_override("font_size", 22)
+	title.add_theme_font_size_override("font_size", 21)
 	title.add_theme_color_override("font_color", UIStyleKitScript.COLOR_CYAN)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(title)
@@ -51,7 +51,7 @@ static func make_overlay_shell(p_name: String, p_title: String, p_size: Vector2,
 
 	var body := VBoxContainer.new()
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	body.add_theme_constant_override("separation", 10)
+	body.add_theme_constant_override("separation", 8)
 	vbox.add_child(body)
 
 	return {"root": root, "panel": panel, "title": title, "body": body, "close": close_btn}
@@ -68,17 +68,24 @@ static func rebuild_tech_overlay(p_body: VBoxContainer, p_on_unlock: Callable) -
 	if GameState.sim == null:
 		return
 
-	# 顶部：5 种多维科技资源实时存量（无人工时代硬门禁！）
+	# 顶部两行：6 种实证科技包 + 4 种实地探索/观测样本存量
 	var res_row := HFlowContainer.new()
-	res_row.add_theme_constant_override("h_separation", 8)
-	res_row.add_theme_constant_override("v_separation", 6)
+	res_row.add_theme_constant_override("h_separation", 6)
+	res_row.add_theme_constant_override("v_separation", 5)
 	for rid in GameState.data.tech_resource_ids:
 		var rdef := GameState.data.get_resource(rid)
 		var amt := float(GameState.sim.resources.get(rid, 0.0))
 		var rate := float(GameState.sim.net_rates.get(rid, 0.0))
 		res_row.add_child(UIStyleKitScript.make_badge(
-			"%s: %.0f%s (%+.1f/天)" % [str(rdef["name"]), amt, str(rdef["unit"]), rate],
+			"%s: %.0f (%+.1f/天)" % [str(rdef["name"]), amt, rate],
 			Color.html(str(rdef.get("color", "#6de8ff")))
+		))
+	for fid in GameState.data.field_resource_ids:
+		var fdef := GameState.data.get_resource(fid)
+		var famt := float(GameState.sim.resources.get(fid, 0.0))
+		res_row.add_child(UIStyleKitScript.make_badge(
+			"样本·%s: %.0f" % [str(fdef["name"]), famt],
+			Color.html(str(fdef.get("color", "#f2b84b")))
 		))
 	p_body.add_child(res_row)
 
@@ -93,10 +100,68 @@ static func rebuild_tech_overlay(p_body: VBoxContainer, p_on_unlock: Callable) -
 	tree_canvas.build_tree(p_on_unlock)
 
 	var hint := Label.new()
-	hint.text = "图例：绿色连线/边框 = 已完成 · 亮青连线/边框 = 前置已通可投入研发 · 暗蓝连线 = 需先完成左侧前置节点（可横向拖动滚动条浏览全树）"
-	hint.add_theme_font_size_override("font_size", 12)
+	hint.text = "实证科研原则：科技包必须消耗「工业实体造物 + 实地探索/天文观测样本」，测温站与辐射站仅服务运行监测不凭空产科技（可横向拖动滚动条）"
+	hint.add_theme_font_size_override("font_size", 13)
 	hint.add_theme_color_override("font_color", UIStyleKitScript.COLOR_MUTED)
 	p_body.add_child(hint)
+
+
+static func rebuild_inventory_overlay(p_body: VBoxContainer) -> void:
+	_clear(p_body)
+	if GameState.sim == null:
+		return
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	p_body.add_child(scroll)
+	var vb := VBoxContainer.new()
+	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vb.add_theme_constant_override("separation", 10)
+	scroll.add_child(vb)
+
+	var sections := [
+		["survival", "生存与公用物资", UIStyleKitScript.COLOR_EMERALD],
+		["ore", "原矿资源（3×3 区块实地开采）", Color(0.74, 0.80, 0.90)],
+		["processed", "初加工工业材料", Color(0.95, 0.72, 0.36)],
+		["intermediate", "深度装配工业中间品", Color(0.45, 0.82, 1.0)],
+		["field", "实地探索与天文观测产物", Color(1.0, 0.78, 0.30)],
+		["tech", "实证多维科技包", Color(0.76, 0.56, 1.0)],
+	]
+	for sec in sections:
+		var cat := str(sec[0])
+		var ids: Array = GameState.data.resources_by_category.get(cat, [])
+		if cat == "survival":
+			ids = ids + GameState.data.resources_by_category.get("utility", [])
+		if ids.is_empty():
+			continue
+		vb.add_child(UIStyleKitScript.make_section_header(str(sec[1]), sec[2]))
+		var grid := GridContainer.new()
+		grid.columns = 4
+		grid.add_theme_constant_override("h_separation", 8)
+		grid.add_theme_constant_override("v_separation", 6)
+		for rid_v in ids:
+			var rid := str(rid_v)
+			var rdef := GameState.data.get_resource(rid)
+			var amt := float(GameState.sim.resources.get(rid, 0.0))
+			var rate := float(GameState.sim.net_rates.get(rid, 0.0))
+			var col := Color.html(str(rdef.get("color", "#88ccff")))
+			var card := PanelContainer.new()
+			card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			card.add_theme_stylebox_override("panel", UIStyleKitScript.make_card_style(col, Color(0.06, 0.09, 0.15, 0.90), 3))
+			var cvb := VBoxContainer.new()
+			cvb.add_theme_constant_override("separation", 2)
+			card.add_child(cvb)
+			var nlbl := Label.new()
+			nlbl.text = str(rdef.get("name", rid))
+			nlbl.add_theme_font_size_override("font_size", 14)
+			nlbl.add_theme_color_override("font_color", col)
+			cvb.add_child(nlbl)
+			var vlbl := Label.new()
+			vlbl.text = "%.1f %s  (%+.1f/天)" % [amt, str(rdef.get("unit", "")), rate]
+			vlbl.add_theme_font_size_override("font_size", 13)
+			cvb.add_child(vlbl)
+			grid.add_child(card)
+		vb.add_child(grid)
 
 
 static func rebuild_chronicle_overlay(p_body: VBoxContainer) -> void:
@@ -133,10 +198,12 @@ static func rebuild_chronicle_overlay(p_body: VBoxContainer) -> void:
 		card.add_child(vb)
 		var t := Label.new()
 		t.text = "第 %d 天 · %s" % [int(e.get("day", 0)), str(e.get("title", ""))]
+		t.add_theme_font_size_override("font_size", 15)
 		t.add_theme_color_override("font_color", col)
 		vb.add_child(t)
 		var b := Label.new()
 		b.text = str(e.get("text", ""))
+		b.add_theme_font_size_override("font_size", 14)
 		b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		vb.add_child(b)
 		list.add_child(card)

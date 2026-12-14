@@ -8,7 +8,6 @@ signal generation_finished(ok: bool)
 signal developer_mode_changed(enabled: bool)
 
 const GameDataScript = preload("res://scripts/sim/game_data.gd")
-const KeplerEphemerisScript = preload("res://scripts/sim/kepler_ephemeris.gd")
 const SkyModelScript = preload("res://scripts/sim/sky_model.gd")
 const CubeSphereMapScript = preload("res://scripts/sim/cube_sphere_map.gd")
 const NetworkEngineScript = preload("res://scripts/sim/network_engine.gd")
@@ -17,13 +16,14 @@ const AlertEngineScript = preload("res://scripts/sim/alert_engine.gd")
 
 const SETTINGS_PATH := "res://settings.json"
 const DIFFICULTY_CONFIG_PATH := "res://resources/configs/scenario_difficulties.tres"
-const SAVE_SCHEMA_VERSION := 20
-const REAL_SECONDS_PER_DAY := 0.55
+const SAVE_SCHEMA_VERSION := 21
+const HOURS_PER_DAY := 30.0               # 游戏 1 天 = 30 游戏小时（自动三班两倒 20h 工 / 10h 休）
+const REAL_SECONDS_PER_DAY := 600.0       # 1× 基准倍速下 1 天 = 600 现实秒（10 分钟，180× 现实流速）
 const SIM_STEP_DAYS := 0.25
-const MAX_PHYS_STEPS_PER_FRAME := 64
-const STANDBY_WARP_SCALE := 32.0
-const STANDBY_MAX_STEPS_PER_FRAME := 160
-const SPEED_OPTIONS: Array[float] = [1.0, 2.0, 4.0, 8.0]
+const MAX_PHYS_STEPS_PER_FRAME := 80
+const STANDBY_WARP_SCALE := 10000.0       # 超高倍速跃进（10,000×，无缝切入稳态流率积分）
+const STANDBY_MAX_STEPS_PER_FRAME := 320
+const SPEED_OPTIONS: Array[float] = [0.5, 1.0, 10.0, 60.0, 300.0, 1000.0, 5000.0]
 
 var data: GameDataScript
 var sky: SkyModelScript
@@ -251,16 +251,20 @@ func advance_days(p_days: float, p_max_steps: int = 0) -> void:
 	if not game_started or not is_founded() or is_game_over():
 		return
 	var was_paused := paused
+	var high_speed := standby_warp_active or time_scale > 60.0 or p_days > 2.0
 	_phys_acc += maxf(0.0, p_days)
 	var steps := 0
 	while _phys_acc >= SkyModelScript.PHYS_DT - 1e-9 and (p_max_steps <= 0 or steps < p_max_steps):
-		sky.step()
+		if high_speed:
+			sky.step_fast_no_forecast()
+		else:
+			sky.step()
 		_phys_acc -= SkyModelScript.PHYS_DT
 		_sim_acc += SkyModelScript.PHYS_DT
 		game_time = sky.get_day()
 		steps += 1
 		if _sim_acc >= SIM_STEP_DAYS - 1e-9:
-			_run_sim_step(SIM_STEP_DAYS)
+			_run_sim_step(SIM_STEP_DAYS, high_speed)
 			_sim_acc -= SIM_STEP_DAYS
 			if is_game_over() or (not was_paused and paused):
 				break
@@ -271,13 +275,12 @@ func advance_days(p_days: float, p_max_steps: int = 0) -> void:
 		state_updated.emit()
 
 
-func _run_sim_step(p_dt: float) -> void:
+func _run_sim_step(p_dt: float, p_high_speed: bool = false) -> void:
 	var climate := sky.get_climate()
-	var sres := sim.step(p_dt, game_time, climate, sky)
+	var sres := sim.step(p_dt, game_time, climate, sky, p_high_speed)
 
-	# 同步行星磁层护盾、轨道修正推力与集合预报观测精度到天空层
+	# 同步轨道衰减阵列与轨道修正推力到天空层
 	sky.set_planetary_defenses("off", 0.0, sim.active_shield_strength)
-	sky.set_forecast_config(sim.compute_obs_noise_scale())
 	if sky.engine_mode != "off":
 		sky.set_engine(sky.engine_mode, sim.active_engine_thrust)
 
@@ -302,12 +305,16 @@ func _run_sim_step(p_dt: float) -> void:
 			sim.add_chronicle(game_time, "chaos", "双星潮汐耀斑", fmsg)
 			EventBus.cosmic_cataclysm.emit(ckind, cev)
 
-	# 损坏建筑与新告警提示（严禁预设事件，纯物理阈值告警）
 	for bid in sres["damaged_now"]:
 		if sim.buildings.has(bid):
 			var bn := str(data.get_building(str(sim.buildings[bid]["type"])).get("name", ""))
-			_post_message("%s 超环境阈值损坏（内部物资已毁，需网络中心派修）！" % bn, "critical")
-	var fc := sky.get_forecast()
+			_post_message("%s 内部温辐超阈值损坏（人货同灭，需所属网络中心耗材派修）！" % bn, "critical")
+	for bid in sres.get("built_now", []):
+		if sim.buildings.has(bid):
+			var bn := str(data.get_building(str(sim.buildings[bid]["type"])).get("name", ""))
+			_post_message("竣工落成：%s" % bn, "good")
+
+	var fc := sky.get_observed_forecast()
 	var newly := alerts.evaluate(game_time, sim.alert_tier, climate, fc, planet, sim, net)
 	for al in newly:
 		_post_message(str(al["text"]), str(al["level"]))
@@ -320,8 +327,8 @@ func _run_sim_step(p_dt: float) -> void:
 	if phase != _last_phase:
 		_last_phase = phase
 		if phase == SkyModelScript.PHASE_CHAOTIC:
-			_post_message("保护期终结！三颗恒星无缝切入纯四体引力混沌！", "critical")
-			sim.add_chronicle(game_time, "chaos", "乱纪元降临", "单星稳定保护期终结，星系进入真实四体混沌。")
+			_post_message("远距恒星侵入内系！恒纪元平衡被自然打破，乱纪元降临！", "critical")
+			sim.add_chronicle(game_time, "chaos", "乱纪元降临", "远距外星在真实四体引力下侵入内系，长恒纪元终结。")
 			EventBus.sky_phase_changed.emit(phase)
 			if bool(_runtime_settings.get("auto_pause_critical", true)):
 				_force_pause()
@@ -380,6 +387,7 @@ func get_region_view(p_region_id: int) -> Dictionary:
 	var f := int(reg["face"])
 	var ru := int(reg["ru"])
 	var rv := int(reg["rv"])
+	var span := CubeSphereMapScript.BLOCKS_PER_REGION_EDGE
 	var t_sum := 0.0
 	var r_sum := 0.0
 	var ir_sum := 0.0
@@ -389,22 +397,28 @@ func get_region_view(p_region_id: int) -> Dictionary:
 	var frozen := 0
 	var dry := 0
 	var raining := 0
-	for dbv in 3:
-		for dbu in 3:
-			var bid := (f * CubeSphereMapScript.BLOCKS_PER_EDGE + rv * 3 + dbv) * CubeSphereMapScript.BLOCKS_PER_EDGE + ru * 3 + dbu
-			var blk: Dictionary = planet.env_blocks[bid]
-			t_sum += float(blk["temp_c"])
-			r_sum += float(blk["rad_msv"])
-			ir_sum += float(blk["em_ir_wm2"])
-			vis_sum += float(blk["em_vis_wm2"])
-			uv_sum += float(blk["em_uv_wm2"])
-			x_sum += float(blk["em_xray_wm2"])
-			if str(blk["water_state"]) == "frozen":
+	var monitored := 0
+	var explored := 0
+	var total_b := span * span
+	for dbv in span:
+		for dbu in span:
+			var bid := (f * CubeSphereMapScript.BLOCKS_PER_EDGE + rv * span + dbv) * CubeSphereMapScript.BLOCKS_PER_EDGE + ru * span + dbu
+			t_sum += planet.blk_temp_c[bid]
+			r_sum += planet.blk_rad_msv[bid]
+			ir_sum += planet.blk_em_ir[bid]
+			vis_sum += planet.blk_em_vis[bid]
+			uv_sum += planet.blk_em_uv[bid]
+			x_sum += planet.blk_em_x[bid]
+			if planet.blk_water_state[bid] == CubeSphereMapScript.WATER_FROZEN:
 				frozen += 1
-			elif str(blk["water_state"]) == "dry":
+			elif planet.blk_water_state[bid] == CubeSphereMapScript.WATER_DRY:
 				dry += 1
-			if str(blk["weather"]) in ["rain", "snow"]:
+			if planet.blk_weather[bid] in [CubeSphereMapScript.WEATHER_RAIN, CubeSphereMapScript.WEATHER_SNOW]:
 				raining += 1
+			if planet.has_quantitative_temp(bid):
+				monitored += 1
+			if planet.is_block_explored(bid):
+				explored += 1
 	var b_count := 0
 	if sim != null:
 		for bid_k in sim.buildings:
@@ -412,15 +426,17 @@ func get_region_view(p_region_id: int) -> Dictionary:
 			if CubeSphereMapScript.region_id_of(int(b["face"]), int(b["u"]), int(b["v"])) == p_region_id:
 				b_count += 1
 	var out := reg.duplicate(true)
-	out["avg_temp_c"] = t_sum / 9.0
-	out["avg_rad_msv"] = r_sum / 9.0
-	out["em_ir_wm2"] = ir_sum / 9.0
-	out["em_vis_wm2"] = vis_sum / 9.0
-	out["em_uv_wm2"] = uv_sum / 9.0
-	out["em_xray_wm2"] = x_sum / 9.0
+	out["avg_temp_c"] = t_sum / float(total_b)
+	out["avg_rad_msv"] = r_sum / float(total_b)
+	out["em_ir_wm2"] = ir_sum / float(total_b)
+	out["em_vis_wm2"] = vis_sum / float(total_b)
+	out["em_uv_wm2"] = uv_sum / float(total_b)
+	out["em_xray_wm2"] = x_sum / float(total_b)
 	out["frozen_blocks"] = frozen
 	out["dry_blocks"] = dry
 	out["precip_blocks"] = raining
+	out["monitored_blocks"] = monitored
+	out["explored_blocks"] = explored
 	out["building_count"] = b_count
 	return out
 
@@ -437,7 +453,7 @@ func toggle_pause() -> void:
 
 func set_time_scale(p_scale: float) -> void:
 	standby_warp_active = false
-	time_scale = clampf(p_scale, 1.0, 8.0)
+	time_scale = clampf(p_scale, 0.5, 10000.0)
 	EventBus.time_scale_changed.emit(time_scale)
 	state_updated.emit()
 
@@ -524,9 +540,71 @@ func place_building_at_tile(p_type_id: String, p_tid: int) -> Dictionary:
 	var res := sim.place_building(p_type_id, c.x, c.y, c.z, developer_mode)
 	if res["ok"]:
 		var bn := str(data.get_building(p_type_id).get("name", p_type_id))
-		_post_message("建成：%s（%d×%d）" % [bn, int(data.get_building(p_type_id).get("size", 2)), int(data.get_building(p_type_id).get("size", 2))], "info")
+		var sz := int(data.get_building(p_type_id).get("size", 8))
+		var tag := "蓝图动工" if bool(res.get("under_construction", false)) else "建成"
+		_post_message("%s：%s（%dm×%dm）" % [tag, bn, sz, sz], "info")
 		state_updated.emit()
 	return res
+
+
+func dispatch_expedition(p_hub_id: int, p_target_block_id: int) -> Dictionary:
+	if sim == null or net == null:
+		return {"ok": false, "reason": "未初始化"}
+	var cchk := sim._check_comm_control(p_hub_id, developer_mode)
+	if not cchk["ok"]:
+		return cchk
+	var res := net.dispatch_expedition(p_hub_id, p_target_block_id, sim.buildings, sim.get_rover_tier())
+	if res["ok"]:
+		_post_message("探险队已出发勘探 1,200m 区块 #%d（单程 %.1f km，自动返航）" % [p_target_block_id, float(res["dist_km"])], "info")
+		state_updated.emit()
+	return res
+
+
+func set_hub_automation_rules(p_hub_id: int, p_rules: Array) -> Dictionary:
+	if sim == null or net == null:
+		return {"ok": false, "reason": "未初始化"}
+	var cchk := sim._check_comm_control(p_hub_id, developer_mode)
+	if not cchk["ok"]:
+		return cchk
+	var res := net.set_hub_automation_rules(p_hub_id, p_rules, sim.get_automation_stage())
+	if res["ok"]:
+		_post_message("网络中心 #%d 本地自动化预案已更新（%d 条规则）" % [p_hub_id, int(res["count"])], "good")
+		state_updated.emit()
+	return res
+
+
+func set_hub_mode(p_hub_id: int, p_mode: String) -> Dictionary:
+	if sim == null or net == null:
+		return {"ok": false, "reason": "未初始化"}
+	var cchk := sim._check_comm_control(p_hub_id, developer_mode)
+	if not cchk["ok"]:
+		return cchk
+	var res := net.set_hub_mode(p_hub_id, p_mode, sim.get_automation_stage())
+	if res["ok"]:
+		state_updated.emit()
+	return res
+
+
+func launch_satellite(p_kind: String) -> Dictionary:
+	if sim == null:
+		return {"ok": false, "reason": "未初始化"}
+	var res := sim.launch_satellite(p_kind, game_time)
+	if res["ok"]:
+		if p_kind == "comm" and planet != null:
+			planet.satellite_comm_active = true
+		elif p_kind == "telescope" and sky != null:
+			sky.obs_stage = 2
+		_post_message("轨道火箭发射成功：%s 卫星入轨运行！" % p_kind, "good")
+		state_updated.emit()
+	return res
+
+
+func can_open_starmap() -> bool:
+	return sky != null and sky.can_open_starmap(developer_mode)
+
+
+func get_observation_status() -> Dictionary:
+	return sky.get_observation_status() if sky != null else {}
 
 
 func lay_conduit_line(p_net_type: String, p_hub_id: int, p_start_tid: int, p_goal_tid: int, p_conduit_id: String = "") -> Dictionary:
@@ -587,28 +665,28 @@ func dismantle_line(p_line_id: int, p_force_discard: bool) -> Dictionary:
 
 
 func upgrade_building(p_bid: int) -> Dictionary:
-	var res := sim.upgrade_building(p_bid)
+	var res := sim.upgrade_building(p_bid, developer_mode)
 	if res["ok"]:
 		state_updated.emit()
 	return res
 
 
 func reinforce_building(p_bid: int) -> Dictionary:
-	var res := sim.reinforce_building(p_bid)
+	var res := sim.reinforce_building(p_bid, developer_mode)
 	if res["ok"]:
 		state_updated.emit()
 	return res
 
 
 func install_building_buffer(p_bid: int, p_kind: String) -> Dictionary:
-	var res := sim.install_building_buffer(p_bid, p_kind)
+	var res := sim.install_building_buffer(p_bid, p_kind, developer_mode)
 	if res["ok"]:
 		state_updated.emit()
 	return res
 
 
 func set_building_priority(p_bid: int, p_prio: int) -> Dictionary:
-	var res := sim.set_building_priority(p_bid, p_prio)
+	var res := sim.set_building_priority(p_bid, p_prio, developer_mode)
 	if res["ok"]:
 		state_updated.emit()
 	return res
@@ -621,19 +699,33 @@ func set_building_enabled(p_bid: int, p_enabled: bool) -> Dictionary:
 	return res
 
 
+func cancel_blueprint(p_bid: int) -> Dictionary:
+	var res := sim.cancel_blueprint(p_bid, developer_mode)
+	if res["ok"]:
+		_post_message("已取消蓝图施工并全额退还建材（%s）" % data.format_cost(res.get("refunded", {})), "good")
+		state_updated.emit()
+	return res
+
+
 func demolish_building(p_bid: int, p_resident_action: String = "transfer") -> Dictionary:
-	var res := sim.demolish_building(p_bid, p_resident_action)
+	var res := sim.demolish_building(p_bid, p_resident_action, developer_mode)
 	if res["ok"]:
 		state_updated.emit()
 	return res
 
 
 func set_hub_safe_auto_repair(p_hub_id: int, p_safe: bool) -> void:
+	if sim != null and not sim._check_comm_control(p_hub_id, developer_mode)["ok"]:
+		return
 	if net != null and net.set_hub_safe_auto_repair(p_hub_id, p_safe):
 		state_updated.emit()
 
 
 func manual_dispatch_repair(p_hub_id: int, p_target_bid: int) -> Dictionary:
+	if sim != null:
+		var cchk := sim._check_comm_control(p_hub_id, developer_mode)
+		if not cchk["ok"]:
+			return cchk
 	var res := net.manual_dispatch_repair(p_hub_id, p_target_bid, sim.buildings)
 	if res["ok"]:
 		_post_message("已手动派出应急维修移动小建筑！", "info")
@@ -726,9 +818,14 @@ func get_sky_view() -> Dictionary:
 		return {}
 	var phen := sky.get_phenomenon()
 	var day := sky.get_day()
+	var hour_f := fposmod(day, 1.0) * HOURS_PER_DAY
+	var obs := sky.get_observation_status()
 	return {
 		"day": day,
-		"year": int(floor(day / KeplerEphemerisScript.YEAR_DAYS)) + 1,
+		"hour": int(floor(hour_f)),
+		"minute": int(floor((hour_f - floor(hour_f)) * 60.0)),
+		"shift_index": int(floor(hour_f / 10.0)),
+		"year": int(floor(day / SkyModelScript.YEAR_DAYS)) + 1,
 		"universe_seed": sky.universe_seed,
 		"star_system_index": sky.star_system_index,
 		"alive_stars": sky.get_alive_star_count(),
@@ -749,18 +846,30 @@ func get_sky_view() -> Dictionary:
 		"metrics": sky.get_orbit_metrics(),
 		"civilization_number": sim.civilization_number if sim != null else 184,
 		"standby_warp": standby_warp_active,
+		"observation": obs,
 	}
 
 
 func get_forecast_view() -> Dictionary:
-	return sky.get_forecast() if sky != null else {}
+	if sky == null:
+		return {}
+	return sky.get_forecast() if developer_mode else sky.get_observed_forecast()
 
 
 func get_ensemble_trajectories(p_max_days: int = 220) -> Dictionary:
-	return sky.get_ensemble_trajectories(p_max_days) if sky != null else {"stars": [], "planet_fan": []}
+	if sky == null:
+		return {"stars": [], "planet_fan": []}
+	return sky.get_ensemble_trajectories(p_max_days) if developer_mode else sky.get_observed_trajectories(p_max_days)
 
 
 func get_bodies_snapshot() -> Array:
+	if sky == null:
+		return []
+	return sky.get_bodies_snapshot() if developer_mode else sky.get_observed_bodies_snapshot()
+
+
+## 始终返回真实物理恒星坐标（供 3D 星球实时日光与天象渲染，不受望远镜星图观测锁定影响）
+func get_true_bodies_snapshot() -> Array:
 	return sky.get_bodies_snapshot() if sky != null else []
 
 
@@ -773,13 +882,25 @@ func get_building_inspector_view(p_bid: int) -> Dictionary:
 	var cs: Dictionary = net.comm_status.get(p_bid, {"connected": false, "delay_min": -1, "wireless": false})
 	var links: Dictionary = net.building_links.get(p_bid, {})
 	var hub_st: Dictionary = net.hub_states.get(p_bid, {})
+	var disconnected := (not bool(cs.get("connected", false))) and p_bid != sim.cc_id
+	var display_b: Dictionary = b
+	if disconnected and not (b.get("last_comm_snapshot", {}) as Dictionary).is_empty():
+		# 断网失联铁律：界面仅定格显示失联前最后回传的历史快照！
+		display_b = b.duplicate(true)
+		var snap: Dictionary = b["last_comm_snapshot"]
+		for k in ["internal_temp_c", "efficiency", "factors", "enabled", "damaged", "under_construction", "build_progress", "assigned_workers", "last_heat_applied_kw", "last_cool_applied_kw"]:
+			if snap.has(k):
+				display_b[k] = snap[k]
 	return {
-		"building": b,
+		"building": display_b,
 		"def": def,
 		"block": blk,
 		"comm": cs,
+		"disconnected": disconnected,
+		"snapshot_day": float((b.get("last_comm_snapshot", {}) as Dictionary).get("day", game_time)),
 		"links": links,
 		"hub": hub_st,
+		"automation_stage": sim.get_automation_stage(),
 	}
 
 
@@ -854,7 +975,7 @@ func _load_runtime_settings() -> void:
 func _apply_runtime_settings() -> void:
 	developer_mode = bool(_runtime_settings.get("developer_mode", false))
 	tutorial_hints = bool(_runtime_settings.get("tutorial_hints", true))
-	time_scale = clampf(float(_runtime_settings.get("time_scale", 1.0)), 1.0, 8.0)
+	time_scale = clampf(float(_runtime_settings.get("time_scale", 1.0)), 0.5, 10000.0)
 
 
 func _load_default_scenario_snapshot() -> Dictionary:
@@ -912,7 +1033,7 @@ func from_dict(p_state: Dictionary) -> bool:
 
 	universe_name = str(p_state.get("universe_name", "未命名宇宙"))
 	game_time = float(p_state.get("game_time", sky.get_day()))
-	time_scale = clampf(float(p_state.get("time_scale", 1.0)), 1.0, 8.0)
+	time_scale = clampf(float(p_state.get("time_scale", 1.0)), 0.5, 10000.0)
 	tutorial_hints = bool(p_state.get("tutorial_hints", true))
 	scenario_info = (p_state.get("scenario_info", {}) as Dictionary).duplicate(true)
 	recent_messages = (p_state.get("recent_messages", []) as Array).duplicate(true)

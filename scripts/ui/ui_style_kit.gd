@@ -46,7 +46,9 @@ static func make_bar_fill(p_color: Color) -> StyleBoxFlat:
 	return style
 
 
-static func apply_button_accent(p_button: Button, p_accent: Color, p_fill_alpha: float = 0.20, p_pad_x: float = 12.0, p_pad_y: float = 6.0) -> void:
+static func apply_button_accent(p_button: Button, p_accent: Color, p_fill_alpha: float = 0.20, p_pad_x: float = 12.0, p_pad_y: float = 6.0, p_font_size: int = 14) -> void:
+	if p_font_size > 0:
+		p_button.add_theme_font_size_override("font_size", p_font_size)
 	var normal := StyleBoxFlat.new()
 	normal.bg_color = Color(p_accent.r, p_accent.g, p_accent.b, p_fill_alpha)
 	normal.border_color = Color(p_accent.r, p_accent.g, p_accent.b, 0.85)
@@ -107,12 +109,12 @@ static func apply_compact_button(p_button: Button, p_font_size: int = 14, p_pad_
 	p_button.add_theme_stylebox_override("disabled", disabled)
 
 
-static func make_badge(p_text: String, p_accent: Color) -> PanelContainer:
+static func make_badge(p_text: String, p_accent: Color, p_font_size: int = 14) -> PanelContainer:
 	var panel := PanelContainer.new()
 	panel.add_theme_stylebox_override("panel", make_pill_style(p_accent, 0.22))
 	var label := Label.new()
 	label.text = p_text
-	label.add_theme_font_size_override("font_size", 13)
+	label.add_theme_font_size_override("font_size", p_font_size)
 	label.add_theme_color_override("font_color", p_accent.lightened(0.25))
 	panel.add_child(label)
 	return panel
@@ -122,13 +124,13 @@ static func make_section_header(p_text: String, p_color: Color = COLOR_CYAN) -> 
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
 	var accent := ColorRect.new()
-	accent.custom_minimum_size = Vector2(4.0, 18.0)
+	accent.custom_minimum_size = Vector2(4.0, 20.0)
 	accent.color = p_color
 	accent.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(accent)
 	var label := Label.new()
 	label.text = p_text
-	label.add_theme_font_size_override("font_size", 16)
+	label.add_theme_font_size_override("font_size", 17)
 	label.add_theme_color_override("font_color", p_color.lightened(0.2))
 	row.add_child(label)
 	return row

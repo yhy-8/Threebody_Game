@@ -1,104 +1,118 @@
 {
 	"techs": [
 		{
-			"id": "thermometry",
-			"name": "测温与天文历象",
+			"id": "thermometry_survey",
+			"name": "定量测温与硅砂玻璃",
 			"tier": 1,
 			"prereqs": [],
-			"cost": {"obs_data": 12.0},
+			"cost": {"sci_survey": 10.0},
 			"alert_tier": 1,
-			"effect": "告警升级为 L1 仪器定量播报（°C / mSv/h / 降效百分比），集合预报观测误差收窄 25%。",
-			"unlocks": []
+			"effect": "解锁定量温度监测站（联网点亮区块 °C、F4 热力图与 L1 定量告警）、硅砂采掘场与光学玻璃窑炉。",
+			"unlocks": ["temp_station", "mine_silica", "glass_kiln"]
 		},
 		{
-			"id": "basic_civil",
-			"name": "土木营建与水利采集",
+			"id": "civil_engineering",
+			"name": "土木营建与机械构件",
 			"tier": 1,
 			"prereqs": [],
-			"cost": {"obs_data": 15.0},
-			"effect": "解锁人口培育中心、跨网交换器、集雨集雪冷凝场、燃料矿井与力学工坊。",
-			"unlocks": ["nursery", "exchanger", "rain_collector", "mine_fuel", "mech_lab"]
+			"cost": {"sci_survey": 12.0},
+			"effect": "解锁铜矿井、铜线厂、机械构件厂、人口培育中心、跨网交换器、集雨冷凝场与力学水利实验室。",
+			"unlocks": ["mine_copper", "copper_mill", "mech_factory", "nursery", "exchanger", "rain_collector", "lab_mech"]
+		},
+		{
+			"id": "optical_astronomy",
+			"name": "几何历法与光学望远镜",
+			"tier": 2,
+			"prereqs": ["thermometry_survey", "civil_engineering"],
+			"cost": {"sci_survey": 14.0, "sci_mech": 12.0},
+			"effect": "解锁精密光学工坊、光学天文望远镜（联网开启断续星图、集合预报并捕获天体视差观测卷）与光学电磁研究院。",
+			"unlocks": ["optics_workshop", "telescope_basic", "lab_elec"]
 		},
 		{
 			"id": "hydraulics",
-			"name": "加压管网与融冰工程",
+			"name": "加压水网、化工与 1 阶自动化",
 			"tier": 2,
-			"prereqs": ["basic_civil"],
-			"cost": {"obs_data": 15.0, "mech_sample": 18.0},
-			"effect": "解锁水网中心、输水管道（m³/天）与极寒融冰取水厂，并允许线路拓宽至 2 格。",
-			"unlocks": ["hub_water", "ice_melter", "pipe_water"]
+			"prereqs": ["civil_engineering"],
+			"cost": {"sci_mech": 16.0},
+			"automation_stage": 1,
+			"max_conduit_width": 2,
+			"effect": "解锁水网中心、输水管道、融冰厂、化工厂、热泵工厂与热工实验室；允许线路拓宽至 2 格；网络中心解锁「1 阶机械阈值自动化」。",
+			"unlocks": ["hub_water", "pipe_water", "ice_melter", "chem_plant", "thermal_unit_factory", "lab_thermo"]
 		},
 		{
 			"id": "electrification",
-			"name": "工业电气化与应急黑启动",
-			"tier": 2,
-			"prereqs": ["basic_civil", "thermometry"],
-			"cost": {"obs_data": 20.0, "mech_sample": 22.0},
-			"effect": "解锁电网中心、输电线路（kW）、电子通信线缆、应急人力发电机、太阳能电站与热工研究所；支持网络中心电力化升级。",
-			"unlocks": ["hub_power", "power_line", "comm_cable", "hand_generator", "solar_array", "thermo_lab"]
-		},
-		{
-			"id": "metallurgy",
-			"name": "高温精密冶金",
+			"name": "工业电气化、光伏与辐射监测",
 			"tier": 3,
-			"prereqs": ["electrification"],
-			"cost": {"mech_sample": 28.0, "thermo_pack": 20.0},
-			"effect": "解锁精密合金厂与核能电磁实验室，并允许线路拓宽至 3 格。",
-			"unlocks": ["alloy_foundry", "nuclear_lab"]
+			"prereqs": ["hydraulics", "thermometry_survey"],
+			"cost": {"sci_survey": 12.0, "sci_mech": 18.0},
+			"effect": "解锁电网中心、输电线、电子通信缆、应急人力发电、光伏阵列（吃 VIS）、燃煤热电联产、高纯硅/电路板厂与电离辐射监测站（点亮 F5）；支持网络中心电力化升级与勘探车升级。",
+			"unlocks": ["hub_power", "power_line", "comm_cable", "hand_generator", "solar_array", "coal_chp", "silicon_fab", "electronics_fab", "rad_station"]
 		},
 		{
 			"id": "thermodynamics",
-			"name": "热工循环与区域调温网",
+			"name": "热力学建筑控温与制冷循环",
 			"tier": 3,
 			"prereqs": ["hydraulics", "electrification"],
-			"cost": {"mech_sample": 24.0, "thermo_pack": 24.0},
-			"effect": "解锁调温网中心、调温管道（kW_th）、热泵调温站与燃料热电厂。",
-			"unlocks": ["hub_thermal", "pipe_thermal", "heater_station", "thermal_plant"]
+			"cost": {"sci_mech": 16.0, "sci_thermo": 20.0},
+			"effect": "解锁调温网中心、调温管道、电热锅炉、蒸发冷却排热塔（耗水排热）、保温屏蔽板厂、高抗保温公寓与人工光源温室（用电替代 VIS）。",
+			"unlocks": ["hub_thermal", "pipe_thermal", "electric_boiler", "cooling_tower", "shield_factory", "insulated_shelter", "greenhouse_led"]
 		},
 		{
-			"id": "radio_comm",
-			"name": "无线电远程遥测与超算",
+			"id": "wireless_automation",
+			"name": "无线遥测、多站联测与 2 阶自动化",
 			"tier": 4,
-			"prereqs": ["metallurgy", "thermodynamics"],
-			"cost": {"obs_data": 30.0, "thermo_pack": 28.0},
-			"alert_tier": 2,
-			"effect": "解锁无线发射/接收天线与 8×8 轨道超算中心；告警升级为 L2 趋势红线预警，支持算力选择性逼近。",
-			"unlocks": ["wireless_tx", "wireless_rx", "supercomputer"]
+			"prereqs": ["optical_astronomy", "electrification"],
+			"cost": {"sci_thermo": 18.0, "sci_elec": 22.0},
+			"automation_stage": 2,
+			"max_conduit_width": 3,
+			"effect": "解锁无线发射/接收天线、高精度联测望远镜阵、深层地质雷达与稀土矿井、高速工业路（60 km/h）、合成营养液厂、探空气球站与核物理材料院；线路拓宽至 3 格；网络中心解锁「2 阶电子组合逻辑 + 失联心跳 + 局域跨中心联动」。",
+			"unlocks": ["wireless_tx", "wireless_rx", "telescope_array", "deep_radar", "mine_rare", "highway", "synth_food_plant", "balloon_station", "lab_nuclear"]
 		},
 		{
-			"id": "fusion_energy",
-			"name": "受控重核聚变",
-			"tier": 4,
-			"prereqs": ["metallurgy"],
-			"cost": {"thermo_pack": 30.0, "nuclear_theory": 28.0},
-			"effect": "解锁 8×8 重核聚变堆（6,500 kW），为行星巨构提供澎湃能源。",
-			"unlocks": ["fusion_reactor"]
-		},
-		{
-			"id": "magnetosphere",
-			"name": "人工行星磁层护盾",
+			"id": "nuclear_materials",
+			"name": "核裂变、算力芯片与 3 阶状态机",
 			"tier": 5,
-			"prereqs": ["fusion_energy", "radio_comm"],
-			"cost": {"nuclear_theory": 36.0, "orbital_compute": 24.0},
-			"effect": "解锁 16×16 行星磁层发生器（256 格），抵御恒星碰撞与超级耀斑辐射。",
-			"unlocks": ["planetary_shield"]
+			"prereqs": ["wireless_automation", "thermodynamics"],
+			"cost": {"sci_elec": 24.0, "sci_nuclear": 24.0},
+			"automation_stage": 3,
+			"alert_tier": 2,
+			"effect": "解锁耐热特种合金厂、精密算力芯片厂、核燃料精制厂、核裂变反应堆与轨道超算中心（开启 L2 集合红线预警与算力选择性逼近）；网络中心解锁「3 阶可编程模式状态机 + 蓝图整套复制」。",
+			"unlocks": ["alloy_foundry", "chip_fab", "nuclear_refinery", "fission_reactor", "supercomputer"]
+		},
+		{
+			"id": "orbital_aerospace",
+			"name": "重核聚变与全球轨道卫星网",
+			"tier": 6,
+			"prereqs": ["nuclear_materials"],
+			"cost": {"sci_nuclear": 28.0, "sci_orbital": 22.0},
+			"effect": "解锁重核聚变电站与轨道火箭发射场：发射全球遥感气象卫星点亮全球实时热力图与气候，发射空间望远镜卫星实现 24h 无盲区实时轨道追踪。",
+			"unlocks": ["fusion_reactor", "launch_pad"]
+		},
+		{
+			"id": "planetary_megastructures",
+			"name": "行星光学辐射衰减阵列",
+			"tier": 7,
+			"prereqs": ["orbital_aerospace"],
+			"cost": {"sci_nuclear": 34.0, "sci_orbital": 30.0},
+			"effect": "解锁 64m×64m 轨道辐射衰减阵列发射港，在恒星融合与超级耀斑窗口物理削减高能电磁辐射。",
+			"unlocks": ["orbital_attenuator"]
 		},
 		{
 			"id": "orbital_correction",
 			"name": "三体轨道修正工程",
-			"tier": 5,
-			"prereqs": ["fusion_energy", "radio_comm"],
-			"cost": {"nuclear_theory": 42.0, "orbital_compute": 40.0},
-			"effect": "解锁 32×32（1,024 格）轨道修正推进巨构，可实施暂时性变轨避撞或诱发单恒星稳定态。",
+			"tier": 7,
+			"prereqs": ["orbital_aerospace"],
+			"cost": {"sci_nuclear": 42.0, "sci_orbital": 42.0},
+			"effect": "解锁 128m×128m 轨道修正推进巨构，实施暂时性变轨避撞或在关键窗口诱发单恒星长期稳定态。",
 			"unlocks": ["orbital_engine"]
 		},
 		{
 			"id": "interstellar_escape",
 			"name": "星际远征方舟计划",
-			"tier": 5,
-			"prereqs": ["fusion_energy", "magnetosphere"],
-			"cost": {"nuclear_theory": 48.0, "orbital_compute": 48.0},
-			"effect": "解锁 32×32（1,024 格）星际逃离方舟船坞，完成总装启航达成「结局二：星际逃离」。",
+			"tier": 7,
+			"prereqs": ["planetary_megastructures"],
+			"cost": {"sci_nuclear": 48.0, "sci_orbital": 48.0},
+			"effect": "解锁 128m×128m 星际逃离方舟船坞，完成总装启航达成「结局二：星际逃离」。",
 			"unlocks": ["starship_yard"]
 		}
 	]
