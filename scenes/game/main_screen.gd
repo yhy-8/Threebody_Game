@@ -85,9 +85,13 @@ var _alert_border: ReferenceRect
 var _active_tab: String = "survival"
 var _place_mode: String = ""
 var _place_id: String = ""
+var _conduit_dir_mode: String = "auto"
 var _line_source_hub_id: int = -1
 var _selected_bid: int = -1
 var _selected_line_id: int = -1
+var _selected_conduit_tid: int = -1
+var _selected_unit_id: int = -1
+var _selected_exp_id: int = -1
 var _selected_tid: int = -1
 var _pulse_time: float = 0.0
 var _victory_shown: bool = false
@@ -158,6 +162,9 @@ func _connect_signals() -> void:
 	_globe.tile_clicked.connect(_on_tile_clicked)
 	_globe.building_clicked.connect(_on_building_clicked)
 	_globe.line_clicked.connect(_on_line_clicked)
+	_globe.conduit_tile_clicked.connect(_on_conduit_tile_clicked)
+	_globe.unit_clicked.connect(_on_unit_clicked)
+	_globe.expedition_clicked.connect(_on_expedition_clicked)
 	_globe.region_double_clicked.connect(func(rid: int): _lock_region(rid))
 	_globe.region_lock_changed.connect(_on_region_lock_changed)
 	_globe.empty_clicked.connect(_on_empty_clicked)
@@ -608,7 +615,16 @@ func _refresh_all() -> void:
 	_refresh_overlay_bar()
 
 	_globe.sync_world(GameState.sim.buildings, GameState.net)
-	_globe.set_selected_building(_selected_bid)
+	if _selected_bid >= 0:
+		_globe.set_selected_building(_selected_bid)
+	elif _selected_conduit_tid >= 0:
+		_globe.set_selected_conduit_tile(_selected_conduit_tid)
+	elif _selected_unit_id >= 0:
+		_globe.set_selected_unit(_selected_unit_id)
+	elif _selected_exp_id >= 0:
+		_globe.set_selected_expedition(_selected_exp_id)
+	else:
+		_globe.clear_entity_selection()
 
 	# 顶栏天象（遵循软黑雾：未建测温站前仅展示人体定性感温，绝不泄露精确度数）
 	var sv := GameState.get_sky_view()
@@ -857,14 +873,48 @@ func _refresh_build_bar() -> void:
 
 	_clear(_build_cards)
 	if _active_tab == "conduit":
+		# 单网线网铺设方向选择（自动判向 / 输入·上行 / 输出·下行，同网反向严禁相接）
+		var dir_box := VBoxContainer.new()
+		dir_box.add_theme_constant_override("separation", 3)
+		for dp in [["自动判向", "auto"], ["↑ 输入/上行", "input"], ["↓ 输出/下行", "output"]]:
+			var d_id := str(dp[1])
+			var dbtn := Button.new()
+			dbtn.text = str(dp[0])
+			dbtn.custom_minimum_size = Vector2(96, 18)
+			if _conduit_dir_mode == d_id:
+				var dcol := UIStyleKitScript.COLOR_CYAN if d_id == "output" else (UIStyleKitScript.COLOR_AMBER if d_id == "input" else UIStyleKitScript.COLOR_EMERALD)
+				UIStyleKitScript.apply_button_accent(dbtn, dcol, 0.34, 5.0, 1.0, 12)
+			else:
+				UIStyleKitScript.apply_compact_button(dbtn, 12, 5.0, 1.0)
+			dbtn.pressed.connect(func():
+				_conduit_dir_mode = d_id
+				if _place_mode == "conduit" and not _place_id.is_empty():
+					_enter_placement("conduit", _place_id, 1)
+				_refresh_build_bar()
+			)
+			dir_box.add_child(dbtn)
+		_build_cards.add_child(dir_box)
+
 		for cid in GameState.data.conduit_order:
+			if not GameState.developer_mode and not GameState.sim.is_conduit_unlocked(cid):
+				continue
 			var cdef := GameState.data.get_conduit(cid)
+			var nt := str(cdef.get("network", "material"))
+			var ndef := GameState.data.get_network(nt)
+			var tier := int(cdef.get("tier", 1))
 			var btn := Button.new()
-			btn.text = "%s\n%s" % [str(cdef["name"]), GameState.data.format_cost(cdef.get("cost", {}))]
+			btn.text = "[%s T%d] %s\n%s" % [str(ndef.get("short", nt)), tier, str(cdef["name"]), GameState.data.format_cost(cdef.get("cost", {}))]
 			btn.tooltip_text = str(cdef.get("description", ""))
-			btn.custom_minimum_size = Vector2(138, 58)
-			UIStyleKitScript.apply_compact_button(btn, 13, 7.0, 4.0)
-			btn.pressed.connect(func(): _enter_placement("conduit", cid, 1))
+			btn.custom_minimum_size = Vector2(152, 58)
+			var ncol := Color.html(str(ndef.get("color", "#66d4ff")))
+			if _place_mode == "conduit" and _place_id == cid:
+				UIStyleKitScript.apply_button_accent(btn, ncol, 0.34, 7.0, 4.0, 13)
+			else:
+				UIStyleKitScript.apply_compact_button(btn, 13, 7.0, 4.0)
+			btn.pressed.connect(func():
+				_enter_placement("conduit", cid, 1)
+				_refresh_build_bar()
+			)
 			_build_cards.add_child(btn)
 		return
 	if _active_tab == "blueprint":
@@ -898,6 +948,15 @@ func _refresh_build_bar() -> void:
 
 func _refresh_inspector() -> void:
 	_clear(_inspector_vbox)
+	if _selected_unit_id >= 0:
+		_build_moving_unit_inspector()
+		return
+	if _selected_exp_id >= 0:
+		_build_expedition_inspector()
+		return
+	if _selected_conduit_tid >= 0:
+		_build_conduit_tile_inspector()
+		return
 	if _selected_line_id >= 0:
 		var info := GameState.inspect_line(_selected_line_id)
 		if info.is_empty():
@@ -940,13 +999,16 @@ func _refresh_inspector() -> void:
 		var def: Dictionary = view["def"]
 		var blk: Dictionary = view["block"]
 		var cs: Dictionary = view["comm"]
+		var can_control := bool(view.get("can_control", not bool(view.get("disconnected", false))))
+		var read_only := bool(view.get("read_only", false))
 		var disconnected := bool(view.get("disconnected", false))
+		var lock_controls := not can_control
 		var btype := str(b["type"])
 		var b_bid := int(blk.get("id", -1))
 
 		_add_insp_header("%s #%d（%dm×%dm · Lv.%d）" % [str(def["name"]), _selected_bid, int(b["size"]), int(b["size"]), int(b["level"])])
 
-		# 断网失联红幅（禁止手动操控，仅展示断联前冻结快照！）
+		# 方案 A 严格上下行状态横幅：断联红幅（无上行，历史快照） vs 仅上行只读琥珀幅（实时可读，不可遥控）
 		if disconnected:
 			var lost_days := maxf(0.0, GameState.game_time - float(view.get("snapshot_day", GameState.game_time)))
 			var ban := _make_card(UIStyleKitScript.COLOR_CORAL, 4, Color(0.24, 0.06, 0.08, 0.94))
@@ -958,6 +1020,16 @@ func _refresh_inspector() -> void:
 			bl.add_theme_color_override("font_color", Color(1.0, 0.80, 0.78))
 			ban.add_child(bl)
 			_inspector_vbox.add_child(ban)
+		elif read_only:
+			var rban := _make_card(UIStyleKitScript.COLOR_AMBER, 4, Color(0.20, 0.14, 0.05, 0.94))
+			rban.name = "ReadOnlyBanner"
+			var rl := Label.new()
+			rl.text = "◉ 仅接入通信上行线（只读监测态）\n状态实时可读；远程启停/升级需另接通信下行线（供应优先度可在所属网络中心调控）。"
+			rl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			rl.add_theme_font_size_override("font_size", 13)
+			rl.add_theme_color_override("font_color", Color(1.0, 0.90, 0.62))
+			rban.add_child(rl)
+			_inspector_vbox.add_child(rban)
 
 		# 真实施工建设进度条 + 取消未完工蓝图按钮（全额退还建材）
 		var is_uc := bool(b.get("under_construction", false))
@@ -972,11 +1044,13 @@ func _refresh_inspector() -> void:
 			ucard.add_child(ul)
 			_inspector_vbox.add_child(ucard)
 
-		var comm_tag := "实时" if int(cs.get("delay_min", 0)) == 0 else ("（%d 分钟前 · 信使）" % int(cs["delay_min"]))
+		var comm_tag := "实时双向" if int(cs.get("delay_min", 0)) == 0 else ("双向（%d 分钟前 · 信使）" % int(cs["delay_min"]))
 		if disconnected:
 			comm_tag = "通信中断（历史快照）"
+		elif read_only:
+			comm_tag = "仅上行只读" + ("" if int(cs.get("delay_min", 0)) == 0 else "（%d 分钟前）" % int(cs["delay_min"]))
 		elif bool(cs.get("wireless", false)):
-			comm_tag = "无线实时"
+			comm_tag = "无线实时双向"
 
 		# 室外区块信息严格遵循软黑雾
 		var env_txt := ""
@@ -990,8 +1064,8 @@ func _refresh_inspector() -> void:
 			env_txt += " · 辐射未知"
 
 		var fac: Dictionary = b.get("factors", {})
-		_add_insp_text("通信：%s · 优先级：%d\n效率：y=%.0f%% (人%.0f%% 温%.0f%% 辐%.0f%% 电%.0f%% 水%.0f%%)\n建筑内温：%.1f°C（保温 U=%.2f · 供热 %.0fkW · 制冷 %.0fkW）\n%s · 水:%s · 天气:%s\n损坏阈值：%.1f~%.1f°C · 蓄电%.0fkWh · 蓄水%.1fm³" % [
-			comm_tag, int(b["priority"]), float(b["efficiency"]) * 100.0,
+		_add_insp_text("通信：%s\n效率：y=%.0f%% (人%.0f%% 温%.0f%% 辐%.0f%% 电%.0f%% 水%.0f%%)\n建筑内温：%.1f°C（保温 U=%.2f · 供热 %.0fkW · 制冷 %.0fkW）\n%s · 水:%s · 天气:%s\n损坏阈值：%.1f~%.1f°C · 蓄电%.0fkWh · 蓄水%.1fm³" % [
+			comm_tag, float(b["efficiency"]) * 100.0,
 			float(fac.get("a", 1.0)) * 100.0, float(fac.get("b", 1.0)) * 100.0, float(fac.get("c", 1.0)) * 100.0,
 			float(fac.get("d", 1.0)) * 100.0, float(fac.get("e", 1.0)) * 100.0,
 			float(b.get("internal_temp_c", 18.0)), float(def.get("insulation_u", 0.35)),
@@ -999,6 +1073,41 @@ func _refresh_inspector() -> void:
 			env_txt, str(blk.get("water_state", "")), str(blk.get("weather", "")),
 			float(b["dmg_min"]), float(b["dmg_max"]), float(b["battery_kwh"]), float(b["tank_m3"])
 		])
+
+		# 建筑已接入的六大网络属性（含实体物理截面宽与所属网络中心设定的优先度）
+		var links: Dictionary = view.get("links", {})
+		_inspector_vbox.add_child(UIStyleKitScript.make_section_header("网络接入属性（单网接口 · 优先度归属中心）", Color(0.50, 0.86, 1.0)))
+		var net_badges := HFlowContainer.new()
+		net_badges.add_theme_constant_override("h_separation", 4)
+		net_badges.add_theme_constant_override("v_separation", 4)
+		var link_lines: Array[String] = []
+		for nt in ["material", "people", "comm", "water", "power", "thermal"]:
+			var nd := GameState.data.get_network(nt)
+			var nname := str(nd.get("name", nt))
+			var ncol := Color.html(str(nd.get("color", "#66d4ff")))
+			if links.has(nt):
+				var lk: Dictionary = links[nt]
+				var lhid := int(lk.get("hub_id", -1))
+				var pw := int(lk.get("physical_width", 1))
+				var hp := GameState.net.get_hub_building_priority(lhid, _selected_bid, int(b.get("priority", 3)))
+				var dir_tag := ""
+				if bool(lk.get("has_input", false)) and bool(lk.get("has_output", false)):
+					dir_tag = "双向"
+				elif bool(lk.get("has_input", false)):
+					dir_tag = "上行" if nt == "comm" else "输入"
+				elif bool(lk.get("has_output", false)):
+					dir_tag = "下行" if nt == "comm" else "输出"
+				net_badges.add_child(UIStyleKitScript.make_badge("✓ %s" % nname, ncol, 13))
+				link_lines.append("• %s：中心 #%d · %s · 截面宽 %d格 · P%d · 运力 %.0f" % [
+					nname, lhid, dir_tag if not dir_tag.is_empty() else "未定", pw, hp, float(lk.get("cap", 0.0))
+				])
+			else:
+				net_badges.add_child(UIStyleKitScript.make_badge("○ %s" % nname, Color(0.42, 0.48, 0.58), 13))
+		_inspector_vbox.add_child(net_badges)
+		if not link_lines.is_empty():
+			_add_insp_text("\n".join(link_lines))
+		else:
+			_add_insp_text("尚未接入任何网络（铺设单网通道/管线接触本建筑四面任意一格即可接入）")
 
 		if btype == "command_center":
 			var s := GameState.sim
@@ -1031,7 +1140,7 @@ func _refresh_inspector() -> void:
 			var cancel_bp := Button.new()
 			cancel_bp.name = "CancelBlueprintButton"
 			cancel_bp.text = "✕ 取消蓝图施工（退还 100% 建材）"
-			cancel_bp.disabled = disconnected
+			cancel_bp.disabled = lock_controls
 			cancel_bp.custom_minimum_size = Vector2(0, 40)
 			UIStyleKitScript.apply_button_accent(cancel_bp, UIStyleKitScript.COLOR_CORAL, 0.30, 8.0, 6.0, 14)
 			cancel_bp.pressed.connect(func():
@@ -1055,7 +1164,7 @@ func _refresh_inspector() -> void:
 			var dmode_row := HBoxContainer.new(); dmode_row.add_theme_constant_override("separation", 4)
 			for pair in [["待机", "idle"], ["脱水产水", "dehydrate"], ["浸泡唤醒", "rehydrate"]]:
 				var mb := Button.new(); mb.text = str(pair[0]); mb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-				mb.disabled = disconnected
+				mb.disabled = lock_controls
 				var mid := str(pair[1])
 				if s.dehydrate_mode == mid:
 					UIStyleKitScript.apply_button_accent(mb, UIStyleKitScript.COLOR_AMBER, 0.32, 6.0, 5.0, 14)
@@ -1068,32 +1177,32 @@ func _refresh_inspector() -> void:
 			var s := GameState.sim
 			_add_insp_text("【干体存储库存】\n全文明已入库干体：%d / %d 人" % [s.dehydrated_pop, s.get_vault_capacity()])
 		elif btype == "expedition_hub":
-			_build_expedition_hub_ui(b, disconnected)
+			_build_expedition_hub_ui(b, lock_controls)
 		elif btype == "launch_pad":
-			_build_launch_pad_ui(disconnected)
+			_build_launch_pad_ui(lock_controls)
 
 		var hub_st: Dictionary = view.get("hub", {})
 		if not hub_st.is_empty():
-			_build_hub_automation_ui(hub_st, int(view.get("automation_stage", 0)), disconnected)
+			_build_hub_automation_ui(hub_st, int(view.get("automation_stage", 0)), lock_controls)
 
 		var r1 := HBoxContainer.new(); r1.add_theme_constant_override("separation", 5)
-		var en := Button.new(); en.text = "关闭" if bool(b["enabled"]) else "远程启动"; en.size_flags_horizontal = Control.SIZE_EXPAND_FILL; en.disabled = disconnected
+		var en := Button.new(); en.text = "关闭" if bool(b["enabled"]) else "远程启动"; en.size_flags_horizontal = Control.SIZE_EXPAND_FILL; en.disabled = lock_controls
 		UIStyleKitScript.apply_compact_button(en, 14, 6.0, 4.0)
 		en.pressed.connect(func():
 			var r := GameState.set_building_enabled(_selected_bid, not bool(b["enabled"]))
 			if not r["ok"]:
 				GameState._post_message(str(r["reason"]), "warn")
 		)
-		var up := Button.new(); up.text = "升级"; up.size_flags_horizontal = Control.SIZE_EXPAND_FILL; up.disabled = disconnected; UIStyleKitScript.apply_compact_button(up, 14, 6.0, 4.0)
+		var up := Button.new(); up.text = "升级"; up.size_flags_horizontal = Control.SIZE_EXPAND_FILL; up.disabled = lock_controls; UIStyleKitScript.apply_compact_button(up, 14, 6.0, 4.0)
 		up.pressed.connect(func(): GameState.upgrade_building(_selected_bid))
-		var rf := Button.new(); rf.text = "加固"; rf.size_flags_horizontal = Control.SIZE_EXPAND_FILL; rf.disabled = disconnected; UIStyleKitScript.apply_compact_button(rf, 14, 6.0, 4.0)
+		var rf := Button.new(); rf.text = "加固"; rf.size_flags_horizontal = Control.SIZE_EXPAND_FILL; rf.disabled = lock_controls; UIStyleKitScript.apply_compact_button(rf, 14, 6.0, 4.0)
 		rf.pressed.connect(func(): GameState.reinforce_building(_selected_bid))
 		r1.add_child(en); r1.add_child(up); r1.add_child(rf); _inspector_vbox.add_child(r1)
 
 		var r2 := HBoxContainer.new(); r2.add_theme_constant_override("separation", 5)
-		var bat := Button.new(); bat.text = "+蓄电池"; bat.size_flags_horizontal = Control.SIZE_EXPAND_FILL; bat.disabled = disconnected; UIStyleKitScript.apply_compact_button(bat, 14, 6.0, 4.0)
+		var bat := Button.new(); bat.text = "+蓄电池"; bat.size_flags_horizontal = Control.SIZE_EXPAND_FILL; bat.disabled = lock_controls; UIStyleKitScript.apply_compact_button(bat, 14, 6.0, 4.0)
 		bat.pressed.connect(func(): GameState.install_building_buffer(_selected_bid, "battery"))
-		var tnk := Button.new(); tnk.text = "+蓄水池"; tnk.size_flags_horizontal = Control.SIZE_EXPAND_FILL; tnk.disabled = disconnected; UIStyleKitScript.apply_compact_button(tnk, 14, 6.0, 4.0)
+		var tnk := Button.new(); tnk.text = "+蓄水池"; tnk.size_flags_horizontal = Control.SIZE_EXPAND_FILL; tnk.disabled = lock_controls; UIStyleKitScript.apply_compact_button(tnk, 14, 6.0, 4.0)
 		tnk.pressed.connect(func(): GameState.install_building_buffer(_selected_bid, "tank"))
 		var bp := Button.new(); bp.text = "存蓝图"; bp.size_flags_horizontal = Control.SIZE_EXPAND_FILL; UIStyleKitScript.apply_compact_button(bp, 14, 6.0, 4.0)
 		bp.pressed.connect(func(): GameState.save_blueprint("模块_%d" % _selected_bid, _selected_bid))
@@ -1102,7 +1211,7 @@ func _refresh_inspector() -> void:
 		if int(def.get("housing", 0)) > 0:
 			var drow := HBoxContainer.new(); drow.add_theme_constant_override("separation", 5)
 			for pair in [["转移拆", "transfer"], ["脱水拆", "dehydrate"], ["强驱拆", "evict"]]:
-				var db := Button.new(); db.text = str(pair[0]); db.size_flags_horizontal = Control.SIZE_EXPAND_FILL; db.disabled = disconnected
+				var db := Button.new(); db.text = str(pair[0]); db.size_flags_horizontal = Control.SIZE_EXPAND_FILL; db.disabled = lock_controls
 				UIStyleKitScript.apply_compact_button(db, 13, 5.0, 4.0)
 				var ms := str(pair[1])
 				db.pressed.connect(func():
@@ -1115,7 +1224,7 @@ func _refresh_inspector() -> void:
 				drow.add_child(db)
 			_inspector_vbox.add_child(drow)
 		else:
-			var dm := Button.new(); dm.text = "拆除回收 (50% 建材)"; dm.disabled = disconnected
+			var dm := Button.new(); dm.text = "拆除回收 (50% 建材)"; dm.disabled = lock_controls
 			UIStyleKitScript.apply_button_accent(dm, UIStyleKitScript.COLOR_CORAL, 0.22, 6.0, 4.0, 14)
 			dm.pressed.connect(func():
 				if GameState.demolish_building(_selected_bid, "transfer")["ok"]:
@@ -1181,6 +1290,242 @@ func _refresh_inspector() -> void:
 		return
 
 	_inspector_panel.visible = false
+
+
+func _build_conduit_tile_inspector() -> void:
+	var info := GameState.inspect_conduit_tile(_selected_conduit_tid)
+	if info.is_empty():
+		_selected_conduit_tid = -1
+		_globe.clear_entity_selection()
+		_inspector_panel.visible = false
+		return
+	_inspector_panel.visible = true
+	var u := int(info["u"])
+	var v := int(info["v"])
+	_add_insp_header("线网小建筑 · 地块 (%d,%d)（1m×1m）" % [u, v])
+
+	# 承载网络属性（网络即设施属性，支持同格跨网重叠）
+	var carried: Array = info.get("carried_networks", [])
+	_inspector_vbox.add_child(UIStyleKitScript.make_section_header("承载网络属性（设施属性）", UIStyleKitScript.COLOR_CYAN))
+	var nflow := HFlowContainer.new()
+	nflow.add_theme_constant_override("h_separation", 5)
+	nflow.add_theme_constant_override("v_separation", 4)
+	for nw_v in carried:
+		var nw: Dictionary = nw_v
+		nflow.add_child(UIStyleKitScript.make_badge(str(nw["name"]), Color.html(str(nw.get("color", "#66d4ff"))), 14))
+	_inspector_vbox.add_child(nflow)
+
+	# 所在地块环境（遵循软黑雾）
+	var tinfo := GameState.describe_tile(_selected_conduit_tid)
+	var env_txt := ""
+	if bool(tinfo.get("has_quant_temp", false)):
+		env_txt = "环境：%.1f°C" % float(tinfo.get("temp_c", 18.0))
+	else:
+		env_txt = "环境体感：%s（未建测温站）" % str(tinfo.get("temp_qual", "温和"))
+	if bool(tinfo.get("has_quant_rad", false)):
+		env_txt += " · %.2f mSv/h" % float(tinfo.get("rad_msv", 0.0))
+	else:
+		env_txt += " · 辐射未知"
+	_add_insp_text("%s · 地形：%s · 水:%s" % [env_txt, str(tinfo.get("terrain_name", "")), str(tinfo.get("water_state", ""))])
+
+	# 已铺设的各层单网固定线网小建筑（支持同格最多 6 网叠放，严禁同网反向相接）
+	var conduits: Array = info.get("conduits", [])
+	_inspector_vbox.add_child(UIStyleKitScript.make_section_header("已铺设单网设施（%d 层叠放）" % conduits.size(), Color(0.95, 0.78, 0.34)))
+	for c_v in conduits:
+		var cd: Dictionary = c_v
+		var cid := str(cd["id"])
+		var dmg := bool(cd.get("damaged", false))
+		var sep := bool(cd.get("separated", false))
+		var tier := int(cd.get("tier", 1))
+		var n_col := Color.html(str(cd.get("network_color", "#66d4ff")))
+		var accent := UIStyleKitScript.COLOR_CORAL if dmg else n_col
+		var card := _make_card(accent, 3, Color(0.06, 0.095, 0.16, 0.92))
+		var cvb := VBoxContainer.new()
+		cvb.add_theme_constant_override("separation", 4)
+		card.add_child(cvb)
+
+		var title := Label.new()
+		title.text = "[%s · T%d] %s · %s" % [str(cd.get("network_name", "")), tier, str(cd["name"]), "⚠ 已损坏断流" if dmg else "✓ 完好运行"]
+		title.add_theme_font_size_override("font_size", 15)
+		title.add_theme_color_override("font_color", accent)
+		title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		cvb.add_child(title)
+
+		var meta := Label.new()
+		var kind_desc := "分离型（高低温不毁通道本体，仅影响在途载体）" if sep else "一体型（本体承受温辐超限损坏）"
+		meta.text = "方向：%s · 运力倍率：%.1f× · 基准速：%.0f km/h\n结构：%s\n损坏阈值：%.0f~%.0f°C / %.0f mSv/h\n扩容提示：横向并排铺设扩宽截面，原地铺设更高级设施纵向升级" % [
+			str(cd.get("dir_name", "自动判向")),
+			float(cd.get("cap_mult", 1.0)),
+			float(cd.get("base_speed_kmh", 6.0)),
+			kind_desc,
+			float(cd.get("dmg_min", -40.0)), float(cd.get("dmg_max", 90.0)), float(cd.get("rad_dmg", 30.0)),
+		]
+		meta.add_theme_font_size_override("font_size", 13)
+		meta.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		cvb.add_child(meta)
+
+		var cid_copy := cid
+		var tid_copy := _selected_conduit_tid
+		var del_btn := Button.new()
+		del_btn.text = "拆除本层 (返50%建材)"
+		UIStyleKitScript.apply_button_accent(del_btn, UIStyleKitScript.COLOR_CORAL, 0.24, 6.0, 4.0, 13)
+		del_btn.pressed.connect(func():
+			var r := GameState.dismantle_conduit_tile(cid_copy, tid_copy)
+			if not r["ok"]:
+				GameState._post_message(str(r.get("reason", "")), "warn")
+		)
+		cvb.add_child(del_btn)
+		_inspector_vbox.add_child(card)
+
+	# 途经逻辑线路（支持查看方向、瓶颈容量、停用排空与拆除）
+	var pass_lines: Array = info.get("lines", [])
+	if not pass_lines.is_empty():
+		_inspector_vbox.add_child(UIStyleKitScript.make_section_header("途经逻辑线路（%d 条）" % pass_lines.size(), Color(0.62, 0.84, 1.0)))
+		for ln_v in pass_lines:
+			var ln: Dictionary = ln_v
+			var lid := int(ln["id"])
+			_add_insp_text("线路 #%d · %s（%s）\n状态：%s · 最狭隘 %d 格 · 瓶颈 %.1f · 在途 %d 支\n目标：%s" % [
+				lid, str(ln["net_name"]), str(ln["mode_name"]),
+				"停用排空中" if bool(ln["disabled"]) else "正常发送",
+				int(ln["min_width"]), float(ln["effective_cap"]), int(ln["in_transit"]),
+				", ".join(ln["targets"]) if not (ln["targets"] as Array).is_empty() else "无"
+			])
+			var lrow := HBoxContainer.new(); lrow.add_theme_constant_override("separation", 4)
+			var dis_b := Button.new(); dis_b.text = "恢复" if bool(ln["disabled"]) else "停用排空"; dis_b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			UIStyleKitScript.apply_compact_button(dis_b, 13, 5.0, 3.0)
+			dis_b.pressed.connect(func(): GameState.set_line_disabled(lid, not bool(ln["disabled"])))
+			var safe_b := Button.new(); safe_b.text = "安全拆"; safe_b.disabled = not bool(ln["can_safe_dismantle"]); safe_b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			UIStyleKitScript.apply_compact_button(safe_b, 13, 5.0, 3.0)
+			safe_b.pressed.connect(func(): GameState.dismantle_line(lid, false))
+			var frc_b := Button.new(); frc_b.text = "强拆丢弃"; frc_b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			UIStyleKitScript.apply_button_accent(frc_b, UIStyleKitScript.COLOR_CORAL, 0.24, 5.0, 3.0, 13)
+			frc_b.pressed.connect(func(): GameState.dismantle_line(lid, true))
+			lrow.add_child(dis_b); lrow.add_child(safe_b); lrow.add_child(frc_b)
+			_inspector_vbox.add_child(lrow)
+
+	# 当前途经此格的移动小建筑
+	var units_here: Array = info.get("units_here", [])
+	if not units_here.is_empty():
+		_inspector_vbox.add_child(UIStyleKitScript.make_section_header("途经移动小建筑（%d 支）" % units_here.size(), UIStyleKitScript.COLOR_EMERALD))
+		for uh_v in units_here:
+			var uh: Dictionary = uh_v
+			var ek := str(uh["entity_kind"])
+			var eid := int(uh["id"])
+			var ubtn := Button.new()
+			ubtn.text = "🚚 查看 #%d · %s" % [eid, str(uh["label"])]
+			UIStyleKitScript.apply_button_accent(ubtn, UIStyleKitScript.COLOR_CORAL if bool(uh.get("is_wreck", false)) else UIStyleKitScript.COLOR_EMERALD, 0.24, 7.0, 4.0, 14)
+			ubtn.pressed.connect(func():
+				if ek == "expedition":
+					_on_expedition_clicked(eid)
+				else:
+					_on_unit_clicked(eid)
+			)
+			_inspector_vbox.add_child(ubtn)
+
+
+func _build_moving_unit_inspector() -> void:
+	var info := GameState.inspect_moving_unit(_selected_unit_id)
+	if info.is_empty():
+		_selected_unit_id = -1
+		_globe.clear_entity_selection()
+		_inspector_panel.visible = false
+		return
+	_inspector_panel.visible = true
+	var is_wreck := bool(info.get("is_wreck", false))
+	_add_insp_header("移动小建筑 #%d · %s" % [int(info["id"]), str(info["kind_name"])])
+
+	if is_wreck:
+		var wcard := _make_card(UIStyleKitScript.COLOR_CORAL, 4, Color(0.24, 0.06, 0.08, 0.94))
+		var wl := Label.new()
+		wl.text = "⚠ 已损毁化为阻路残骸（人货同灭）\n当前正阻塞该段道路，需由所属网络中心消耗建材派出工程维修车清理！"
+		wl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		wl.add_theme_font_size_override("font_size", 14)
+		wl.add_theme_color_override("font_color", Color(1.0, 0.80, 0.78))
+		wcard.add_child(wl)
+		_inspector_vbox.add_child(wcard)
+
+	var tinfo := GameState.describe_tile(int(info["current_tid"]))
+	var env_txt := ("%.1f°C" % float(tinfo.get("temp_c", 18.0))) if bool(tinfo.get("has_quant_temp", false)) else ("体感:%s" % str(tinfo.get("temp_qual", "温和")))
+	if bool(tinfo.get("has_quant_rad", false)):
+		env_txt += " · %.2f mSv/h" % float(tinfo.get("rad_msv", 0.0))
+	else:
+		env_txt += " · 辐射未知"
+
+	var cargo_dict: Dictionary = info.get("cargo", {})
+	var cargo_txt := "无"
+	if not cargo_dict.is_empty():
+		var cparts: Array[String] = []
+		for k in cargo_dict:
+			cparts.append("%s %.1f" % [str(k), float(cargo_dict[k])])
+		cargo_txt = " · ".join(cparts)
+
+	_add_insp_text("归属网络：%s\n所属固定中心：%s (#%d)\n行驶目标：%s\n当前坐标：(%d, %d) · 进度：%d/%d 格（%.0f%%）\n车载乘员：%d 人 · 载荷：%s\n额定移速：%.1f 格/天\n耐受阈值：%.0f~%.0f°C · 辐射 ≤%.0f mSv/h\n当前路段环境：%s" % [
+		str(info["net_name"]),
+		str(info["hub_name"]), int(info["hub_id"]),
+		str(info["target_name"]),
+		int(info["u"]), int(info["v"]),
+		int(info["path_idx"]) + 1, int(info["path_len"]), float(info["progress_pct"]),
+		int(info["passengers"]), cargo_txt,
+		float(info["speed"]),
+		float(info["dmg_min"]), float(info["dmg_max"]), float(info["rad_dmg"]),
+		env_txt
+	])
+
+	var jrow := HBoxContainer.new(); jrow.add_theme_constant_override("separation", 5)
+	var hid := int(info["hub_id"])
+	if hid >= 0 and GameState.sim.buildings.has(hid):
+		var hb_btn := Button.new(); hb_btn.text = "查看所属中心"; hb_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		UIStyleKitScript.apply_button_accent(hb_btn, UIStyleKitScript.COLOR_CYAN, 0.24, 6.0, 4.0, 14)
+		hb_btn.pressed.connect(func(): _on_building_clicked(hid))
+		jrow.add_child(hb_btn)
+	var tbid := int(info["target_building_id"])
+	if tbid >= 0 and GameState.sim.buildings.has(tbid):
+		var tb_btn := Button.new(); tb_btn.text = "查看目标建筑"; tb_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		UIStyleKitScript.apply_compact_button(tb_btn, 14, 6.0, 4.0)
+		tb_btn.pressed.connect(func(): _on_building_clicked(tbid))
+		jrow.add_child(tb_btn)
+	if jrow.get_child_count() > 0:
+		_inspector_vbox.add_child(jrow)
+
+	var cur_tid := int(info["current_tid"])
+	if GameState.net.has_any_conduit_at_tile(cur_tid):
+		var rd_btn := Button.new(); rd_btn.text = "查看脚下线网设施 (%d,%d)" % [int(info["u"]), int(info["v"])]
+		UIStyleKitScript.apply_compact_button(rd_btn, 14, 6.0, 4.0)
+		rd_btn.pressed.connect(func(): _on_conduit_tile_clicked(cur_tid))
+		_inspector_vbox.add_child(rd_btn)
+
+
+func _build_expedition_inspector() -> void:
+	var info := GameState.inspect_expedition(_selected_exp_id)
+	if info.is_empty():
+		_selected_exp_id = -1
+		_globe.clear_entity_selection()
+		_inspector_panel.visible = false
+		return
+	_inspector_panel.visible = true
+	_add_insp_header("托管探险队 #%d · %s" % [int(info["id"]), str(info["name"])])
+
+	var tinfo := GameState.describe_tile(int(info["current_tid"]))
+	var env_txt := ("%.1f°C" % float(tinfo.get("temp_c", 18.0))) if bool(tinfo.get("has_quant_temp", false)) else ("体感:%s" % str(tinfo.get("temp_qual", "温和")))
+	var smp_txt := GameState.data.format_cost(info.get("samples", {}))
+	if smp_txt == "无耗材":
+		smp_txt = "尚未采集（到达目标区块后自动钻取）"
+
+	_add_insp_text("所属固定中心：%s (#%d)\n任务状态：%s（%.0f%%）\n目标 1,200m 区块：#%d · 单程 %.1f km（已行 %.1f km）\n当前坐标：(%d, %d) · 环境：%s\n携带样本：%s\n载具防护阈值：%.0f~%.0f°C · 辐射 ≤%.0f mSv/h\n（遇极端环境超限将人货同灭并丢失未传回情报）" % [
+		str(info["hub_name"]), int(info["hub_id"]),
+		str(info["state_name"]), float(info["progress_pct"]),
+		int(info["target_block_id"]), float(info["dist_km"]), float(info["travelled_km"]),
+		int(info["u"]), int(info["v"]), env_txt,
+		smp_txt,
+		float(info["dmg_min"]), float(info["dmg_max"]), float(info["rad_dmg"])
+	])
+
+	var hid := int(info["hub_id"])
+	if hid >= 0 and GameState.sim.buildings.has(hid):
+		var hb_btn := Button.new(); hb_btn.text = "查看所属探险中心 (#%d)" % hid
+		UIStyleKitScript.apply_button_accent(hb_btn, UIStyleKitScript.COLOR_AMBER, 0.26, 8.0, 5.0, 14)
+		hb_btn.pressed.connect(func(): _on_building_clicked(hid))
+		_inspector_vbox.add_child(hb_btn)
 
 
 func _build_expedition_hub_ui(p_b: Dictionary, p_disconnected: bool) -> void:
@@ -1257,23 +1602,89 @@ func _build_launch_pad_ui(p_disconnected: bool) -> void:
 
 func _build_hub_automation_ui(p_hub_st: Dictionary, p_stage: int, p_disconnected: bool) -> void:
 	var mstock_str := GameState.data.format_cost(p_hub_st.get("maint_stock", {}))
-	_add_insp_text("覆盖半径：%d m · 接口容量：%.0f · 接入：%d 座 · 维保备料：%s" % [
+	var hub_id := _selected_bid
+	var nt := str(p_hub_st.get("net_type", "material"))
+	_add_insp_text("覆盖半径：%d m · 单格基准运力：%.0f · 接入：%d 座 · 维保备料：%s" % [
 		int(p_hub_st["radius"]), float(p_hub_st["interface_cap"]),
 		(p_hub_st["connected_buildings"] as Array).size(), mstock_str if not mstock_str.is_empty() else "无"
 	])
+
+	# 网络中心专属高亮开关（高亮本中心全部输入/输出线网与接入建筑，青=输出 / 金=输入）
+	var is_hl: bool = int(_globe.get_highlighted_hub()) == hub_id
+	var hl_btn := Button.new()
+	hl_btn.name = "HubHighlightToggle"
+	hl_btn.text = "✕ 取消中心网络高亮（青=输出 / 金=输入）" if is_hl else "◎ 高亮显示本中心管辖网络"
+	if is_hl:
+		UIStyleKitScript.apply_button_accent(hl_btn, UIStyleKitScript.COLOR_AMBER, 0.34, 8.0, 5.0, 14)
+	else:
+		UIStyleKitScript.apply_button_accent(hl_btn, UIStyleKitScript.COLOR_CYAN, 0.28, 8.0, 5.0, 14)
+	hl_btn.pressed.connect(func():
+		_globe.set_highlighted_hub(-1 if int(_globe.get_highlighted_hub()) == hub_id else hub_id)
+		_refresh_inspector()
+	)
+	_inspector_vbox.add_child(hl_btn)
+
 	var lbtn := Button.new(); lbtn.text = "从此中心拉出逻辑线路"; lbtn.disabled = p_disconnected
-	UIStyleKitScript.apply_button_accent(lbtn, UIStyleKitScript.COLOR_CYAN, 0.25, 8.0, 4.0)
+	UIStyleKitScript.apply_compact_button(lbtn, 14, 8.0, 4.0)
 	lbtn.pressed.connect(func():
-		_line_source_hub_id = _selected_bid
-		_enter_placement("line", str(p_hub_st["net_type"]), 1)
+		_line_source_hub_id = hub_id
+		_enter_placement("line", nt, 1)
 	)
 	_inspector_vbox.add_child(lbtn)
 
 	var safe_on := bool(p_hub_st.get("safe_auto_repair", true))
 	var sf := Button.new(); sf.text = "安全自动派修：开" if safe_on else "安全自动派修：关"; sf.disabled = p_disconnected
 	UIStyleKitScript.apply_compact_button(sf, 14, 7.0, 4.0)
-	sf.pressed.connect(func(): GameState.set_hub_safe_auto_repair(_selected_bid, not safe_on))
+	sf.pressed.connect(func(): GameState.set_hub_safe_auto_repair(hub_id, not safe_on))
 	_inspector_vbox.add_child(sf)
+
+	# 本网接入建筑优先度调度（由本网络中心统一调控，不依赖目标建筑自身通信下行线！）
+	var conn_bids: Array = p_hub_st.get("connected_buildings", [])
+	_inspector_vbox.add_child(UIStyleKitScript.make_section_header("本网供应优先度调控（%d 座接入）" % conn_bids.size(), UIStyleKitScript.COLOR_AMBER))
+	if conn_bids.is_empty():
+		_add_insp_text("当前无接入建筑（铺设本网单网通道接触建筑四面即可自动接入）。")
+	else:
+		var shown := 0
+		for bid_v in conn_bids:
+			var tbid := int(bid_v)
+			if not GameState.sim.buildings.has(tbid) or tbid == GameState.sim.cc_id:
+				continue
+			var tb: Dictionary = GameState.sim.buildings[tbid]
+			var tdef := GameState.data.get_building(str(tb["type"]))
+			var lk: Dictionary = (GameState.net.building_links.get(tbid, {}) as Dictionary).get(nt, {})
+			var pw := int(lk.get("physical_width", 1))
+			var cur_p := GameState.net.get_hub_building_priority(hub_id, tbid, int(tb.get("priority", 3)))
+			var prow := HBoxContainer.new()
+			prow.add_theme_constant_override("separation", 3)
+			var tlbl := Label.new()
+			tlbl.text = "%s#%d(宽%d)" % [str(tdef.get("name", tb["type"])), tbid, pw]
+			tlbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			tlbl.clip_text = true
+			tlbl.add_theme_font_size_override("font_size", 13)
+			prow.add_child(tlbl)
+			for pv in range(1, 6):
+				var pbtn := Button.new()
+				pbtn.text = str(pv)
+				pbtn.custom_minimum_size = Vector2(26, 24)
+				pbtn.disabled = p_disconnected
+				if pv == cur_p:
+					UIStyleKitScript.apply_button_accent(pbtn, UIStyleKitScript.COLOR_CYAN, 0.34, 3.0, 2.0, 12)
+				else:
+					UIStyleKitScript.apply_compact_button(pbtn, 12, 3.0, 2.0)
+				var target_b := tbid
+				var target_p := pv
+				pbtn.pressed.connect(func():
+					var r := GameState.set_hub_building_priority(hub_id, target_b, target_p)
+					if not r["ok"]:
+						GameState._post_message(str(r.get("reason", "")), "warn")
+				)
+				prow.add_child(pbtn)
+			_inspector_vbox.add_child(prow)
+			shown += 1
+			if shown >= 8:
+				if conn_bids.size() > 8:
+					_add_insp_text("（其余 %d 座接入建筑按默认优先度调度）" % (conn_bids.size() - shown))
+				break
 
 	# 四阶段网络中心本地自动化面板
 	var stage_names := {
@@ -1382,7 +1793,8 @@ func _enter_placement(p_mode: String, p_id: String, p_size: int) -> void:
 		"building":
 			_placement_lbl.text = "建造 %s (%dm×%dm) · 左键放置蓝图，右键/Esc 取消（需接触网络触手）" % [str(GameState.data.get_building(p_id).get("name", p_id)), p_size, p_size]
 		"conduit":
-			_placement_lbl.text = "铺设 %s · 左键点击陆地铺设/拓宽，右键/Esc 取消" % str(GameState.data.get_conduit(p_id).get("name", p_id))
+			var dir_cn := "自动判向" if _conduit_dir_mode == "auto" else ("↑ 输入/上行" if _conduit_dir_mode == "input" else "↓ 输出/下行")
+			_placement_lbl.text = "铺设 %s（%s）· 左键点击或拖拽连铺，同网反向严禁相接，右键/Esc 取消" % [str(GameState.data.get_conduit(p_id).get("name", p_id)), dir_cn]
 		"line":
 			_placement_lbl.text = "拉取逻辑线路（%s）· 左键点击目标建筑自动连通并判向" % p_id
 		"blueprint":
@@ -1417,7 +1829,7 @@ func _on_tile_clicked(p_tid: int) -> void:
 			if not r["ok"]:
 				GameState._post_message(str(r.get("reason", "")), "warn")
 		"conduit":
-			var r := GameState.place_single_conduit(_place_id, p_tid)
+			var r := GameState.place_single_conduit(_place_id, p_tid, _conduit_dir_mode)
 			if not r["ok"]:
 				GameState._post_message(str(r.get("reason", "")), "warn")
 		"line":
@@ -1434,8 +1846,19 @@ func _on_tile_clicked(p_tid: int) -> void:
 			else:
 				_cancel_placement()
 		_:
-			_selected_bid = -1; _selected_line_id = -1; _selected_tid = p_tid
+			_clear_selection()
+			_selected_tid = p_tid
+			_globe.clear_entity_selection()
 			_refresh_inspector()
+
+
+func _clear_selection() -> void:
+	_selected_bid = -1
+	_selected_line_id = -1
+	_selected_conduit_tid = -1
+	_selected_unit_id = -1
+	_selected_exp_id = -1
+	_selected_tid = -1
 
 
 func _on_building_clicked(p_bid: int) -> void:
@@ -1446,20 +1869,45 @@ func _on_building_clicked(p_bid: int) -> void:
 		else:
 			_cancel_placement()
 		return
-	_selected_bid = p_bid; _selected_line_id = -1; _selected_tid = -1
+	_clear_selection()
+	_selected_bid = p_bid
 	_globe.set_selected_building(p_bid)
 	_refresh_inspector()
 
 
 func _on_line_clicked(p_line_id: int) -> void:
-	_selected_bid = -1; _selected_tid = -1; _selected_line_id = p_line_id
-	_globe.set_selected_building(-1)
+	_clear_selection()
+	_selected_line_id = p_line_id
+	_globe.clear_entity_selection()
+	_refresh_inspector()
+
+
+func _on_conduit_tile_clicked(p_tid: int) -> void:
+	_clear_selection()
+	_selected_conduit_tid = p_tid
+	_globe.set_selected_conduit_tile(p_tid)
+	_refresh_inspector()
+
+
+func _on_unit_clicked(p_uid: int) -> void:
+	_clear_selection()
+	_selected_unit_id = p_uid
+	_globe.set_selected_unit(p_uid)
+	_refresh_inspector()
+
+
+func _on_expedition_clicked(p_eid: int) -> void:
+	_clear_selection()
+	_selected_exp_id = p_eid
+	_globe.set_selected_expedition(p_eid)
 	_refresh_inspector()
 
 
 func _on_empty_clicked() -> void:
-	_selected_bid = -1; _selected_line_id = -1; _selected_tid = -1
-	_globe.set_selected_building(-1)
+	_clear_selection()
+	_globe.clear_entity_selection()
+	if int(_globe.get_highlighted_hub()) >= 0:
+		_globe.set_highlighted_hub(-1)
 	_refresh_inspector()
 
 

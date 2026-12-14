@@ -105,17 +105,17 @@ static func create(p_type: String, _p_size_tiles: int = 8, p_ghost: bool = false
 		for sx in [-1.0, 1.0]:
 			for sz in [-1.0, 1.0]:
 				_add_box(root, Vector3(0.036, 0.42, 0.036), Vector3(sx * 0.43, y0 + 0.21, sz * 0.43), scaf_mat, "Scaffold")
-		var bp_frame := _build_rect_footprint("BlueprintFrame", 0.49, 0.016, 0.014, 0.018, Color(0.98, 0.78, 0.26, 0.85), Color(0.98, 0.78, 0.26, 0.08), false)
+		var bp_frame := _build_rect_footprint("BlueprintFrame", 0.496, 0.014, 0.010, 0.008, Color(0.98, 0.78, 0.26, 0.88), Color(0.98, 0.78, 0.26, 0.08), false)
 		root.add_child(bp_frame)
 
 	if p_ghost:
-		var gf := _build_rect_footprint("GhostFootprint", 0.495, 0.024, 0.024, 0.024, Color(0.24, 0.96, 0.58, 0.95), Color(0.24, 0.96, 0.58, 0.18), true)
+		var gf := _build_rect_footprint("GhostFootprint", 0.498, 0.018, 0.012, 0.008, Color(0.24, 0.96, 0.58, 0.95), Color(0.24, 0.96, 0.58, 0.16), true)
 		root.add_child(gf)
 		root.set_meta("ghost_edge_mat", gf.get_meta("edge_mat"))
 		root.set_meta("ghost_fill_mat", gf.get_meta("fill_mat"))
 	else:
-		# 3D 矩形占地选中高亮框（精确贴合 1.0×1.0 占地边界 + 四角加粗角标 + 半透明底色）
-		var sel := _build_rect_footprint("SelectFootprint", 0.495, 0.024, 0.022, 0.024, Color(0.32, 0.96, 1.0, 0.98), Color(0.28, 0.92, 1.0, 0.16), true)
+		# 3D 矩形占地选中高亮框（精确贴合 1.0×1.0 占地边界 + 四角加粗角标 + 半透明底色，贴地防视差）
+		var sel := _build_rect_footprint("SelectFootprint", 0.498, 0.018, 0.012, 0.008, Color(0.32, 0.96, 1.0, 0.98), Color(0.28, 0.92, 1.0, 0.14), true)
 		sel.visible = false
 		root.add_child(sel)
 
@@ -130,8 +130,8 @@ static func create(p_type: String, _p_size_tiles: int = 8, p_ghost: bool = false
 		dmg.visible = false
 		root.add_child(dmg)
 
-		# 缺氧风格专业分析视图矩形边界高亮框（精准对应建筑占地轮廓）
-		var ov := _build_rect_footprint("OverlayHalo", 0.47, 0.022, 0.020, 0.022, Color(0.32, 0.96, 1.0, 0.92), Color(0.32, 0.96, 1.0, 0.0), false)
+		# 缺氧风格专业分析视图 / 网络中心高亮矩形边界框（精准贴合建筑占地轮廓）
+		var ov := _build_rect_footprint("OverlayHalo", 0.486, 0.018, 0.012, 0.008, Color(0.32, 0.96, 1.0, 0.94), Color(0.32, 0.96, 1.0, 0.0), false)
 		ov.visible = false
 		root.add_child(ov)
 
@@ -521,6 +521,16 @@ static func set_overlay_halo(p_node: Node3D, p_visible: bool, p_color: Color = C
 		var em: Variant = ov.get_meta("edge_mat", null)
 		if em is StandardMaterial3D:
 			(em as StandardMaterial3D).albedo_color = Color(p_color.r, p_color.g, p_color.b, 0.94)
+
+
+static func create_tile_selection_frame() -> Node3D:
+	return _build_rect_footprint(
+		"TileSelectFrame",
+		0.498, 0.055, 0.024, 0.016,
+		Color(1.0, 0.84, 0.30, 0.98),
+		Color(1.0, 0.84, 0.30, 0.20),
+		true
+	)
 
 
 static func create_deposit_marker(p_kind: int) -> Node3D:

@@ -9,6 +9,8 @@ extends Node
 ## 7) 07_tech_tree_empirical.png        - 12 项实证科技 DAG 树（绿/青/锁三态连线，右侧零裁切）
 ## 8) 08_starmap_intermittent_obs.png   - 望远镜实测锁定后的 3D 星系轨道星图（观测锁定时间戳 + 视差基线 + 5 轨扇面）
 ## 9) 09_blueprint_cancel.png           - 在建蓝图选中态（施工脚手架 + 矩形占地框 + 取消蓝图 100% 退材按钮）
+## 10) 10_conduit_inspector.png         - 点选六网叠放单网固定线网小建筑（承载网络属性徽章 + 单网分级卡片 + 1m×1m 贴地选中框）
+## 11) 11_hub_network_highlight.png     - 点选网络中心开启「高亮显示本中心网络」（青=输出/金=输入 3D 高亮 + 本网优先度调控面板）
 
 const CubeSphereMapScript = preload("res://scripts/sim/cube_sphere_map.gd")
 const DEFAULT_SHOT_DIR := "/tmp/threebody_verify_shots/"
@@ -65,33 +67,64 @@ func _run() -> void:
 		GameState.unlock_tech(tid)
 
 	var c := CubeSphereMapScript.id_to_tile(cands[0])
-	# 铺设高规格十字街区路网 + 水/热/电/光缆四网合一管廊
-	for du in range(-32, 56):
-		var tid := CubeSphereMapScript.tile_id(c.x, c.y + du, c.z + 9)
-		for cid in ["road", "pipe_water", "pipe_thermal", "power_line", "comm_cable"]:
-			GameState.net.place_conduit_tile(cid, tid, 2)
-	for dv in range(-22, 34):
-		var tid := CubeSphereMapScript.tile_id(c.x, c.y + 10, c.z + dv)
-		for cid in ["road", "pipe_water", "pipe_thermal", "power_line", "comm_cable"]:
-			GameState.net.place_conduit_tile(cid, tid, 2)
-	GameState.net.recompute_topology(GameState.sim.buildings)
+	var bs := GameState.sim.buildings
+	# 铺设六网同格叠放的高规格工业管廊（严守同网反向隔离：v+8=物质输出+送人输出+通信上行+水+热+电；v+10=物质输入；v-9=通信下行）
+	for du in range(21, 56):
+		var tid_n := CubeSphereMapScript.tile_id(c.x, c.y + du, c.z + 8)
+		GameState.net.place_conduit_tile("mat_road", tid_n, "output", bs)
+		GameState.net.place_conduit_tile("ppl_busway", tid_n, "output", bs)
+		GameState.net.place_conduit_tile("comm_cable", tid_n, "input", bs)
+		GameState.net.place_conduit_tile("pipe_water", tid_n, "output", bs)
+		GameState.net.place_conduit_tile("pipe_thermal", tid_n, "output", bs)
+		GameState.net.place_conduit_tile("power_line", tid_n, "output", bs)
+		GameState.net.place_conduit_tile("mat_road", CubeSphereMapScript.tile_id(c.x, c.y + du, c.z + 10), "input", bs)
+		if du >= 23:
+			if du <= 42:
+				GameState.net.place_conduit_tile("comm_cable", CubeSphereMapScript.tile_id(c.x, c.y + du, c.z - 9), "output", bs)
+			GameState.net.place_conduit_tile("ppl_busway", CubeSphereMapScript.tile_id(c.x, c.y + du, c.z + 20), "output", bs)
+	# 延伸物质输入与通信上行支路至农田东缘 (u+40, 紧贴农田 u+39!) 使农田呈现「仅上行只读」实时态；并从 u+44 向上给电网中心接上行线
+	for dv in range(11, 23):
+		GameState.net.place_conduit_tile("mat_road", CubeSphereMapScript.tile_id(c.x, c.y + 40, c.z + dv), "input", bs)
+	for dv in range(9, 22):
+		GameState.net.place_conduit_tile("comm_cable", CubeSphereMapScript.tile_id(c.x, c.y + 40, c.z + dv), "input", bs)
+	for dv in range(-12, 8):
+		GameState.net.place_conduit_tile("comm_cable", CubeSphereMapScript.tile_id(c.x, c.y + 44, c.z + dv), "input", bs)
+	for du in range(-32, -10):
+		GameState.net.place_conduit_tile("mat_road", CubeSphereMapScript.tile_id(c.x, c.y + du, c.z + 8), "output", bs)
+		GameState.net.place_conduit_tile("ppl_busway", CubeSphereMapScript.tile_id(c.x, c.y + du, c.z + 20), "output", bs)
+	# 绕西 u-14 将物质输出与送人输出接通至北侧 v-9（确保电网中心与探险中心真实施工竣工！）
+	for dv in range(-9, 21):
+		GameState.net.place_conduit_tile("ppl_busway", CubeSphereMapScript.tile_id(c.x, c.y - 14, c.z + dv), "output", bs)
+		if dv <= 8:
+			GameState.net.place_conduit_tile("mat_road", CubeSphereMapScript.tile_id(c.x, c.y - 14, c.z + dv), "output", bs)
+	for du in range(-14, 46):
+		GameState.net.place_conduit_tile("mat_road", CubeSphereMapScript.tile_id(c.x, c.y + du, c.z - 9), "output", bs)
+		GameState.net.place_conduit_tile("ppl_busway", CubeSphereMapScript.tile_id(c.x, c.y + du, c.z - 9), "output", bs)
+	GameState.net.recompute_topology(bs)
 
-	# 建造代表性前中期设施组合（严格与道路/建筑零重叠，且每座建筑外缘均紧贴道路接口以保证真实施工竣工）
-	var r_farm := GameState.place_building_at_tile("farm_open", CubeSphereMapScript.tile_id(c.x, c.y + 24, c.z + 10))
-	var r_tele := GameState.place_building_at_tile("telescope_basic", CubeSphereMapScript.tile_id(c.x, c.y + 24, c.z - 1))
-	var r_temp := GameState.place_building_at_tile("temp_station", CubeSphereMapScript.tile_id(c.x, c.y + 36, c.z + 5))
-	var r_rad := GameState.place_building_at_tile("rad_station", CubeSphereMapScript.tile_id(c.x, c.y + 42, c.z + 5))
-	var r_hpwr := GameState.place_building_at_tile("hub_power", CubeSphereMapScript.tile_id(c.x, c.y + 42, c.z + 10))
-	var r_chp := GameState.place_building_at_tile("coal_chp", CubeSphereMapScript.tile_id(c.x, c.y - 30, c.z + 10))
-	var r_cool := GameState.place_building_at_tile("cooling_tower", CubeSphereMapScript.tile_id(c.x, c.y + 11, c.z - 22))
-	var r_exp := GameState.place_building_at_tile("expedition_hub", CubeSphereMapScript.tile_id(c.x, c.y + 11, c.z + 22))
+	# 建造代表性前中期设施组合（严格与线网/建筑零重叠，且严密对齐 1m Cube-Sphere 网格！）
+	var r_farm := GameState.place_building_at_tile("farm_open", CubeSphereMapScript.tile_id(c.x, c.y + 24, c.z + 21))
+	var r_tele := GameState.place_building_at_tile("telescope_basic", CubeSphereMapScript.tile_id(c.x, c.y + 24, c.z - 2))
+	var r_temp := GameState.place_building_at_tile("temp_station", CubeSphereMapScript.tile_id(c.x, c.y + 36, c.z + 4))
+	var r_rad := GameState.place_building_at_tile("rad_station", CubeSphereMapScript.tile_id(c.x, c.y + 46, c.z + 4))
+	var r_hpwr := GameState.place_building_at_tile("hub_power", CubeSphereMapScript.tile_id(c.x, c.y + 36, c.z - 17))
+	var r_chp := GameState.place_building_at_tile("coal_chp", CubeSphereMapScript.tile_id(c.x, c.y - 30, c.z + 21))
+	var r_cool := GameState.place_building_at_tile("cooling_tower", CubeSphereMapScript.tile_id(c.x, c.y + 46, c.z + 21))
+	var r_exp := GameState.place_building_at_tile("expedition_hub", CubeSphereMapScript.tile_id(c.x, c.y + 22, c.z - 22))
 	_expect(r_farm["ok"] and r_tele["ok"] and r_temp["ok"] and r_rad["ok"] and r_hpwr["ok"] and r_chp["ok"] and r_cool["ok"] and r_exp["ok"],
 		"视觉验收聚落建置失败: farm=%s tele=%s hpwr=%s chp=%s cool=%s exp=%s" % [str(r_farm), str(r_tele), str(r_hpwr), str(r_chp), str(r_cool), str(r_exp)])
+	# 给电网中心与探险中心接入电网输出线（v-9 物质/送人输出已预先连好）
+	for du in range(22, 46):
+		GameState.net.place_conduit_tile("power_line", CubeSphereMapScript.tile_id(c.x, c.y + du, c.z - 9), "output", bs)
+	GameState.net.recompute_topology(bs)
 	GameState.advance_days(12.0)
 
-	# 留一座正在施工中的全息脚手架蓝图在街区旁，验证施工视觉区分 + 矩形占地框 + 取消蓝图按钮！
-	var r_bp := GameState.place_building_at_tile("solar_array", CubeSphereMapScript.tile_id(c.x, c.y + 26, c.z - 19))
+	# 留一座正在施工中的全息脚手架蓝图在街区旁（紧贴 v-9 下行线），验证施工视觉区分 + 矩形占地框 + 取消蓝图按钮！
+	var r_bp := GameState.place_building_at_tile("solar_array", CubeSphereMapScript.tile_id(c.x, c.y + 46, c.z - 25))
 	_expect(r_bp["ok"], "放置验收蓝图 solar_array 失败: %s" % str(r_bp))
+	# 低倍速轻推 0.35 天，使道路上出现正在行驶的实体移动小建筑（运输车/通勤班车/信使）
+	GameState.set_time_scale(1.0)
+	GameState.advance_days(0.35)
 	# 再为相邻 3 个区块标记已勘探陈旧快照，使 F4 热力图同时展现 实时监测 + 陈旧快照 + 盲区斜纹 三层软黑雾！
 	var cap_bid := CubeSphereMapScript.block_id_of(c.x, c.y, c.z)
 	var bc := CubeSphereMapScript.block_coords(cap_bid)
@@ -121,8 +154,8 @@ func _run() -> void:
 	get_window().size = Vector2i(1920, 1080)
 	await _wait_frames(4)
 
-	# ── 截图 4：原点偏移微操近景（开启网格 + 选中建筑显示矩形占地框 + 外圈留白零重叠 + 更大 UI 字体 + FPS） ──
-	ms._globe.lock_region_at_tile(CubeSphereMapScript.tile_id(c.x, c.y + 18, c.z + 6), 14.5)
+	# ── 截图 4：原点偏移微操近景（开启 1m/10m 自适应网格 + 选中建筑显示严密贴地矩形占地框） ──
+	ms._globe.lock_region_at_tile(CubeSphereMapScript.tile_id(c.x, c.y + 20, c.z + 10), 14.0)
 	ms._globe.set_grid_enabled(true)
 	ms._on_building_clicked(int(r_farm["building_id"]) if r_farm["ok"] else GameState.sim.cc_id)
 	ms._refresh_all()
@@ -132,12 +165,37 @@ func _run() -> void:
 
 	# ── 截图 4b (09)：选中在建蓝图，展示矩形占地框 + 施工脚手架 + 取消蓝图施工（退还 100% 建材）按钮 ──
 	if r_bp["ok"]:
-		ms._globe.lock_region_at_tile(CubeSphereMapScript.tile_id(c.x, c.y + 26, c.z - 8), 14.0)
+		ms._globe.lock_region_at_tile(CubeSphereMapScript.tile_id(c.x, c.y + 46, c.z - 14), 14.0)
 		ms._on_building_clicked(int(r_bp["building_id"]))
 		ms._refresh_all()
 		await _wait_frames(6)
 		_check_hud_no_overlap(ms, "Shot9_BlueprintCancel")
 		_save_shot("09_blueprint_cancel.png")
+
+	# ── 截图 10：点选六网叠放单网固定线网小建筑（物质+送人+通信+水+调温+电），展示单网分层详情 ──
+	var conduit_pick_tid := CubeSphereMapScript.tile_id(c.x, c.y + 28, c.z + 8)
+	ms._globe.lock_region_at_tile(conduit_pick_tid, 13.5)
+	ms._on_conduit_tile_clicked(conduit_pick_tid)
+	ms._refresh_all()
+	await _wait_frames(6)
+	_check_hud_no_overlap(ms, "Shot10_ConduitInspector")
+	_save_shot("10_conduit_inspector.png")
+
+	# ── 截图 11：点选物质网络中心并开启「高亮显示本中心管辖网络」，展示青=输出/金=输入 3D 高亮与优先度调度面板 ──
+	var hm_id := -1
+	for bid_k in GameState.sim.buildings:
+		if str(GameState.sim.buildings[bid_k]["type"]) == "hub_material":
+			hm_id = int(bid_k)
+			break
+	if hm_id >= 0:
+		ms._globe.lock_region_at_tile(CubeSphereMapScript.tile_id(c.x, c.y + 6, c.z + 12), 16.5)
+		ms._on_building_clicked(hm_id)
+		ms._globe.set_highlighted_hub(hm_id)
+		ms._refresh_all()
+		await _wait_frames(6)
+		_check_hud_no_overlap(ms, "Shot11_HubHighlight")
+		_save_shot("11_hub_network_highlight.png")
+		ms._globe.set_highlighted_hub(-1)
 	ms._on_empty_clicked()
 	ms._globe.set_grid_enabled(false)
 
@@ -158,7 +216,7 @@ func _run() -> void:
 			{"metric": "comm_lost_hours", "op": ">", "value": 6.0, "hysteresis": 1.0, "action": "mode_cold_turtle"},
 			{"metric": "temp_c", "op": "<", "value": -5.0, "hysteresis": 3.0, "action": "mode_cold_turtle"},
 		])
-		GameState.net.comm_status[hp_id] = {"connected": false, "delay_min": -1, "wireless": false, "comm_lost_hours": 14.0}
+		GameState.net.comm_status[hp_id] = {"connected": false, "can_read": false, "can_control": false, "delay_min": -1, "wireless": false, "comm_lost_hours": 14.0}
 		ms._on_building_clicked(hp_id)
 	else:
 		ms._on_building_clicked(GameState.sim.cc_id)

@@ -90,7 +90,7 @@ run_headless_stage() {
 
 run_visual_stage() {
 	echo "============================================================"
-	echo "[VERIFY] 6/6 visual_verify_test (1920x1080 & 1280x720 + 9 PNG)"
+	echo "[VERIFY] 6/6 visual_verify_test (1920x1080 & 1280x720 + 11 PNG)"
 	echo "============================================================"
 	mkdir -p "${SHOT_DIR}"
 	export THREEBODY_SHOT_DIR="${SHOT_DIR}"
@@ -114,7 +114,7 @@ if [[ "${MODE}" == "all" || "${MODE}" == "headless" ]]; then
 	run_headless_stage "1/6 parse_and_startup (--quit)" --quit
 	run_headless_stage "2/6 core_sim_test" res://tests/core_sim_test.tscn
 	run_headless_stage "3/6 playthrough_verify_test (零作弊前中期通关)" res://tests/playthrough_verify_test.tscn
-	run_headless_stage "4/6 persistence_test (schema 21 往返)" res://tests/persistence_test.tscn
+	run_headless_stage "4/6 persistence_test (schema 22 往返)" res://tests/persistence_test.tscn
 	run_headless_stage "5/6 ui_flow_test" res://tests/ui_flow_test.tscn
 fi
 
@@ -141,7 +141,9 @@ if [[ "${MODE}" == "all" || "${MODE}" == "visual" ]]; then
 		06_hub_automation_disconnected.png \
 		07_tech_tree_empirical.png \
 		08_starmap_intermittent_obs.png \
-		09_blueprint_cancel.png; do
+		09_blueprint_cancel.png \
+		10_conduit_inspector.png \
+		11_hub_network_highlight.png; do
 		if [[ -f "${SHOT_DIR}/${shot}" ]]; then
 			echo "  - ${SHOT_DIR}/${shot}"
 		else
@@ -150,6 +152,6 @@ if [[ "${MODE}" == "all" || "${MODE}" == "visual" ]]; then
 		fi
 	done
 	echo ""
-	echo "[NEXT] 请对照 docs/验证方案.md 逐张人工/AI 审验上述 9 张 PNG 截图！"
+	echo "[NEXT] 请对照 docs/验证方案.md 逐张人工/AI 审验上述 11 张 PNG 截图！"
 fi
 echo "============================================================"

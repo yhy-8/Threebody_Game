@@ -44,8 +44,8 @@ func _run() -> void:
 	var cap_bid := CubeSphereMapScript.block_id_of(_base_f, _base_u, _base_v)
 	_expect(not GameState.planet.has_quantitative_temp(cap_bid), "开局未建测温站时首都不得有定量温度")
 
-	# 铺设网格状工业街区主干道
-	_build_industrial_grid(["road"])
+	# 铺设严守单网分层与反向隔离的工业街区主干（东区 v>=8 为物质输入+送人输出+通信上行；北/西区 v<=-9 为通信下行）
+	_build_industrial_grid(["mat_path", "ppl_path", "comm_path"])
 
 	# ── 阶段 1 (L0 → L1)：起手矿场/双农田/集雨冷凝/居所/混凝土/炼钢/探险中心/勘探工坊 ──
 	var b_quarry := _build_along_artery("quarry_stone", true)
@@ -61,7 +61,7 @@ func _run() -> void:
 
 	var b_conc := _build_along_artery("concrete_mixer", true)
 	var b_steel := _build_along_artery("steel_smelter", false)
-	var b_exp := _build_along_artery("expedition_hub", true)
+	var b_exp := _build_on_downlink("expedition_hub")
 	var b_lab_s := _build_along_artery("lab_survey", false)
 	_expect(b_conc > 0 and b_steel > 0 and b_exp > 0 and b_lab_s > 0, "加工厂/探险中心/勘探工坊建造失败")
 
@@ -79,6 +79,8 @@ func _run() -> void:
 	_step_and_log(16.0, "二批探险采集以解锁土木工程")
 	var u_t2 := GameState.unlock_tech("civil_engineering")
 	_expect(u_t2["ok"], "零作弊解锁 civil_engineering 失败: %s" % str(u_t2.get("reason", "")))
+	# 纵向升级主干通道为 2 级货运公路与班车专道（验证同格原地升级替换 + 加速工人通勤！）
+	_build_industrial_grid(["mat_road", "ppl_busway"])
 
 	# ── 阶段 2 (L1 → L2)：硅砂/玻璃/测温站 + 铜/铜线/机械/培育/力学实验室 ──
 	var b_farm2 := _build_along_artery("farm_open", true)
@@ -142,9 +144,9 @@ func _run() -> void:
 
 	# 补建首都第 2 座燃料矿井（首都 3×3 有 2 个燃料子格），保证多座热电联产燃料充沛！
 	var b_fuel2 := _build_on_subcell_ore("mine_fuel", CubeSphereMapScript.DEP_FUEL, 1)
-	_hub_pwr_id = _build_along_artery("hub_power", false)
-	var b_chp1 := _build_along_artery("coal_chp", true)
-	var b_chp2 := _build_along_artery("coal_chp", false)
+	_hub_pwr_id = _build_on_downlink("hub_power")
+	var b_chp1 := _build_power_gen_near_hub(_hub_pwr_id, "coal_chp", 0)
+	var b_chp2 := _build_power_gen_near_hub(_hub_pwr_id, "coal_chp", 1)
 	var b_silfab := _build_along_artery("silicon_fab", false)
 	var b_tuf := _build_along_artery("thermal_unit_factory", true)
 	var b_sh4 := _build_along_artery("shelter", true)
@@ -153,9 +155,10 @@ func _run() -> void:
 	var b_rain4 := _build_along_artery("rain_collector", false)
 	_expect(_hub_pwr_id > 0 and b_chp1 > 0 and b_chp2 > 0 and b_fuel2 > 0 and b_silfab > 0 and b_tuf > 0 and b_sh4 > 0, "电网中心/热电联产/双燃料矿/高纯硅/热泵厂建造失败")
 	_build_industrial_grid(["power_line", "comm_cable"])
+	_connect_hub_output_to_grid(_hub_pwr_id, "power_line")
 	_step_and_log(16.0, "热电联产供电与高纯硅片/热泵机组起产")
 
-	var b_sol1 := _build_along_artery("solar_array", true)
+	var b_sol1 := _build_power_gen_near_hub(_hub_pwr_id, "solar_array", 2)
 	var b_efab := _build_along_artery("electronics_fab", false)
 	var b_lab_t := _build_along_artery("lab_thermo", true)
 	_expect(b_sol1 > 0 and b_efab > 0 and b_lab_t > 0, "光伏阵列/电路板厂/热工实验室建造失败")
@@ -171,11 +174,12 @@ func _run() -> void:
 	var u_thm := GameState.unlock_tech("thermodynamics")
 	_expect(u_thm["ok"], "零作弊解锁 thermodynamics 失败: %s" % str(u_thm.get("reason", "")))
 	var b_shf := _build_along_artery("shield_factory", true)
-	var b_hthm := _build_along_artery("hub_thermal", false)
+	var b_hthm := _build_on_downlink("hub_thermal")
 	var b_cool := _build_along_artery("cooling_tower", true)
 	_expect(b_shf > 0 and b_hthm > 0 and b_cool > 0, "保温板厂/调温网中心/蒸发冷却塔建造失败")
 	_build_industrial_grid(["pipe_thermal"])
-	_step_and_log(14.0, "保温屏蔽板起产与调温网投运")
+	_connect_chp_heat_to_thermal_hub(b_hthm)
+	_step_and_log(18.0, "保温屏蔽板起产与调温网投运")
 	var b_gled := _build_along_artery("greenhouse_led", true)
 	_expect(b_gled > 0, "人工光源温室建造失败")
 	_step_and_log(20.0, "人工光源温室稳产与电磁研究卷达标")
@@ -188,8 +192,8 @@ func _run() -> void:
 	var r_rule := GameState.set_hub_automation_rules(_hub_pwr_id, [
 		{"metric": "comm_lost_hours", "op": ">", "value": 4.0, "hysteresis": 0.5, "action": "mode_cold_turtle"}
 	])
-	_expect(r_rule["ok"], "配置电网中心 Stage-2 断联自动化规则失败")
-	GameState.net.comm_status[_hub_pwr_id] = {"connected": false, "delay_min": -1, "wireless": false, "comm_lost_hours": 12.0}
+	_expect(r_rule["ok"], "配置电网中心 Stage-2 断联自动化规则失败: %s" % str(r_rule))
+	GameState.net.comm_status[_hub_pwr_id] = {"connected": false, "can_read": false, "can_control": false, "delay_min": -1, "wireless": false, "comm_lost_hours": 12.0}
 	var manual_blocked := GameState.set_building_enabled(_hub_pwr_id, false)
 	_expect(not manual_blocked["ok"], "失联中心必须阻断远程手动操控")
 	GameState.net.evaluate_hub_automation(0.25, GameState.sim.get_automation_stage(), GameState.sim.buildings, GameState.sim.resources)
@@ -207,15 +211,71 @@ func _run() -> void:
 
 
 func _build_industrial_grid(p_conduits: Array) -> void:
-	for dv in range(-80, 90):
-		var stid := CubeSphereMapScript.tile_id(_base_f, _base_u + 10, _base_v + dv)
-		for cid_v in p_conduits:
-			GameState.net.place_conduit_tile(str(cid_v), stid, 1)
-	for row_v in [9, 36, -24, 64, -56]:
-		for du in range(-90, 120):
-			var tid := CubeSphereMapScript.tile_id(_base_f, _base_u + du, _base_v + row_v)
-			for cid_v in p_conduits:
-				GameState.net.place_conduit_tile(str(cid_v), tid, 1)
+	var bs := GameState.sim.buildings
+	for cid_v in p_conduits:
+		var cid := str(cid_v)
+		match cid:
+			"mat_path", "mat_road", "mat_rail":
+				# 物质输入主干（东区 v>=10，含 5 条宽阔工业横街，绝不接触 v+8 物质输出！）
+				for du in range(21, 150):
+					GameState.net.place_conduit_tile(cid, CubeSphereMapScript.tile_id(_base_f, _base_u + du, _base_v + 10), "input", bs)
+				for dv in range(10, 125):
+					GameState.net.place_conduit_tile(cid, CubeSphereMapScript.tile_id(_base_f, _base_u + 24, _base_v + dv), "input", bs)
+				for row_v in [36, 64, 92]:
+					for du in range(-84, 112):
+						GameState.net.place_conduit_tile(cid, CubeSphereMapScript.tile_id(_base_f, _base_u + du, _base_v + row_v), "input", bs)
+				# 北向控制区（v = -9）使用独立物质输出干线，沿 u-14 绕西接通 v+8 物质输出（留出 v in [-47..-18] 空地建发电厂）
+				for dv in range(-9, 9):
+					GameState.net.place_conduit_tile(cid, CubeSphereMapScript.tile_id(_base_f, _base_u - 14, _base_v + dv), "output", bs)
+				for du in range(-14, -10):
+					GameState.net.place_conduit_tile(cid, CubeSphereMapScript.tile_id(_base_f, _base_u + du, _base_v + 8), "output", bs)
+				for du in range(-14, 120):
+					GameState.net.place_conduit_tile(cid, CubeSphereMapScript.tile_id(_base_f, _base_u + du, _base_v - 9), "output", bs)
+			"ppl_path", "ppl_busway", "ppl_transit":
+				# 送人输出主干（从冷启动 v+20 起覆盖东区 5 条工业横街并绕西覆盖 v-9 北侧控制区）
+				for du in range(23, 150):
+					GameState.net.place_conduit_tile(cid, CubeSphereMapScript.tile_id(_base_f, _base_u + du, _base_v + 20), "output", bs)
+				for dv in range(10, 125):
+					GameState.net.place_conduit_tile(cid, CubeSphereMapScript.tile_id(_base_f, _base_u + 24, _base_v + dv), "output", bs)
+				for row_v in [36, 64, 92]:
+					for du in range(-84, 112):
+						GameState.net.place_conduit_tile(cid, CubeSphereMapScript.tile_id(_base_f, _base_u + du, _base_v + row_v), "output", bs)
+				for du in range(24, 112):
+					GameState.net.place_conduit_tile(cid, CubeSphereMapScript.tile_id(_base_f, _base_u + du, _base_v + 10), "output", bs)
+				for dv in range(-9, 21):
+					GameState.net.place_conduit_tile(cid, CubeSphereMapScript.tile_id(_base_f, _base_u - 14, _base_v + dv), "output", bs)
+				for du in range(-14, -12):
+					GameState.net.place_conduit_tile(cid, CubeSphereMapScript.tile_id(_base_f, _base_u + du, _base_v + 20), "output", bs)
+				for du in range(-14, 120):
+					GameState.net.place_conduit_tile(cid, CubeSphereMapScript.tile_id(_base_f, _base_u + du, _base_v - 9), "output", bs)
+			"comm_path", "comm_cable":
+				# 严格方案 A：通信上行 (input) 走 v>=8 东侧 5 条横街；通信下行 (output) 走 v=-9 北侧（间距 ≥17 格永不交叉！）
+				for du in range(23, 150):
+					GameState.net.place_conduit_tile(cid, CubeSphereMapScript.tile_id(_base_f, _base_u + du, _base_v + 8), "input", bs)
+				for dv in range(8, 125):
+					GameState.net.place_conduit_tile(cid, CubeSphereMapScript.tile_id(_base_f, _base_u + 24, _base_v + dv), "input", bs)
+				for row_v in [36, 64, 92]:
+					for du in range(-84, 112):
+						GameState.net.place_conduit_tile(cid, CubeSphereMapScript.tile_id(_base_f, _base_u + du, _base_v + row_v), "input", bs)
+				for du in range(24, 112):
+					GameState.net.place_conduit_tile(cid, CubeSphereMapScript.tile_id(_base_f, _base_u + du, _base_v + 10), "input", bs)
+				for du in range(23, 120):
+					GameState.net.place_conduit_tile(cid, CubeSphereMapScript.tile_id(_base_f, _base_u + du, _base_v - 9), "output", bs)
+				if cid == "comm_cable":
+					for du in range(-8, 23):
+						GameState.net.place_conduit_tile("comm_cable", CubeSphereMapScript.tile_id(_base_f, _base_u + du, _base_v + 8), "input", bs)
+					for du in range(-13, 23):
+						GameState.net.place_conduit_tile("comm_cable", CubeSphereMapScript.tile_id(_base_f, _base_u + du, _base_v - 9), "output", bs)
+			"pipe_water", "power_line", "pipe_thermal":
+				# 输出配网主干（覆盖工业区 5 条横街与 v-9 电网中心南缘，与北侧发电输入线物理隔开！）
+				for dv in range(-9, 125):
+					GameState.net.place_conduit_tile(cid, CubeSphereMapScript.tile_id(_base_f, _base_u + 24, _base_v + dv), "output", bs)
+				for row_v in [36, 64, 92]:
+					for du in range(-84, 112):
+						GameState.net.place_conduit_tile(cid, CubeSphereMapScript.tile_id(_base_f, _base_u + du, _base_v + row_v), "output", bs)
+				for row_v in [10, -9]:
+					for du in range(24, 112):
+						GameState.net.place_conduit_tile(cid, CubeSphereMapScript.tile_id(_base_f, _base_u + du, _base_v + row_v), "output", bs)
 	GameState.net.recompute_topology(GameState.sim.buildings)
 
 
@@ -223,11 +283,12 @@ func _build_along_artery(p_type: String, p_north: bool) -> int:
 	var def := GameState.data.get_building(p_type)
 	var sz := int(def.get("size", 8))
 	var last_reason := ""
-	var rows := [9, 36, -24, 64, -56]
-	for row_v in rows:
-		for du in range(-84, 108, 4):
-			var north_off: int = 3 if (row_v == 9 and du + sz > -14 and du < 24) else 1
-			var v_off: int = (row_v + north_off) if p_north else (row_v - sz)
+	var rows := [36, 64, 10, 92]
+	for row_v_v in rows:
+		var row_v := int(row_v_v)
+		var du_start := 26 if row_v == 10 else -80
+		for du in range(du_start, 104, 4):
+			var v_off: int = (row_v + 1) if p_north else (row_v - sz)
 			var u := _base_u + du
 			var v := _base_v + v_off
 			var tid := CubeSphereMapScript.tile_id(_base_f, u, v)
@@ -237,6 +298,84 @@ func _build_along_artery(p_type: String, p_north: bool) -> int:
 			last_reason = str(r.get("reason", ""))
 	push_error("无法沿工业街区建造 %s（原因：%s；需 %s）" % [p_type, last_reason, GameState.data.format_cost(def.get("cost", {}))])
 	return -1
+
+
+## 沿北侧通信下行线 (v-9) 建造需要远程操控的建筑（如探险中心、电网中心），确保满足严格方案 A 下行权限！
+func _build_on_downlink(p_type: String) -> int:
+	var def := GameState.data.get_building(p_type)
+	var sz := int(def.get("size", 8))
+	var last_reason := ""
+	for du in range(26, 108, 4):
+		var u := _base_u + du
+		var v := _base_v - 9 - sz
+		var r := GameState.place_building_at_tile(p_type, CubeSphereMapScript.tile_id(_base_f, u, v))
+		if r["ok"]:
+			return int(r["building_id"])
+		last_reason = str(r.get("reason", ""))
+	push_error("无法沿下行线建造 %s（原因：%s）" % [p_type, last_reason])
+	return -1
+
+
+## 在电网中心北侧建造发电站，沿 v-20 铺设独立 power_line (input) 接入电网中心北缘，并接通建材/送人至 v-9 主干！
+func _build_power_gen_near_hub(p_hub_id: int, p_type: String, p_slot: int) -> int:
+	if p_hub_id < 0 or not GameState.sim.buildings.has(p_hub_id):
+		return -1
+	var hb: Dictionary = GameState.sim.buildings[p_hub_id]
+	var hu := int(hb["u"])
+	var hv := int(hb["v"])
+	var def := GameState.data.get_building(p_type)
+	var sz := int(def.get("size", 12))
+	var gu := hu + p_slot * 18
+	var bus_v := _base_v - 20
+	var gv := bus_v - sz
+	var bs := GameState.sim.buildings
+	# 1) 沿 bus_v (v-20) 铺设 power_line (input) + mat_path (output) + ppl_path (output)
+	for u_cur in range(hu, gu + sz):
+		var tid := CubeSphereMapScript.tile_id(_base_f, u_cur, bus_v)
+		GameState.net.place_conduit_tile("power_line", tid, "input", bs)
+		GameState.net.place_conduit_tile("mat_path", tid, "output", bs)
+		GameState.net.place_conduit_tile("ppl_path", tid, "output", bs)
+	# 2) 从 (hu, bus_v) 向下接通至电网中心北缘 (hv - 1)
+	for v_cur in range(bus_v + 1, hv):
+		GameState.net.place_conduit_tile("power_line", CubeSphereMapScript.tile_id(_base_f, hu, v_cur), "input", bs)
+	# 3) 在东侧空闲列 (hu + 20) 将 mat_path/ppl_path 向下连回 v-9 主干（避开 hub_power 与后续 hub_thermal 占地！）
+	var drop_u := hu + 20
+	for v_cur in range(bus_v + 1, _base_v - 9):
+		var dtid := CubeSphereMapScript.tile_id(_base_f, drop_u, v_cur)
+		if GameState.sim.find_building_at_tile(dtid) < 0:
+			GameState.net.place_conduit_tile("mat_path", dtid, "output", bs)
+			GameState.net.place_conduit_tile("ppl_path", dtid, "output", bs)
+	GameState.net.recompute_topology(bs)
+	var r := GameState.place_building_at_tile(p_type, CubeSphereMapScript.tile_id(_base_f, gu, gv))
+	if r["ok"]:
+		return int(r["building_id"])
+	push_error("无法在电网中心北侧建造发电厂 %s: %s" % [p_type, str(r)])
+	return -1
+
+
+## 将北侧两座热电联产 (coal_chp) 的 840 kW_th 废热经 pipe_thermal (input) 注入调温网中心北缘 (v-20)，与南缘 output 隔离！
+func _connect_chp_heat_to_thermal_hub(p_thermal_hub_id: int) -> void:
+	if _hub_pwr_id < 0 or p_thermal_hub_id < 0 or not GameState.sim.buildings.has(_hub_pwr_id):
+		return
+	var hb_p: Dictionary = GameState.sim.buildings[_hub_pwr_id]
+	var hu := int(hb_p["u"])
+	var bus_v := _base_v - 20
+	var bs := GameState.sim.buildings
+	for u_cur in range(hu, hu + 42):
+		GameState.net.place_conduit_tile("pipe_thermal", CubeSphereMapScript.tile_id(_base_f, u_cur, bus_v), "input", bs)
+	GameState.net.recompute_topology(bs)
+
+
+func _connect_hub_output_to_grid(p_hub_id: int, p_cid: String) -> void:
+	if p_hub_id < 0 or not GameState.sim.buildings.has(p_hub_id):
+		return
+	var hb: Dictionary = GameState.sim.buildings[p_hub_id]
+	var hu := int(hb["u"])
+	var hv := int(hb["v"]) + int(hb["size"])  # 紧贴中心南侧（即 v = -9 线！）
+	var bs := GameState.sim.buildings
+	for du in range(mini(hu, _base_u + 24), maxi(hu, _base_u + 24) + 1):
+		GameState.net.place_conduit_tile(p_cid, CubeSphereMapScript.tile_id(_base_f, du, hv), "output", bs)
+	GameState.net.recompute_topology(bs)
 
 
 func _build_on_subcell_ore(p_type: String, p_dep_kind: int, p_skip: int = 0) -> int:
@@ -257,20 +396,25 @@ func _build_on_subcell_ore(p_type: String, p_dep_kind: int, p_skip: int = 0) -> 
 		var v0 := bc.z * CubeSphereMapScript.BLOCK_SIZE + sv * CubeSphereMapScript.SUBCELL_SIZE + 80
 		var goal_u := u0 - 1
 		var goal_v := v0
-		var cur_u := _base_u + 10
-		var cur_v := _base_v + 9
+		var cur_u := _base_u + 24
+		var cur_v := _base_v + 10
+		var bs := GameState.sim.buildings
 		while cur_u != goal_u:
 			var ptid := CubeSphereMapScript.tile_id(_base_f, cur_u, cur_v)
 			if GameState.sim.find_building_at_tile(ptid) < 0:
-				GameState.net.place_conduit_tile("road", ptid, 1)
+				GameState.net.place_conduit_tile("mat_path", ptid, "input", bs)
+				GameState.net.place_conduit_tile("ppl_path", ptid, "output", bs)
 			cur_u += 1 if cur_u < goal_u else -1
 		while cur_v != goal_v:
 			var ptid := CubeSphereMapScript.tile_id(_base_f, cur_u, cur_v)
 			if GameState.sim.find_building_at_tile(ptid) < 0:
-				GameState.net.place_conduit_tile("road", ptid, 1)
+				GameState.net.place_conduit_tile("mat_path", ptid, "input", bs)
+				GameState.net.place_conduit_tile("ppl_path", ptid, "output", bs)
 			cur_v += 1 if cur_v < goal_v else -1
-		GameState.net.place_conduit_tile("road", CubeSphereMapScript.tile_id(_base_f, goal_u, goal_v), 1)
-		GameState.net.recompute_topology(GameState.sim.buildings)
+		var gtid := CubeSphereMapScript.tile_id(_base_f, goal_u, goal_v)
+		GameState.net.place_conduit_tile("mat_path", gtid, "input", bs)
+		GameState.net.place_conduit_tile("ppl_path", gtid, "output", bs)
+		GameState.net.recompute_topology(bs)
 		var r := GameState.place_building_at_tile(p_type, CubeSphereMapScript.tile_id(_base_f, u0, v0))
 		if r["ok"]:
 			return int(r["building_id"])

@@ -16,8 +16,8 @@
 			"tier": 1,
 			"prereqs": [],
 			"cost": {"sci_survey": 12.0},
-			"effect": "解锁铜矿井、铜线厂、机械构件厂、人口培育中心、跨网交换器、集雨冷凝场与力学水利实验室。",
-			"unlocks": ["mine_copper", "copper_mill", "mech_factory", "nursery", "exchanger", "rain_collector", "lab_mech"]
+			"effect": "解锁铜矿井、铜线厂、机械构件厂、人口培育中心、跨网交换器、集雨冷凝场、力学水利实验室及 2 级货运公路/班车专道。",
+			"unlocks": ["mine_copper", "copper_mill", "mech_factory", "nursery", "exchanger", "rain_collector", "lab_mech", "mat_road", "ppl_busway"]
 		},
 		{
 			"id": "optical_astronomy",
@@ -35,8 +35,7 @@
 			"prereqs": ["civil_engineering"],
 			"cost": {"sci_mech": 16.0},
 			"automation_stage": 1,
-			"max_conduit_width": 2,
-			"effect": "解锁水网中心、输水管道、融冰厂、化工厂、热泵工厂与热工实验室；允许线路拓宽至 2 格；网络中心解锁「1 阶机械阈值自动化」。",
+			"effect": "解锁水网中心、加压输水管道（2 级）、融冰厂、化工厂、热泵工厂与热工实验室；网络中心解锁「1 阶机械阈值自动化」。",
 			"unlocks": ["hub_water", "pipe_water", "ice_melter", "chem_plant", "thermal_unit_factory", "lab_thermo"]
 		},
 		{
@@ -64,9 +63,8 @@
 			"prereqs": ["optical_astronomy", "electrification"],
 			"cost": {"sci_thermo": 18.0, "sci_elec": 22.0},
 			"automation_stage": 2,
-			"max_conduit_width": 3,
-			"effect": "解锁无线发射/接收天线、高精度联测望远镜阵、深层地质雷达与稀土矿井、高速工业路（60 km/h）、合成营养液厂、探空气球站与核物理材料院；线路拓宽至 3 格；网络中心解锁「2 阶电子组合逻辑 + 失联心跳 + 局域跨中心联动」。",
-			"unlocks": ["wireless_tx", "wireless_rx", "telescope_array", "deep_radar", "mine_rare", "highway", "synth_food_plant", "balloon_station", "lab_nuclear"]
+			"effect": "解锁无线发射/接收天线、高精度联测望远镜阵、深层地质雷达、稀土矿井、3 级工业货运轨/封闭通勤轨、高压输电干线、合成营养液厂、探空气球站与核物理材料院；网络中心解锁「2 阶电子组合逻辑 + 失联心跳 + 局域跨中心联动」。",
+			"unlocks": ["wireless_tx", "wireless_rx", "telescope_array", "deep_radar", "mine_rare", "mat_rail", "ppl_transit", "power_hv", "synth_food_plant", "balloon_station", "lab_nuclear"]
 		},
 		{
 			"id": "nuclear_materials",
@@ -76,8 +74,8 @@
 			"cost": {"sci_elec": 24.0, "sci_nuclear": 24.0},
 			"automation_stage": 3,
 			"alert_tier": 2,
-			"effect": "解锁耐热特种合金厂、精密算力芯片厂、核燃料精制厂、核裂变反应堆与轨道超算中心（开启 L2 集合红线预警与算力选择性逼近）；网络中心解锁「3 阶可编程模式状态机 + 蓝图整套复制」。",
-			"unlocks": ["alloy_foundry", "chip_fab", "nuclear_refinery", "fission_reactor", "supercomputer"]
+			"effect": "解锁耐热特种合金厂、精密算力芯片厂、核燃料精制厂、核裂变反应堆、超导热力干管（2 级）与轨道超算中心（开启 L2 集合红线预警与算力选择性逼近）；网络中心解锁「3 阶可编程模式状态机 + 蓝图整套复制」。",
+			"unlocks": ["alloy_foundry", "chip_fab", "nuclear_refinery", "fission_reactor", "supercomputer", "pipe_thermal_hi"]
 		},
 		{
 			"id": "orbital_aerospace",

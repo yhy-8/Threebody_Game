@@ -121,7 +121,15 @@ func get_tech(p_id: String) -> Dictionary:
 
 func get_conduit_for_network(p_net_type: String) -> String:
 	var nd := get_network(p_net_type)
-	return str(nd.get("conduit", "road"))
+	return str(nd.get("conduit", "mat_path"))
+
+
+func get_conduits_for_network(p_net_type: String) -> Array[String]:
+	var out: Array[String] = []
+	for cid in conduit_order:
+		if str(conduits[cid].get("network", "")) == p_net_type:
+			out.append(cid)
+	return out
 
 
 func format_cost(p_cost: Dictionary) -> String:

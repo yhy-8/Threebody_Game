@@ -41,49 +41,97 @@
 		{"id": "sci_orbital", "name": "宇航算力矩阵", "unit": "份", "category": "tech", "color": "#c48aff"}
 	],
 	"networks": [
-		{"id": "material", "name": "物质网", "short": "物质", "color": "#f4b942", "unit": "t/天", "separated": true, "conduit": "road"},
-		{"id": "people", "name": "送人网", "short": "送人", "color": "#5be39b", "unit": "人/班", "separated": true, "conduit": "road"},
-		{"id": "comm", "name": "通信网", "short": "通信", "color": "#c28bff", "unit": "建筑", "separated": true, "conduit": "road"},
-		{"id": "water", "name": "水网", "short": "水网", "color": "#45b8ff", "unit": "m³/天", "separated": false, "conduit": "pipe_water"},
+		{"id": "material", "name": "物质网", "short": "物质", "color": "#f4b942", "unit": "t/天", "separated": true, "conduit": "mat_path"},
+		{"id": "people", "name": "送人网", "short": "送人", "color": "#5be39b", "unit": "人/班", "separated": true, "conduit": "ppl_path"},
+		{"id": "comm", "name": "通信网", "short": "通信", "color": "#c28bff", "unit": "建筑", "separated": true, "conduit": "comm_path"},
+		{"id": "water", "name": "水网", "short": "水网", "color": "#45b8ff", "unit": "m³/天", "separated": true, "conduit": "wtr_channel"},
 		{"id": "power", "name": "电网", "short": "电网", "color": "#ffe156", "unit": "kW", "separated": false, "conduit": "power_line"},
 		{"id": "thermal", "name": "调温网", "short": "调温", "color": "#ff7354", "unit": "kW_th", "separated": false, "conduit": "pipe_thermal"}
 	],
 	"conduits": [
 		{
-			"id": "road", "name": "基础道路", "shared_networks": ["material", "people", "comm", "water"],
-			"separated": true, "cost": {"stone": 0.25}, "unlock_tech": "",
+			"id": "mat_path", "name": "搬运栈道", "network": "material", "tier": 1, "cap_mult": 1.0,
+			"separated": true, "cost": {"stone": 0.20}, "unlock_tech": "",
 			"opt_min": -120.0, "opt_max": 180.0, "dmg_min": -240.0, "dmg_max": 420.0, "rad_dmg": 150.0,
-			"base_speed_kmh": 6.0, "description": "前期共用基础设施（1m 格）：同时承载物质、送人、信使通信与人力运水；高低温不毁道路本体，仅影响在途移动小建筑。"
+			"base_speed_kmh": 6.0, "description": "1 级物质网通道（1m 格）：承载人力与手推搬运车；高低温不毁路基，横向扩容请并排铺设。"
 		},
 		{
-			"id": "highway", "name": "高速工业路", "shared_networks": ["material", "people", "comm"],
-			"separated": true, "cost": {"concrete": 0.35, "steel": 0.15}, "unlock_tech": "wireless_automation",
-			"opt_min": -140.0, "opt_max": 220.0, "dmg_min": -260.0, "dmg_max": 480.0, "rad_dmg": 180.0,
-			"base_speed_kmh": 60.0, "description": "高承载硬化路网：大幅提升重卡、通勤班车与勘探车移速（60 km/h），支撑跨数十公里区域联通。"
+			"id": "mat_road", "name": "货运公路", "network": "material", "tier": 2, "cap_mult": 2.0,
+			"separated": true, "cost": {"concrete": 0.25, "stone": 0.10}, "unlock_tech": "civil_engineering",
+			"opt_min": -135.0, "opt_max": 200.0, "dmg_min": -250.0, "dmg_max": 450.0, "rad_dmg": 165.0,
+			"base_speed_kmh": 30.0, "description": "2 级物质网通道（1m 格）：混凝土硬化货运车道，2× 吞吐倍率与 30 km/h 货车移速，可直接覆盖升级搬运栈道。"
 		},
 		{
-			"id": "pipe_water", "name": "输水管道", "shared_networks": ["water"],
-			"separated": false, "cost": {"steel": 0.25}, "unlock_tech": "hydraulics",
-			"opt_min": 1.0, "opt_max": 85.0, "dmg_min": -14.0, "dmg_max": 120.0, "rad_dmg": 45.0,
-			"base_speed_kmh": 24.0, "description": "一体型管道小建筑：高吞吐输水（m³/天），环境超阈值会损坏断流，需调温或加固。"
+			"id": "mat_rail", "name": "工业货运轨", "network": "material", "tier": 3, "cap_mult": 4.0,
+			"separated": true, "cost": {"concrete": 0.25, "steel": 0.20}, "unlock_tech": "wireless_automation",
+			"opt_min": -150.0, "opt_max": 240.0, "dmg_min": -260.0, "dmg_max": 480.0, "rad_dmg": 180.0,
+			"base_speed_kmh": 60.0, "description": "3 级物质网通道（1m 格）：重型工业货运轨道，4× 吞吐倍率与 60 km/h 跨区高速运输。"
 		},
 		{
-			"id": "pipe_thermal", "name": "调温管道", "shared_networks": ["thermal"],
-			"separated": false, "cost": {"steel": 0.25, "copper_wire": 0.20}, "unlock_tech": "thermodynamics",
-			"opt_min": -50.0, "opt_max": 120.0, "dmg_min": -85.0, "dmg_max": 175.0, "rad_dmg": 55.0,
-			"base_speed_kmh": 30.0, "description": "一体型热力循环管网（kW_th）：输出线向建筑供热，输入线将建筑多余热量抽回中心排往冷却塔。"
+			"id": "ppl_path", "name": "通勤步道", "network": "people", "tier": 1, "cap_mult": 1.0,
+			"separated": true, "cost": {"stone": 0.15}, "unlock_tech": "",
+			"opt_min": -120.0, "opt_max": 180.0, "dmg_min": -240.0, "dmg_max": 420.0, "rad_dmg": 150.0,
+			"base_speed_kmh": 5.0, "description": "1 级送人网通道（1m 格）：居所与工厂间步行通勤步道，输入（居所→中心）与输出（中心→工位）严禁相接。"
 		},
 		{
-			"id": "power_line", "name": "输电线路", "shared_networks": ["power"],
-			"separated": false, "cost": {"steel": 0.15, "copper_wire": 0.25}, "unlock_tech": "electrification",
-			"opt_min": -65.0, "opt_max": 125.0, "dmg_min": -100.0, "dmg_max": 185.0, "rad_dmg": 32.0,
-			"base_speed_kmh": 120.0, "description": "一体型输电线网（kW）：无距离传输损耗，但超阈值损坏会立刻引发区域停电。"
+			"id": "ppl_busway", "name": "班车专道", "network": "people", "tier": 2, "cap_mult": 2.0,
+			"separated": true, "cost": {"concrete": 0.22}, "unlock_tech": "civil_engineering",
+			"opt_min": -135.0, "opt_max": 200.0, "dmg_min": -250.0, "dmg_max": 450.0, "rad_dmg": 165.0,
+			"base_speed_kmh": 28.0, "description": "2 级送人网通道（1m 格）：硬化通勤班车专道（28 km/h，2× 吞吐），大幅压缩通勤耗时提升在岗率 a。"
 		},
 		{
-			"id": "comm_cable", "name": "电子通信线缆", "shared_networks": ["comm"],
+			"id": "ppl_transit", "name": "封闭通勤轨", "network": "people", "tier": 3, "cap_mult": 4.0,
+			"separated": true, "cost": {"concrete": 0.22, "steel": 0.18}, "unlock_tech": "wireless_automation",
+			"opt_min": -150.0, "opt_max": 240.0, "dmg_min": -260.0, "dmg_max": 480.0, "rad_dmg": 180.0,
+			"base_speed_kmh": 60.0, "description": "3 级送人网通道（1m 格）：高速封闭通勤轨道（60 km/h，4× 吞吐），支撑跨公里级巨构三班两倒换班。"
+		},
+		{
+			"id": "comm_path", "name": "信使驿道", "network": "comm", "tier": 1, "cap_mult": 1.0,
+			"separated": true, "cost": {"stone": 0.15}, "unlock_tech": "",
+			"opt_min": -120.0, "opt_max": 180.0, "dmg_min": -240.0, "dmg_max": 420.0, "rad_dmg": 150.0,
+			"base_speed_kmh": 10.0, "description": "1 级通信网通道（1m 格）：人工信使传递通道（按距离产生分钟级延迟）；上行回传与下行控制严禁相接。"
+		},
+		{
+			"id": "comm_cable", "name": "电子通信光缆", "network": "comm", "tier": 2, "cap_mult": 3.0,
 			"separated": false, "cost": {"copper_wire": 0.20, "glass": 0.10}, "unlock_tech": "electrification",
 			"opt_min": -60.0, "opt_max": 115.0, "dmg_min": -90.0, "dmg_max": 165.0, "rad_dmg": 26.0,
-			"base_speed_kmh": 300.0, "description": "有线电子通信线路：将信息延迟降至秒级，同时支撑片区内局域通信自治与自动化传感总线。"
+			"base_speed_kmh": 300.0, "description": "2 级通信网设施（1m 格，一体型）：将上下行信息延迟降至零，支撑局域通信自治与自动化总线；上下行严禁相接。"
+		},
+		{
+			"id": "wtr_channel", "name": "人力挑水渠", "network": "water", "tier": 1, "cap_mult": 1.0,
+			"separated": true, "cost": {"stone": 0.20}, "unlock_tech": "",
+			"opt_min": -80.0, "opt_max": 140.0, "dmg_min": -200.0, "dmg_max": 360.0, "rad_dmg": 120.0,
+			"base_speed_kmh": 5.0, "description": "1 级水网通道（1m 格，分离型）：早期人力挑水/水车运水通道，可被 2 级加压输水管道原地替换升级。"
+		},
+		{
+			"id": "pipe_water", "name": "加压输水管道", "network": "water", "tier": 2, "cap_mult": 3.0,
+			"separated": false, "cost": {"steel": 0.25}, "unlock_tech": "hydraulics",
+			"opt_min": 1.0, "opt_max": 85.0, "dmg_min": -14.0, "dmg_max": 120.0, "rad_dmg": 45.0,
+			"base_speed_kmh": 24.0, "description": "2 级水网设施（1m 格，一体型）：3× 高吞吐加压输水管道（m³/天），环境超阈值会损坏断流。"
+		},
+		{
+			"id": "power_line", "name": "低压输电线", "network": "power", "tier": 1, "cap_mult": 1.0,
+			"separated": false, "cost": {"steel": 0.15, "copper_wire": 0.25}, "unlock_tech": "electrification",
+			"opt_min": -65.0, "opt_max": 125.0, "dmg_min": -100.0, "dmg_max": 185.0, "rad_dmg": 32.0,
+			"base_speed_kmh": 120.0, "description": "1 级电网设施（1m 格，一体型）：无距离传输损耗，超阈值损坏立刻引发区域停电；发电输入与配电输出严禁相接。"
+		},
+		{
+			"id": "power_hv", "name": "高压输电干线", "network": "power", "tier": 2, "cap_mult": 3.0,
+			"separated": false, "cost": {"steel": 0.25, "copper_wire": 0.40}, "unlock_tech": "wireless_automation",
+			"opt_min": -95.0, "opt_max": 165.0, "dmg_min": -135.0, "dmg_max": 230.0, "rad_dmg": 48.0,
+			"base_speed_kmh": 200.0, "description": "2 级电网设施（1m 格，一体型）：3× 吞吐高压干线与强化抗温辐绝缘子，可直接覆盖升级低压输电线。"
+		},
+		{
+			"id": "pipe_thermal", "name": "隔热调温管道", "network": "thermal", "tier": 1, "cap_mult": 1.0,
+			"separated": false, "cost": {"steel": 0.25, "copper_wire": 0.20}, "unlock_tech": "thermodynamics",
+			"opt_min": -50.0, "opt_max": 120.0, "dmg_min": -85.0, "dmg_max": 175.0, "rad_dmg": 55.0,
+			"base_speed_kmh": 30.0, "description": "1 级调温网设施（1m 格，一体型）：输出线向建筑供热，输入线将建筑余热抽回中心排往冷却塔。"
+		},
+		{
+			"id": "pipe_thermal_hi", "name": "超导热力干管", "network": "thermal", "tier": 2, "cap_mult": 3.0,
+			"separated": false, "cost": {"super_alloy": 0.20, "shield_panel": 0.15}, "unlock_tech": "nuclear_materials",
+			"opt_min": -110.0, "opt_max": 190.0, "dmg_min": -155.0, "dmg_max": 260.0, "rad_dmg": 85.0,
+			"base_speed_kmh": 60.0, "description": "2 级调温网设施（1m 格，一体型）：3× 传热吞吐与极端温差耐受，可直接覆盖升级隔热调温管道。"
 		}
 	],
 	"categories": [

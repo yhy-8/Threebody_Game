@@ -16,7 +16,7 @@ const AlertEngineScript = preload("res://scripts/sim/alert_engine.gd")
 
 const SETTINGS_PATH := "res://settings.json"
 const DIFFICULTY_CONFIG_PATH := "res://resources/configs/scenario_difficulties.tres"
-const SAVE_SCHEMA_VERSION := 21
+const SAVE_SCHEMA_VERSION := 22
 const HOURS_PER_DAY := 30.0               # 游戏 1 天 = 30 游戏小时（自动三班两倒 20h 工 / 10h 休）
 const REAL_SECONDS_PER_DAY := 600.0       # 1× 基准倍速下 1 天 = 600 现实秒（10 分钟，180× 现实流速）
 const SIM_STEP_DAYS := 0.25
@@ -607,13 +607,12 @@ func get_observation_status() -> Dictionary:
 	return sky.get_observation_status() if sky != null else {}
 
 
-func lay_conduit_line(p_net_type: String, p_hub_id: int, p_start_tid: int, p_goal_tid: int, p_conduit_id: String = "") -> Dictionary:
+func lay_conduit_line(p_net_type: String, p_hub_id: int, p_start_tid: int, p_goal_tid: int, p_conduit_id: String = "", p_dir_mode: String = "auto") -> Dictionary:
 	if sim == null or net == null:
 		return {"ok": false, "reason": "未初始化"}
 	var cid := p_conduit_id if not p_conduit_id.is_empty() else data.get_conduit_for_network(p_net_type)
 	var cdef := data.get_conduit(cid)
-	var max_w := sim.get_max_conduit_width()
-	var res := net.lay_line_between(p_net_type, p_hub_id, p_start_tid, p_goal_tid, cid, sim.buildings, max_w)
+	var res := net.lay_line_between(p_net_type, p_hub_id, p_start_tid, p_goal_tid, cid, sim.buildings, p_dir_mode)
 	if res["ok"]:
 		var tiles_built := int(res.get("cost_tiles", 1))
 		var base_cost: Dictionary = cdef.get("cost", {})
@@ -621,7 +620,7 @@ func lay_conduit_line(p_net_type: String, p_hub_id: int, p_start_tid: int, p_goa
 		for rid in base_cost:
 			scaled[rid] = float(base_cost[rid]) * maxf(1.0, float(tiles_built) * 0.25)
 		sim.spend(scaled)
-		_post_message("铺设 %s 线路 #%d（自动判定模式：%s）" % [
+		_post_message("铺设 %s 线路 #%d（判定方向：%s）" % [
 			str(data.get_network(p_net_type).get("name", p_net_type)),
 			int(res["line_id"]), str(res["mode"])
 		], "info")
@@ -629,14 +628,16 @@ func lay_conduit_line(p_net_type: String, p_hub_id: int, p_start_tid: int, p_goa
 	return res
 
 
-func place_single_conduit(p_conduit_id: String, p_tid: int) -> Dictionary:
+func place_single_conduit(p_conduit_id: String, p_tid: int, p_dir_mode: String = "auto") -> Dictionary:
 	if sim == null or net == null:
 		return {"ok": false, "reason": "未初始化"}
+	if not developer_mode and not sim.is_conduit_unlocked(p_conduit_id):
+		return {"ok": false, "reason": "尚未解锁该等级线网设施"}
 	var cdef := data.get_conduit(p_conduit_id)
 	var cost: Dictionary = cdef.get("cost", {})
 	if not sim.can_afford(cost):
 		return {"ok": false, "reason": "建材不足（需 %s）" % data.format_cost(cost)}
-	var res := net.place_conduit_tile(p_conduit_id, p_tid, sim.get_max_conduit_width())
+	var res := net.place_conduit_tile(p_conduit_id, p_tid, p_dir_mode, sim.buildings)
 	if res["ok"]:
 		sim.spend(cost)
 		net.recompute_topology(sim.buildings)
@@ -646,6 +647,32 @@ func place_single_conduit(p_conduit_id: String, p_tid: int) -> Dictionary:
 
 func inspect_line(p_line_id: int) -> Dictionary:
 	return net.inspect_line(p_line_id, sim.buildings) if net != null and sim != null else {}
+
+
+func inspect_conduit_tile(p_tid: int) -> Dictionary:
+	return net.inspect_conduit_tile(p_tid, sim.buildings) if net != null and sim != null else {}
+
+
+func dismantle_conduit_tile(p_conduit_id: String, p_tid: int) -> Dictionary:
+	if net == null or sim == null:
+		return {"ok": false, "reason": "未初始化"}
+	var res := net.dismantle_conduit_tile(p_conduit_id, p_tid, sim.buildings)
+	if res["ok"]:
+		var cost: Dictionary = res.get("cost", {})
+		for rid in cost:
+			sim.resources[rid] = float(sim.resources.get(rid, 0.0)) + float(cost[rid]) * 0.5
+		var cname := str(data.get_conduit(p_conduit_id).get("name", p_conduit_id))
+		_post_message("已拆除线网小建筑：%s（回收 50%% 建材）" % cname, "info")
+		state_updated.emit()
+	return res
+
+
+func inspect_moving_unit(p_unit_id: int) -> Dictionary:
+	return net.inspect_moving_unit(p_unit_id, sim.buildings) if net != null and sim != null else {}
+
+
+func inspect_expedition(p_exp_id: int) -> Dictionary:
+	return net.inspect_expedition(p_exp_id, sim.buildings) if net != null and sim != null else {}
 
 
 func set_line_disabled(p_line_id: int, p_disabled: bool) -> Dictionary:
@@ -683,6 +710,21 @@ func install_building_buffer(p_bid: int, p_kind: String) -> Dictionary:
 	if res["ok"]:
 		state_updated.emit()
 	return res
+
+
+func set_hub_building_priority(p_hub_id: int, p_bid: int, p_prio: int) -> Dictionary:
+	if sim == null:
+		return {"ok": false, "reason": "未初始化"}
+	var res := sim.set_hub_building_priority(p_hub_id, p_bid, p_prio, developer_mode)
+	if res["ok"]:
+		state_updated.emit()
+	return res
+
+
+func get_hub_highlight_data(p_hub_id: int) -> Dictionary:
+	if sim == null or net == null:
+		return {}
+	return net.get_hub_highlight_data(p_hub_id, sim.buildings)
 
 
 func set_building_priority(p_bid: int, p_prio: int) -> Dictionary:
@@ -879,13 +921,16 @@ func get_building_inspector_view(p_bid: int) -> Dictionary:
 	var b: Dictionary = sim.buildings[p_bid]
 	var def := data.get_building(str(b["type"]))
 	var blk := planet.get_block_at(int(b["face"]), int(b["u"]), int(b["v"]))
-	var cs: Dictionary = net.comm_status.get(p_bid, {"connected": false, "delay_min": -1, "wireless": false})
+	var cs: Dictionary = net.comm_status.get(p_bid, {"connected": false, "can_read": false, "can_control": false, "delay_min": -1, "wireless": false})
 	var links: Dictionary = net.building_links.get(p_bid, {})
 	var hub_st: Dictionary = net.hub_states.get(p_bid, {})
-	var disconnected := (not bool(cs.get("connected", false))) and p_bid != sim.cc_id
+	var can_read := bool(cs.get("can_read", false)) or p_bid == sim.cc_id
+	var can_control := bool(cs.get("can_control", false)) or p_bid == sim.cc_id
+	var read_only := can_read and not can_control
+	var disconnected := (not can_read) and (not can_control)
 	var display_b: Dictionary = b
 	if disconnected and not (b.get("last_comm_snapshot", {}) as Dictionary).is_empty():
-		# 断网失联铁律：界面仅定格显示失联前最后回传的历史快照！
+		# 断网失联铁律（无上行）：界面仅定格显示失联前最后回传的历史快照！
 		display_b = b.duplicate(true)
 		var snap: Dictionary = b["last_comm_snapshot"]
 		for k in ["internal_temp_c", "efficiency", "factors", "enabled", "damaged", "under_construction", "build_progress", "assigned_workers", "last_heat_applied_kw", "last_cool_applied_kw"]:
@@ -896,6 +941,9 @@ func get_building_inspector_view(p_bid: int) -> Dictionary:
 		"def": def,
 		"block": blk,
 		"comm": cs,
+		"can_read": can_read,
+		"can_control": can_control,
+		"read_only": read_only,
 		"disconnected": disconnected,
 		"snapshot_day": float((b.get("last_comm_snapshot", {}) as Dictionary).get("day", game_time)),
 		"links": links,

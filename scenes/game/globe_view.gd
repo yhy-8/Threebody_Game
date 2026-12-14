@@ -9,6 +9,9 @@ signal tile_hovered(tile_id: int)
 signal tile_clicked(tile_id: int)
 signal building_clicked(building_id: int)
 signal line_clicked(line_id: int)
+signal conduit_tile_clicked(tile_id: int)
+signal unit_clicked(unit_id: int)
+signal expedition_clicked(expedition_id: int)
 signal region_double_clicked(region_id: int)
 signal region_lock_changed(region_id: int)
 signal empty_clicked()
@@ -196,8 +199,8 @@ void fragment() {
 	vec2 face01 = f_uv * 0.5 + 0.5;
 
 	// 6 级按缩放平滑自适应网格：1m 施工格 / 10m 建筑线 / 100m 街区线 / 400m 矿藏子格 / 1,200m 区块线 / 6,000m 大区边界线
-	float a_1m = show_build_grid * smoothstep(18.0, 5.0, cam_alt) * 0.38;
-	float a_10m = show_build_grid * smoothstep(95.0, 22.0, cam_alt) * smoothstep(1.8, 5.5, cam_alt) * 0.42;
+	float a_1m = show_build_grid * smoothstep(28.0, 7.0, cam_alt) * 0.44;
+	float a_10m = show_build_grid * smoothstep(105.0, 22.0, cam_alt) * smoothstep(1.8, 5.0, cam_alt) * 0.50;
 	float a_100m = show_build_grid * smoothstep(340.0, 85.0, cam_alt) * smoothstep(10.0, 28.0, cam_alt) * 0.36;
 	float a_400m = (show_build_grid * 0.34 + (region_locked * (overlay_mode >= 3 ? 0.18 : 0.0))) * smoothstep(680.0, 180.0, cam_alt) * smoothstep(18.0, 52.0, cam_alt);
 	float a_1200m = (show_build_grid * 0.48 + (overlay_mode == 3 || overlay_mode == 4 ? 0.22 : 0.0)) * smoothstep(5200.0, 1400.0, cam_alt) * smoothstep(38.0, 110.0, cam_alt);
@@ -361,6 +364,11 @@ var _last_click_region: int = -1
 
 var _hovered_tid: int = -1
 var _selected_building_id: int = -1
+var _selected_conduit_tid: int = -1
+var _selected_unit_id: int = -1
+var _selected_exp_id: int = -1
+var _highlighted_hub_id: int = -1
+var _last_painted_tid: int = -1
 var _anim_time: float = 0.0
 var _shake_amp: float = 0.0
 
@@ -369,6 +377,7 @@ var _building_items: Dictionary = {}
 var _conduit_mesh: MeshInstance3D
 var _conduit_glow_mesh: MeshInstance3D
 var _grid_mesh: MeshInstance3D
+var _tile_select_node: Node3D
 var _unit_nodes: Array[Node3D] = []
 var _star_nodes: Array[Node3D] = []
 var _star_lights: Array[DirectionalLight3D] = []
@@ -422,6 +431,10 @@ func _ensure_initialized() -> void:
 	gmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_grid_mesh.material_override = gmat
 	%PlanetRoot.add_child(_grid_mesh)
+
+	_tile_select_node = BuildingModelsScript.create_tile_selection_frame()
+	_tile_select_node.visible = false
+	%MarkersRoot.add_child(_tile_select_node)
 
 	_update_camera(0.0, true)
 
@@ -507,9 +520,9 @@ func is_grid_enabled() -> bool:
 
 
 func get_active_grid_scale_label() -> String:
-	if _cam_alt < 12.0:
+	if _cam_alt < 22.0:
 		return "1m 施工格 / 10m 建筑线"
-	if _cam_alt < 65.0:
+	if _cam_alt < 70.0:
 		return "10m 建筑线 / 100m 街区线"
 	if _cam_alt < 260.0:
 		return "100m 街区线 / 400m 矿藏子格"
@@ -520,10 +533,25 @@ func get_active_grid_scale_label() -> String:
 	return "6km 大区边界线"
 
 
+func set_highlighted_hub(p_hub_id: int) -> void:
+	_highlighted_hub_id = p_hub_id
+	if GameState.sim != null and GameState.net != null:
+		sync_world(GameState.sim.buildings, GameState.net)
+
+
+func get_highlighted_hub() -> int:
+	return _highlighted_hub_id
+
+
 func sync_world(p_buildings: Dictionary, p_net) -> void:
 	if _map != null and _map.climate_version != _last_climate_ver:
 		_refresh_climate_texture(p_buildings)
 		_rebuild_deposits()
+	if _highlighted_hub_id >= 0 and not p_buildings.has(_highlighted_hub_id):
+		_highlighted_hub_id = -1
+	var hl_data: Dictionary = {}
+	if _highlighted_hub_id >= 0 and p_net != null:
+		hl_data = p_net.get_hub_highlight_data(_highlighted_hub_id, p_buildings)
 	var seen: Dictionary = {}
 	_building_items.clear()
 	for bid_k in p_buildings:
@@ -546,15 +574,13 @@ func sync_world(p_buildings: Dictionary, p_net) -> void:
 			var f := int(b["face"])
 			var bu := int(b["u"])
 			var bv := int(b["v"])
-			var dir := CubeSphereMapScript.rect_center_dir(f, bu, bv, bsize)
-			var spans := _rect_local_spans(f, bu, bv, bsize)
-			var sy := minf(spans.x, spans.y)
-			node.transform = _surface_transform_face(dir, f, -0.005)
-			node.scale = Vector3(spans.x, sy, spans.y)
+			var xform := _rect_grid_transform(f, bu, bv, bsize, -0.002)
+			node.transform = xform
+			_normalize_footprint_children(node, xform.basis.y.length())
 			%BuildingsRoot.add_child(node)
 			_building_nodes[bid] = node
 		BuildingModelsScript.update(_building_nodes[bid], b, bid == _selected_building_id, _anim_time)
-		_apply_building_overlay_halo(_building_nodes[bid], b, p_net)
+		_apply_building_overlay_halo(_building_nodes[bid], b, p_net, hl_data)
 
 	for bid in _building_nodes.keys():
 		if not seen.has(bid):
@@ -719,7 +745,7 @@ func _rebuild_region_grid(p_region_id: int) -> void:
 		mesh.surface_end()
 
 
-# ── 四邻域自动连通 3D 工业路网与管廊系统（1m 真实比例适配） ────────────────────
+# ── 六大单网 ONI 同格叠放 3D 线网与网络中心高亮渲染（严格对齐 Cube-Sphere 1m 格子） ──────
 
 func _rebuild_conduits(p_net, p_sim) -> void:
 	var pbr := _conduit_mesh.mesh as ImmediateMesh
@@ -729,211 +755,274 @@ func _rebuild_conduits(p_net, p_sim) -> void:
 
 	var any_pbr := false
 	var any_glow := false
+	var hl_on := _highlighted_hub_id >= 0 and p_sim != null
+	var hl_in: Dictionary = {}
+	var hl_out: Dictionary = {}
+	var hl_und: Dictionary = {}
+	var hl_all: Dictionary = {}
+	if hl_on:
+		var hdata: Dictionary = p_net.get_hub_highlight_data(_highlighted_hub_id, p_sim.buildings)
+		for tid_v in hdata.get("input_tiles", []):
+			hl_in[int(tid_v)] = true
+			hl_all[int(tid_v)] = "input"
+		for tid_v in hdata.get("output_tiles", []):
+			hl_out[int(tid_v)] = true
+			hl_all[int(tid_v)] = "output"
+		for tid_v in hdata.get("undecided_tiles", []):
+			hl_und[int(tid_v)] = true
+			hl_all[int(tid_v)] = "undecided"
+	var dim_k := 0.34 if hl_on else 1.0
 
 	pbr.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
 	glow.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
 
-	# 1. 工业道路 & 高速公路
-	var show_roads := _overlay_mode == "normal" or _overlay_mode == "logistics"
-	if show_roads:
-		for road_cid in ["road", "highway"]:
-			var is_hw: bool = road_cid == "highway"
-			var roads: Dictionary = p_net.conduit_cells.get(road_cid, {})
-			for tid_k in roads:
+	# 1. 物质网（mat_path / mat_road / mat_rail）：底层琥珀灰货运路基 / 硬化公路 / 双轨
+	if _overlay_mode == "normal" or _overlay_mode == "logistics":
+		var mat_all := _merge_network_layers(p_net, ["mat_path", "mat_road", "mat_rail"])
+		for cid in ["mat_path", "mat_road", "mat_rail"]:
+			var tier := 1 if cid == "mat_path" else (2 if cid == "mat_road" else 3)
+			var layer: Dictionary = p_net.conduit_cells.get(cid, {})
+			for tid_k in layer:
 				var tid := int(tid_k)
-				var cell: Dictionary = roads[tid_k]
+				var cell: Dictionary = layer[tid_k]
 				var c := CubeSphereMapScript.id_to_tile(tid)
-				var d := CubeSphereMapScript.tile_to_dir(c.x, c.y, c.z)
-				var basis_uv := _face_tangent_axes(d, c.x)
-				var ud: Vector3 = basis_uv[0]
-				var vd: Vector3 = basis_uv[1]
-				var base_p := d * PLANET_RADIUS
-				var hv_pair := _local_tile_half_extents(c.x, c.y, c.z, base_p)
-				var hu := hv_pair.x
-				var hv := hv_pair.y
+				var tv := _local_tile_tangent_vectors(c.x, c.y, c.z)
+				var base_p: Vector3 = tv[0]; var up: Vector3 = tv[1]
+				var ud: Vector3 = tv[2]; var vd: Vector3 = tv[3]
+				var hu: float = tv[4]; var hv: float = tv[5]
 				var ts := minf(hu, hv) * 2.0
-				var dmg := bool(cell["damaged"])
-				var w_lv := clampi(int(cell.get("width", 1)), 1, 3)
+				var dmg := bool(cell.get("damaged", false))
 
-				var n_r := _conduit_connects(roads, p_sim, c.x, c.y, c.z, 1, 0, true)
-				var n_l := _conduit_connects(roads, p_sim, c.x, c.y, c.z, -1, 0, true)
-				var n_u := _conduit_connects(roads, p_sim, c.x, c.y, c.z, 0, 1, true)
-				var n_d := _conduit_connects(roads, p_sim, c.x, c.y, c.z, 0, -1, true)
+				var n_r := _conduit_connects(mat_all, p_sim, c.x, c.y, c.z, 1, 0, true)
+				var n_l := _conduit_connects(mat_all, p_sim, c.x, c.y, c.z, -1, 0, true)
+				var n_u := _conduit_connects(mat_all, p_sim, c.x, c.y, c.z, 0, 1, true)
+				var n_d := _conduit_connects(mat_all, p_sim, c.x, c.y, c.z, 0, -1, true)
 
-				var road_col := Color(0.36, 0.14, 0.12) if dmg else (Color(0.14, 0.17, 0.22) if is_hw else Color(0.20, 0.23, 0.28))
-				var curb_col := Color(0.56, 0.22, 0.18) if dmg else (Color(0.68, 0.72, 0.78) if is_hw else Color(0.48, 0.52, 0.58))
-				var mark_col := Color(1.0, 0.34, 0.20) if dmg else (Color(0.98, 0.84, 0.34) if is_hw else Color(0.84, 0.76, 0.44))
-				var rw_u := hu * (0.82 if is_hw else (0.72 + 0.10 * float(w_lv - 1)))
-				var rw_v := hv * (0.82 if is_hw else (0.72 + 0.10 * float(w_lv - 1)))
-				var rh := ts * 0.08
-				var ch := ts * 0.12
-				var cw := ts * 0.07
+				var base_col := (Color(0.38, 0.14, 0.12) if dmg else (Color(0.24, 0.25, 0.29) if tier == 1 else (Color(0.18, 0.21, 0.27) if tier == 2 else Color(0.15, 0.18, 0.24)))) * dim_k
+				var trim_col := (Color(0.95, 0.72, 0.24) if tier == 1 else (Color(0.98, 0.80, 0.30) if tier == 2 else Color(0.84, 0.88, 0.94))) * dim_k
+				var rw_u := hu * (0.58 + 0.10 * float(tier - 1))
+				var rw_v := hv * (0.58 + 0.10 * float(tier - 1))
+				var rh := ts * (0.055 + 0.015 * float(tier - 1))
 
-				_emit_box(pbr, base_p, ud, vd, d, 0.0, 0.0, 0.0, rw_u * 2.0, rh, rw_v * 2.0, road_col)
+				_emit_box(pbr, base_p, ud, vd, up, 0.0, 0.0, 0.0, rw_u * 2.0, rh, rw_v * 2.0, base_col)
 				any_pbr = true
-
 				if n_r:
-					_emit_box(pbr, base_p, ud, vd, d, (rw_u + hu) * 0.5, 0.0, 0.0, hu - rw_u, rh, rw_v * 2.0, road_col)
-				else:
-					_emit_box(pbr, base_p, ud, vd, d, rw_u + cw * 0.5, 0.0, 0.0, cw, ch, rw_v * 2.0 + cw * 2.0, curb_col)
+					_emit_box(pbr, base_p, ud, vd, up, (rw_u + hu) * 0.5, 0.0, 0.0, hu - rw_u, rh, rw_v * 2.0, base_col)
 				if n_l:
-					_emit_box(pbr, base_p, ud, vd, d, -(rw_u + hu) * 0.5, 0.0, 0.0, hu - rw_u, rh, rw_v * 2.0, road_col)
-				else:
-					_emit_box(pbr, base_p, ud, vd, d, -(rw_u + cw * 0.5), 0.0, 0.0, cw, ch, rw_v * 2.0 + cw * 2.0, curb_col)
+					_emit_box(pbr, base_p, ud, vd, up, -(rw_u + hu) * 0.5, 0.0, 0.0, hu - rw_u, rh, rw_v * 2.0, base_col)
 				if n_u:
-					_emit_box(pbr, base_p, ud, vd, d, 0.0, (rw_v + hv) * 0.5, 0.0, rw_u * 2.0, rh, hv - rw_v, road_col)
-				else:
-					_emit_box(pbr, base_p, ud, vd, d, 0.0, rw_v + cw * 0.5, 0.0, rw_u * 2.0 + cw * 2.0, ch, cw, curb_col)
+					_emit_box(pbr, base_p, ud, vd, up, 0.0, (rw_v + hv) * 0.5, 0.0, rw_u * 2.0, rh, hv - rw_v, base_col)
 				if n_d:
-					_emit_box(pbr, base_p, ud, vd, d, 0.0, -(rw_v + hv) * 0.5, 0.0, rw_u * 2.0, rh, hv - rw_v, road_col)
+					_emit_box(pbr, base_p, ud, vd, up, 0.0, -(rw_v + hv) * 0.5, 0.0, rw_u * 2.0, rh, hv - rw_v, base_col)
+				# 中心琥珀物流标线 / 轨条
+				_emit_box(pbr, base_p, ud, vd, up, 0.0, 0.0, rh, ts * (0.14 if tier < 3 else 0.22), ts * 0.02, ts * (0.14 if tier < 3 else 0.22), trim_col)
+				if n_r:
+					_emit_box(pbr, base_p, ud, vd, up, hu * 0.5, 0.0, rh, hu, ts * 0.016, ts * 0.06, trim_col)
+				if n_l:
+					_emit_box(pbr, base_p, ud, vd, up, -hu * 0.5, 0.0, rh, hu, ts * 0.016, ts * 0.06, trim_col)
+				if n_u:
+					_emit_box(pbr, base_p, ud, vd, up, 0.0, hv * 0.5, rh, ts * 0.06, ts * 0.016, hv, trim_col)
+				if n_d:
+					_emit_box(pbr, base_p, ud, vd, up, 0.0, -hv * 0.5, rh, ts * 0.06, ts * 0.016, hv, trim_col)
+
+	# 2. 送人网（ppl_path / ppl_busway / ppl_transit）：偏侧翠绿通勤廊道（与物质网同格不互挡）
+	if _overlay_mode == "normal" or _overlay_mode == "logistics":
+		var ppl_all := _merge_network_layers(p_net, ["ppl_path", "ppl_busway", "ppl_transit"])
+		var ppl_emph := _overlay_mode == "logistics" and not hl_on
+		var ppl_target: ImmediateMesh = glow if ppl_emph else pbr
+		for cid in ["ppl_path", "ppl_busway", "ppl_transit"]:
+			var tier := 1 if cid == "ppl_path" else (2 if cid == "ppl_busway" else 3)
+			var layer: Dictionary = p_net.conduit_cells.get(cid, {})
+			for tid_k in layer:
+				var tid := int(tid_k)
+				var c := CubeSphereMapScript.id_to_tile(tid)
+				var tv := _local_tile_tangent_vectors(c.x, c.y, c.z)
+				var base_p: Vector3 = tv[0]; var up: Vector3 = tv[1]
+				var ud: Vector3 = tv[2]; var vd: Vector3 = tv[3]
+				var hu: float = tv[4]; var hv: float = tv[5]
+				var ts := minf(hu, hv) * 2.0
+				var pcol := (Color(0.26, 0.86, 0.52) if tier == 1 else (Color(0.22, 0.94, 0.62) if tier == 2 else Color(0.36, 1.0, 0.74))) * dim_k
+				var off_u := -0.34 * hu
+				var py := ts * 0.09
+				var pw := ts * (0.12 + 0.03 * float(tier - 1))
+				var ph := ts * (0.045 + 0.02 * float(tier - 1))
+				_emit_box(ppl_target, base_p, ud, vd, up, off_u, 0.0, py, pw * 1.15, ph, pw * 1.15, pcol)
+				if ppl_emph:
+					any_glow = true
 				else:
-					_emit_box(pbr, base_p, ud, vd, d, 0.0, -(rw_v + cw * 0.5), 0.0, rw_u * 2.0 + cw * 2.0, ch, cw, curb_col)
+					any_pbr = true
+				if _conduit_connects(ppl_all, p_sim, c.x, c.y, c.z, 1, 0, true):
+					var lr := hu - off_u
+					_emit_box(ppl_target, base_p, ud, vd, up, off_u + lr * 0.5, 0.0, py, lr, ph, pw, pcol)
+				if _conduit_connects(ppl_all, p_sim, c.x, c.y, c.z, -1, 0, true):
+					var ll := hu + off_u
+					_emit_box(ppl_target, base_p, ud, vd, up, off_u - ll * 0.5, 0.0, py, ll, ph, pw, pcol)
+				if _conduit_connects(ppl_all, p_sim, c.x, c.y, c.z, 0, 1, true):
+					_emit_box(ppl_target, base_p, ud, vd, up, off_u, hv * 0.5, py, pw, ph, hv, pcol)
+				if _conduit_connects(ppl_all, p_sim, c.x, c.y, c.z, 0, -1, true):
+					_emit_box(ppl_target, base_p, ud, vd, up, off_u, -hv * 0.5, py, pw, ph, hv, pcol)
 
-				if n_r and n_u:
-					_emit_box(pbr, base_p, ud, vd, d, (rw_u + hu) * 0.5, (rw_v + hv) * 0.5, 0.0, hu - rw_u, rh, hv - rw_v, road_col)
-				if n_l and n_u:
-					_emit_box(pbr, base_p, ud, vd, d, -(rw_u + hu) * 0.5, (rw_v + hv) * 0.5, 0.0, hu - rw_u, rh, hv - rw_v, road_col)
-				if n_r and n_d:
-					_emit_box(pbr, base_p, ud, vd, d, (rw_u + hu) * 0.5, -(rw_v + hv) * 0.5, 0.0, hu - rw_u, rh, hv - rw_v, road_col)
-				if n_l and n_d:
-					_emit_box(pbr, base_p, ud, vd, d, -(rw_u + hu) * 0.5, -(rw_v + hv) * 0.5, 0.0, hu - rw_u, rh, hv - rw_v, road_col)
-
-				var pure_horiz := (n_l and n_r) and (not n_u and not n_d)
-				var pure_vert := (n_u and n_d) and (not n_l and not n_r)
-				if pure_horiz:
-					_emit_box(pbr, base_p, ud, vd, d, 0.0, 0.0, rh + ts * 0.01, hu * 1.10, ts * 0.015, ts * 0.06, mark_col)
-				elif pure_vert:
-					_emit_box(pbr, base_p, ud, vd, d, 0.0, 0.0, rh + ts * 0.01, ts * 0.06, ts * 0.015, hv * 1.10, mark_col)
-
-	# 2. 立体架空输水管道 & 调温管网
-	var pipe_specs: Array = []
+	# 3. 水网（wtr_channel / pipe_water）与调温网（pipe_thermal / pipe_thermal_hi）
+	var pipe_groups: Array = []
 	if _overlay_mode == "normal" or _overlay_mode == "water":
-		pipe_specs.append({"cid": "pipe_water", "off_ratio": -0.64, "col": Color(0.18, 0.74, 0.98), "flange": Color(0.58, 0.66, 0.74), "emph": _overlay_mode == "water"})
+		pipe_groups.append({"cids": ["wtr_channel", "pipe_water"], "off_ratio": -0.62, "col": Color(0.18, 0.74, 0.98), "flange": Color(0.58, 0.66, 0.74), "emph": _overlay_mode == "water" and not hl_on})
 	if _overlay_mode == "normal" or _overlay_mode == "thermal":
-		pipe_specs.append({"cid": "pipe_thermal", "off_ratio": 0.64, "col": Color(0.94, 0.40, 0.20), "flange": Color(0.46, 0.43, 0.41), "emph": _overlay_mode == "thermal"})
-	for pipe_cfg in pipe_specs:
-		var cid := str(pipe_cfg["cid"])
-		var layer: Dictionary = p_net.conduit_cells.get(cid, {})
-		var off_ratio := float(pipe_cfg["off_ratio"])
-		var emph := bool(pipe_cfg["emph"])
+		pipe_groups.append({"cids": ["pipe_thermal", "pipe_thermal_hi"], "off_ratio": 0.62, "col": Color(0.96, 0.42, 0.20), "flange": Color(0.46, 0.43, 0.41), "emph": _overlay_mode == "thermal" and not hl_on})
+	for grp in pipe_groups:
+		var cids: Array = grp["cids"]
+		var merged := _merge_network_layers(p_net, cids)
+		var off_ratio := float(grp["off_ratio"])
+		var emph := bool(grp["emph"])
 		var pipe_target: ImmediateMesh = glow if emph else pbr
-		for tid_k in layer:
+		for cid_idx in cids.size():
+			var cid := str(cids[cid_idx])
+			var tier := cid_idx + 1
+			var layer: Dictionary = p_net.conduit_cells.get(cid, {})
+			for tid_k in layer:
+				var tid := int(tid_k)
+				var cell: Dictionary = layer[tid_k]
+				var c := CubeSphereMapScript.id_to_tile(tid)
+				var tv := _local_tile_tangent_vectors(c.x, c.y, c.z)
+				var base_p: Vector3 = tv[0]; var up: Vector3 = tv[1]
+				var ud: Vector3 = tv[2]; var vd: Vector3 = tv[3]
+				var hu: float = tv[4]; var hv: float = tv[5]
+				var ts := minf(hu, hv) * 2.0
+				var off := off_ratio * hv
+				var py := ts * (0.14 if tier == 1 else 0.19)
+				var dmg := bool(cell.get("damaged", false))
+				var base_c: Color = (grp["col"] as Color).lightened(0.18 if tier >= 2 else 0.0)
+				var pcol := (Color(1.0, 0.20, 0.16) if dmg else (base_c.lightened(0.22) if emph else base_c)) * dim_k
+				var fcol: Color = (grp["flange"] as Color) * dim_k
+				var pr := ts * ((0.19 if emph else 0.11) + 0.03 * float(tier - 1))
+				_emit_box(pipe_target, base_p, ud, vd, up, 0.0, off, 0.0, pr * 0.85, py, pr * 0.85, fcol)
+				_emit_box(pipe_target, base_p, ud, vd, up, 0.0, off, py - pr * 0.10, pr * 1.30, pr * 1.22, pr * 1.30, fcol)
+				if emph:
+					any_glow = true
+				else:
+					any_pbr = true
+				if _conduit_connects(merged, p_sim, c.x, c.y, c.z, 1, 0, false):
+					_emit_box(pipe_target, base_p, ud, vd, up, hu * 0.5, off, py, hu, pr, pr, pcol)
+				if _conduit_connects(merged, p_sim, c.x, c.y, c.z, -1, 0, false):
+					_emit_box(pipe_target, base_p, ud, vd, up, -hu * 0.5, off, py, hu, pr, pr, pcol)
+				if _conduit_connects(merged, p_sim, c.x, c.y, c.z, 0, 1, false):
+					var len_u := hv - off
+					_emit_box(pipe_target, base_p, ud, vd, up, 0.0, off + len_u * 0.5, py, pr, pr, len_u, pcol)
+				if _conduit_connects(merged, p_sim, c.x, c.y, c.z, 0, -1, false):
+					var len_d := hv + off
+					_emit_box(pipe_target, base_p, ud, vd, up, 0.0, off - len_d * 0.5, py, pr, pr, len_d, pcol)
+
+	# 4. 电网（power_line / power_hv）：高空杆塔与金黄导线
+	if _overlay_mode == "normal" or _overlay_mode == "power":
+		var pwr_all := _merge_network_layers(p_net, ["power_line", "power_hv"])
+		var pwr_emph := _overlay_mode == "power" and not hl_on
+		for cid in ["power_line", "power_hv"]:
+			var is_hv: bool = cid == "power_hv"
+			var layer: Dictionary = p_net.conduit_cells.get(cid, {})
+			for tid_k in layer:
+				var tid := int(tid_k)
+				var cell: Dictionary = layer[tid_k]
+				var c := CubeSphereMapScript.id_to_tile(tid)
+				var tv := _local_tile_tangent_vectors(c.x, c.y, c.z)
+				var base_p: Vector3 = tv[0]; var up: Vector3 = tv[1]
+				var ud: Vector3 = tv[2]; var vd: Vector3 = tv[3]
+				var hu: float = tv[4]; var hv: float = tv[5]
+				var ts := minf(hu, hv) * 2.0
+				var dmg := bool(cell.get("damaged", false))
+				var pole_col := (Color(1.0, 0.88, 0.34) if pwr_emph else Color(0.50, 0.54, 0.60)) * dim_k
+				var wire_col := (Color(1.0, 0.24, 0.16) if dmg else (Color(1.0, 0.96, 0.44) if is_hv else Color(1.0, 0.88, 0.24))) * dim_k
+				var ph := ts * (0.68 if is_hv else 0.52)
+				var po_u := 0.66 * hu
+				var po_v := 0.66 * hv
+				var wt := ts * ((0.10 if pwr_emph else 0.045) * (1.35 if is_hv else 1.0))
+				_emit_box(glow if pwr_emph else pbr, base_p, ud, vd, up, po_u, po_v, 0.0, ts * 0.07, ph, ts * 0.07, pole_col)
+				_emit_box(glow if pwr_emph else pbr, base_p, ud, vd, up, po_u, po_v, ph - ts * 0.05, ts * (0.28 if is_hv else 0.20), ts * 0.04, ts * 0.05, pole_col)
+				if pwr_emph:
+					any_glow = true
+				else:
+					any_pbr = true
+				var wy := ph - ts * 0.02
+				var wire_mesh: ImmediateMesh = pbr if hl_on else glow
+				if _conduit_connects(pwr_all, p_sim, c.x, c.y, c.z, 1, 0, false):
+					var span_r := hu - po_u
+					_emit_box(wire_mesh, base_p, ud, vd, up, po_u + span_r * 0.5, po_v, wy, span_r, wt, wt, wire_col)
+					if hl_on: any_pbr = true
+					else: any_glow = true
+				if _conduit_connects(pwr_all, p_sim, c.x, c.y, c.z, -1, 0, false):
+					var span_l := hu + po_u
+					_emit_box(wire_mesh, base_p, ud, vd, up, po_u - span_l * 0.5, po_v, wy, span_l, wt, wt, wire_col)
+					if hl_on: any_pbr = true
+					else: any_glow = true
+				if _conduit_connects(pwr_all, p_sim, c.x, c.y, c.z, 0, 1, false):
+					var span_u := hv - po_v
+					_emit_box(wire_mesh, base_p, ud, vd, up, po_u, po_v + span_u * 0.5, wy, wt, wt, span_u, wire_col)
+					if hl_on: any_pbr = true
+					else: any_glow = true
+				if _conduit_connects(pwr_all, p_sim, c.x, c.y, c.z, 0, -1, false):
+					var span_d := hv + po_v
+					_emit_box(wire_mesh, base_p, ud, vd, up, po_u, po_v - span_d * 0.5, wy, wt, wt, span_d, wire_col)
+					if hl_on: any_pbr = true
+					else: any_glow = true
+
+	# 5. 通信网（comm_path / comm_cable）：紫罗兰信使立柱路 / 发光电子光缆
+	if _overlay_mode == "normal" or _overlay_mode == "comm":
+		var comm_all := _merge_network_layers(p_net, ["comm_path", "comm_cable"])
+		var comm_emph := _overlay_mode == "comm" and not hl_on
+		for cid in ["comm_path", "comm_cable"]:
+			var is_cable: bool = cid == "comm_cable"
+			var layer: Dictionary = p_net.conduit_cells.get(cid, {})
+			var c_mesh: ImmediateMesh = glow if (not hl_on and (is_cable or comm_emph)) else pbr
+			for tid_k in layer:
+				var tid := int(tid_k)
+				var cell: Dictionary = layer[tid_k]
+				var c := CubeSphereMapScript.id_to_tile(tid)
+				var tv := _local_tile_tangent_vectors(c.x, c.y, c.z)
+				var base_p: Vector3 = tv[0]; var up: Vector3 = tv[1]
+				var ud: Vector3 = tv[2]; var vd: Vector3 = tv[3]
+				var hu: float = tv[4]; var hv: float = tv[5]
+				var ts := minf(hu, hv) * 2.0
+				var ccol := (Color(1.0, 0.24, 0.16) if bool(cell.get("damaged", false)) else (Color(0.86, 0.54, 1.0) if is_cable else Color(0.68, 0.44, 0.88))) * dim_k
+				var cy := ts * (0.28 if is_cable else 0.14)
+				var coff := 0.36 * hv
+				var ct := ts * (0.09 if comm_emph else (0.055 if is_cable else 0.048))
+				_emit_box(c_mesh, base_p, ud, vd, up, 0.0, coff, cy, ts * 0.11, ts * 0.08, ts * 0.11, ccol)
+				if c_mesh == glow: any_glow = true
+				else: any_pbr = true
+				if _conduit_connects(comm_all, p_sim, c.x, c.y, c.z, 1, 0, true):
+					_emit_box(c_mesh, base_p, ud, vd, up, hu * 0.5, coff, cy, hu, ct, ct, ccol)
+				if _conduit_connects(comm_all, p_sim, c.x, c.y, c.z, -1, 0, true):
+					_emit_box(c_mesh, base_p, ud, vd, up, -hu * 0.5, coff, cy, hu, ct, ct, ccol)
+				if _conduit_connects(comm_all, p_sim, c.x, c.y, c.z, 0, 1, true):
+					var lu := hv - coff
+					_emit_box(c_mesh, base_p, ud, vd, up, 0.0, coff + lu * 0.5, cy, ct, ct, lu, ccol)
+				if _conduit_connects(comm_all, p_sim, c.x, c.y, c.z, 0, -1, true):
+					var ld := hv + coff
+					_emit_box(c_mesh, base_p, ud, vd, up, 0.0, coff - ld * 0.5, cy, ct, ct, ld, ccol)
+
+	# 6. 网络中心专属高亮覆盖层（输出=亮青、输入=亮琥珀金、未定=银青，在多层叠放中一眼看穿归属线路！）
+	if hl_on and not hl_all.is_empty():
+		for tid_k in hl_all:
 			var tid := int(tid_k)
-			var cell: Dictionary = layer[tid_k]
+			var hdir := str(hl_all[tid_k])
 			var c := CubeSphereMapScript.id_to_tile(tid)
-			var d := CubeSphereMapScript.tile_to_dir(c.x, c.y, c.z)
-			var basis_uv := _face_tangent_axes(d, c.x)
-			var ud: Vector3 = basis_uv[0]
-			var vd: Vector3 = basis_uv[1]
-			var base_p := d * PLANET_RADIUS
-			var hv_pair := _local_tile_half_extents(c.x, c.y, c.z, base_p)
-			var hu := hv_pair.x
-			var hv := hv_pair.y
+			var tv := _local_tile_tangent_vectors(c.x, c.y, c.z)
+			var base_p: Vector3 = tv[0]; var up: Vector3 = tv[1]
+			var ud: Vector3 = tv[2]; var vd: Vector3 = tv[3]
+			var hu: float = tv[4]; var hv: float = tv[5]
 			var ts := minf(hu, hv) * 2.0
-			var off := off_ratio * hv
-			var py := ts * 0.16
-			var dmg := bool(cell["damaged"])
-			var pcol := Color(1.0, 0.20, 0.16) if dmg else ((pipe_cfg["col"] as Color).lightened(0.25) if emph else (pipe_cfg["col"] as Color))
-			var fcol: Color = pipe_cfg["flange"]
-			var pr := ts * ((0.20 if emph else 0.13) + 0.025 * float(int(cell.get("width", 1)) - 1))
-			_emit_box(pipe_target, base_p, ud, vd, d, 0.0, off, 0.0, pr * 0.85, py, pr * 0.85, fcol)
-			_emit_box(pipe_target, base_p, ud, vd, d, 0.0, off, py - pr * 0.10, pr * 1.32, pr * 1.24, pr * 1.32, fcol)
-			if emph:
-				any_glow = true
-			else:
-				any_pbr = true
-			if _conduit_connects(layer, p_sim, c.x, c.y, c.z, 1, 0, false):
-				_emit_box(pipe_target, base_p, ud, vd, d, hu * 0.5, off, py, hu, pr, pr, pcol)
-			if _conduit_connects(layer, p_sim, c.x, c.y, c.z, -1, 0, false):
-				_emit_box(pipe_target, base_p, ud, vd, d, -hu * 0.5, off, py, hu, pr, pr, pcol)
-			if _conduit_connects(layer, p_sim, c.x, c.y, c.z, 0, 1, false):
-				var len_u := hv - off
-				_emit_box(pipe_target, base_p, ud, vd, d, 0.0, off + len_u * 0.5, py, pr, pr, len_u, pcol)
-			if _conduit_connects(layer, p_sim, c.x, c.y, c.z, 0, -1, false):
-				var len_d := hv + off
-				_emit_box(pipe_target, base_p, ud, vd, d, 0.0, off - len_d * 0.5, py, pr, pr, len_d, pcol)
-
-	# 3. 输电线路
-	var show_pwr := _overlay_mode == "normal" or _overlay_mode == "power"
-	var pwr: Dictionary = p_net.conduit_cells.get("power_line", {}) if show_pwr else {}
-	var pwr_emph := _overlay_mode == "power"
-	for tid_k in pwr:
-		var tid := int(tid_k)
-		var cell: Dictionary = pwr[tid_k]
-		var c := CubeSphereMapScript.id_to_tile(tid)
-		var d := CubeSphereMapScript.tile_to_dir(c.x, c.y, c.z)
-		var basis_uv := _face_tangent_axes(d, c.x)
-		var ud: Vector3 = basis_uv[0]
-		var vd: Vector3 = basis_uv[1]
-		var base_p := d * PLANET_RADIUS
-		var hv_pair := _local_tile_half_extents(c.x, c.y, c.z, base_p)
-		var hu := hv_pair.x
-		var hv := hv_pair.y
-		var ts := minf(hu, hv) * 2.0
-		var dmg := bool(cell["damaged"])
-		var pole_col := Color(1.0, 0.88, 0.34) if pwr_emph else Color(0.50, 0.54, 0.60)
-		var wire_col := Color(1.0, 0.24, 0.16) if dmg else Color(1.0, 0.90, 0.26)
-		var ph := ts * 0.55
-		var po_u := 0.68 * hu
-		var po_v := 0.68 * hv
-		var wt := ts * (0.09 if pwr_emph else 0.04)
-		_emit_box(glow if pwr_emph else pbr, base_p, ud, vd, d, po_u, po_v, 0.0, ts * 0.07, ph, ts * 0.07, pole_col)
-		_emit_box(glow if pwr_emph else pbr, base_p, ud, vd, d, po_u, po_v, ph - ts * 0.05, ts * 0.22, ts * 0.04, ts * 0.05, pole_col)
-		if pwr_emph:
+			var hcol := Color(0.20, 0.96, 1.0) if hdir == "output" else (Color(1.0, 0.78, 0.22) if hdir == "input" else Color(0.76, 0.92, 1.0))
+			var hy := ts * 0.36
+			var hw := ts * 0.34
+			var hh := ts * 0.08
+			_emit_box(glow, base_p, ud, vd, up, 0.0, 0.0, hy, hw, hh, hw, hcol)
 			any_glow = true
-		else:
-			any_pbr = true
-		var wy := ph - ts * 0.02
-		if _conduit_connects(pwr, p_sim, c.x, c.y, c.z, 1, 0, false):
-			var span_r := hu - po_u
-			_emit_box(glow, base_p, ud, vd, d, po_u + span_r * 0.5, po_v, wy, span_r, wt, wt, wire_col)
-			any_glow = true
-		if _conduit_connects(pwr, p_sim, c.x, c.y, c.z, -1, 0, false):
-			var span_l := hu + po_u
-			_emit_box(glow, base_p, ud, vd, d, po_u - span_l * 0.5, po_v, wy, span_l, wt, wt, wire_col)
-			any_glow = true
-		if _conduit_connects(pwr, p_sim, c.x, c.y, c.z, 0, 1, false):
-			var span_u := hv - po_v
-			_emit_box(glow, base_p, ud, vd, d, po_u, po_v + span_u * 0.5, wy, wt, wt, span_u, wire_col)
-			any_glow = true
-		if _conduit_connects(pwr, p_sim, c.x, c.y, c.z, 0, -1, false):
-			var span_d := hv + po_v
-			_emit_box(glow, base_p, ud, vd, d, po_u, po_v - span_d * 0.5, wy, wt, wt, span_d, wire_col)
-			any_glow = true
-
-	# 4. 电子通信光缆
-	var show_comm := _overlay_mode == "normal" or _overlay_mode == "comm"
-	var comms: Dictionary = p_net.conduit_cells.get("comm_cable", {}) if show_comm else {}
-	var comm_emph := _overlay_mode == "comm"
-	for tid_k in comms:
-		var tid := int(tid_k)
-		var cell: Dictionary = comms[tid_k]
-		var c := CubeSphereMapScript.id_to_tile(tid)
-		var d := CubeSphereMapScript.tile_to_dir(c.x, c.y, c.z)
-		var basis_uv := _face_tangent_axes(d, c.x)
-		var ud: Vector3 = basis_uv[0]
-		var vd: Vector3 = basis_uv[1]
-		var base_p := d * PLANET_RADIUS
-		var hv_pair := _local_tile_half_extents(c.x, c.y, c.z, base_p)
-		var hu := hv_pair.x
-		var hv := hv_pair.y
-		var ts := minf(hu, hv) * 2.0
-		var ccol := Color(1.0, 0.24, 0.16) if bool(cell["damaged"]) else Color(0.84, 0.54, 1.0)
-		var cy := ts * 0.10
-		var coff := -0.44 * hv
-		var ct := ts * (0.095 if comm_emph else 0.048)
-		_emit_box(glow, base_p, ud, vd, d, 0.0, coff, cy, ts * 0.12, ts * 0.08, ts * 0.12, ccol)
-		any_glow = true
-		if _conduit_connects(comms, p_sim, c.x, c.y, c.z, 1, 0, false):
-			_emit_box(glow, base_p, ud, vd, d, hu * 0.5, coff, cy, hu, ct, ct, ccol)
-		if _conduit_connects(comms, p_sim, c.x, c.y, c.z, -1, 0, false):
-			_emit_box(glow, base_p, ud, vd, d, -hu * 0.5, coff, cy, hu, ct, ct, ccol)
-		if _conduit_connects(comms, p_sim, c.x, c.y, c.z, 0, 1, false):
-			var lu := hv - coff
-			_emit_box(glow, base_p, ud, vd, d, 0.0, coff + lu * 0.5, cy, ct, ct, lu, ccol)
-		if _conduit_connects(comms, p_sim, c.x, c.y, c.z, 0, -1, false):
-			var ld := hv + coff
-			_emit_box(glow, base_p, ud, vd, d, 0.0, coff - ld * 0.5, cy, ct, ct, ld, ccol)
+			if _conduit_connects(hl_all, p_sim, c.x, c.y, c.z, 1, 0, true):
+				_emit_box(glow, base_p, ud, vd, up, hu * 0.5, 0.0, hy, hu, hh, hw * 0.85, hcol)
+			if _conduit_connects(hl_all, p_sim, c.x, c.y, c.z, -1, 0, true):
+				_emit_box(glow, base_p, ud, vd, up, -hu * 0.5, 0.0, hy, hu, hh, hw * 0.85, hcol)
+			if _conduit_connects(hl_all, p_sim, c.x, c.y, c.z, 0, 1, true):
+				_emit_box(glow, base_p, ud, vd, up, 0.0, hv * 0.5, hy, hw * 0.85, hh, hv, hcol)
+			if _conduit_connects(hl_all, p_sim, c.x, c.y, c.z, 0, -1, true):
+				_emit_box(glow, base_p, ud, vd, up, 0.0, -hv * 0.5, hy, hw * 0.85, hh, hv, hcol)
 
 	if not any_pbr:
 		_emit_box(pbr, Vector3.ZERO, Vector3.RIGHT, Vector3.FORWARD, Vector3.UP, 0.0, 0.0, 0.0, 0.001, 0.001, 0.001, Color.BLACK)
@@ -943,31 +1032,78 @@ func _rebuild_conduits(p_net, p_sim) -> void:
 	glow.surface_end()
 
 
-static func _local_tile_half_extents(p_f: int, p_u: int, p_v: int, p_base_p: Vector3) -> Vector2:
-	var nu := p_u + 1 if p_u + 1 < CubeSphereMapScript.FACE_SIZE else p_u - 1
-	var nv := p_v + 1 if p_v + 1 < CubeSphereMapScript.FACE_SIZE else p_v - 1
-	var pr := CubeSphereMapScript.tile_to_dir(p_f, nu, p_v) * PLANET_RADIUS
-	var pu := CubeSphereMapScript.tile_to_dir(p_f, p_u, nv) * PLANET_RADIUS
-	return Vector2(p_base_p.distance_to(pr) * 0.506, p_base_p.distance_to(pu) * 0.506)
+static func _merge_network_layers(p_net, p_cids: Array) -> Dictionary:
+	var out: Dictionary = {}
+	for cid_v in p_cids:
+		var layer: Dictionary = p_net.conduit_cells.get(str(cid_v), {})
+		for tid_k in layer:
+			out[int(tid_k)] = true
+	return out
 
 
-## 精确测量矩形占地 [u, u+size] × [v, v+size] 在球面上的实际世界坐标跨度（消除 Cube-Sphere 边缘投影压缩失真）。
-static func _rect_local_spans(p_f: int, p_u: int, p_v: int, p_size: int) -> Vector2:
+## 精确计算单个 1m 地块在球面上的真实斜交切向量（消除 Cube-Sphere 剪切偏角，与 1m 网格线 0.00m 严密贴合）。
+static func _local_tile_tangent_vectors(p_f: int, p_u: int, p_v: int) -> Array:
+	var inv_fs := 2.0 / float(CubeSphereMapScript.FACE_SIZE)
+	var fn := CubeSphereMapScript.FACE_NORMALS[p_f]
+	var fr := CubeSphereMapScript.FACE_RIGHTS[p_f]
+	var fu := CubeSphereMapScript.FACE_UPS[p_f]
+	var su0 := float(p_u) * inv_fs - 1.0
+	var su1 := float(p_u + 1) * inv_fs - 1.0
+	var sum := (su0 + su1) * 0.5
+	var sv0 := float(p_v) * inv_fs - 1.0
+	var sv1 := float(p_v + 1) * inv_fs - 1.0
+	var svm := (sv0 + sv1) * 0.5
+	var up := (fn + fr * sum + fu * svm).normalized()
+	var base_p := up * PLANET_RADIUS
+	var p_left := (fn + fr * su0 + fu * svm).normalized() * PLANET_RADIUS
+	var p_right := (fn + fr * su1 + fu * svm).normalized() * PLANET_RADIUS
+	var p_bot := (fn + fr * sum + fu * sv0).normalized() * PLANET_RADIUS
+	var p_top := (fn + fr * sum + fu * sv1).normalized() * PLANET_RADIUS
+	var u_tan := (p_right - p_left)
+	u_tan = u_tan - up * u_tan.dot(up)
+	var v_tan := (p_top - p_bot)
+	v_tan = v_tan - up * v_tan.dot(up)
+	var hu := maxf(0.01, u_tan.length() * 0.506)
+	var hv := maxf(0.01, v_tan.length() * 0.506)
+	return [base_p, up, u_tan.normalized(), v_tan.normalized(), hu, hv]
+
+
+## 精确构造与 Cube-Sphere 球面网格完全对齐的 3D 变换（含真实斜交切基底，彻底消除边角处建筑歪斜与漂移）。
+static func _rect_grid_transform(p_f: int, p_u: int, p_v: int, p_size: int, p_lift: float = -0.002) -> Transform3D:
 	var inv_fs := 2.0 / float(CubeSphereMapScript.FACE_SIZE)
 	var fn := CubeSphereMapScript.FACE_NORMALS[p_f]
 	var fr := CubeSphereMapScript.FACE_RIGHTS[p_f]
 	var fu := CubeSphereMapScript.FACE_UPS[p_f]
 	var su0 := float(p_u) * inv_fs - 1.0
 	var su1 := float(p_u + p_size) * inv_fs - 1.0
-	var sum := (float(p_u) + float(p_size) * 0.5) * inv_fs - 1.0
+	var sum := (su0 + su1) * 0.5
 	var sv0 := float(p_v) * inv_fs - 1.0
 	var sv1 := float(p_v + p_size) * inv_fs - 1.0
-	var svm := (float(p_v) + float(p_size) * 0.5) * inv_fs - 1.0
+	var svm := (sv0 + sv1) * 0.5
+	var up := (fn + fr * sum + fu * svm).normalized()
 	var p_left := (fn + fr * su0 + fu * svm).normalized() * PLANET_RADIUS
 	var p_right := (fn + fr * su1 + fu * svm).normalized() * PLANET_RADIUS
 	var p_bot := (fn + fr * sum + fu * sv0).normalized() * PLANET_RADIUS
 	var p_top := (fn + fr * sum + fu * sv1).normalized() * PLANET_RADIUS
-	return Vector2(maxf(0.05, p_left.distance_to(p_right)), maxf(0.05, p_bot.distance_to(p_top)))
+	var u_tan := p_right - p_left
+	u_tan = u_tan - up * u_tan.dot(up)
+	var v_tan := p_top - p_bot
+	v_tan = v_tan - up * v_tan.dot(up)
+	# 保持右手坐标系正行列式（永不翻转面法线）
+	var z_tan := v_tan if u_tan.cross(up).dot(v_tan) >= 0.0 else -v_tan
+	var sy := maxf(0.05, minf(u_tan.length(), z_tan.length()))
+	return Transform3D(Basis(u_tan, up * sy, z_tan), up * (PLANET_RADIUS + p_lift))
+
+
+## 归一化占地框线的垂直高度，使其在任意建筑尺寸下都紧贴地面约 0.006 世界单位，零悬空视差。
+static func _normalize_footprint_children(p_node: Node3D, p_sy: float) -> void:
+	var inv_y := clampf(0.42 / maxf(0.08, p_sy), 0.12, 1.8)
+	var pos_y := 0.004 / maxf(0.08, p_sy)
+	for child_name in ["SelectFootprint", "GhostFootprint", "BlueprintFrame", "OverlayHalo"]:
+		var ch := p_node.get_node_or_null(child_name) as Node3D
+		if ch != null:
+			ch.scale.y = inv_y
+			ch.position.y = pos_y
 
 
 static func _conduit_connects(p_layer: Dictionary, p_sim, p_f: int, p_u: int, p_v: int, p_du: int, p_dv: int, p_match_bldg: bool) -> bool:
@@ -1007,12 +1143,24 @@ static func _emit_quad(p_mesh: ImmediateMesh, a: Vector3, b: Vector3, c: Vector3
 	p_mesh.surface_set_normal(n); p_mesh.surface_set_color(col); p_mesh.surface_add_vertex(p3)
 
 
-func _apply_building_overlay_halo(p_node: Node3D, p_b: Dictionary, p_net) -> void:
+func _apply_building_overlay_halo(p_node: Node3D, p_b: Dictionary, p_net, p_hl_data: Dictionary = {}) -> void:
+	var bid := int(p_b.get("id", -1))
+	if _highlighted_hub_id >= 0 and not p_hl_data.is_empty():
+		if bid == _highlighted_hub_id:
+			BuildingModelsScript.set_overlay_halo(p_node, true, Color(0.55, 1.0, 1.0))
+			return
+		var conn_b: Dictionary = p_hl_data.get("connected_buildings", {})
+		if conn_b.has(bid):
+			var cdir := str(conn_b[bid])
+			var hcol := Color(0.24, 0.94, 1.0) if cdir == "output" else (Color(1.0, 0.78, 0.26) if cdir == "input" else Color(0.42, 1.0, 0.68))
+			BuildingModelsScript.set_overlay_halo(p_node, true, hcol)
+			return
+		BuildingModelsScript.set_overlay_halo(p_node, false)
+		return
 	if _overlay_mode == "normal":
 		BuildingModelsScript.set_overlay_halo(p_node, false)
 		return
 	var btype := str(p_b.get("type", ""))
-	var bid := int(p_b.get("id", -1))
 	var fac: Dictionary = p_b.get("factors", {})
 	var dmg := bool(p_b.get("damaged", false))
 	match _overlay_mode:
@@ -1074,6 +1222,9 @@ func _rebuild_moving_units(p_units: Array, p_expeditions: Array = []) -> void:
 		var c := CubeSphereMapScript.id_to_tile(int(u.get("current_tid", 0)))
 		var d := CubeSphereMapScript.tile_to_dir(c.x, c.y, c.z)
 		var m := BuildingModelsScript.create_moving_unit_marker(str(u.get("kind", "material")), bool(u.get("is_wreck", false)))
+		m.set_meta("entity_kind", "unit")
+		m.set_meta("entity_id", int(u.get("id", -1)))
+		m.set_meta("tile_id", int(u.get("current_tid", 0)))
 		m.transform = _surface_transform_face(d, c.x, 0.02)
 		%MarkersRoot.add_child(m)
 		_unit_nodes.append(m)
@@ -1086,13 +1237,91 @@ func _rebuild_moving_units(p_units: Array, p_expeditions: Array = []) -> void:
 		var c := CubeSphereMapScript.id_to_tile(tid)
 		var d := CubeSphereMapScript.tile_to_dir(c.x, c.y, c.z)
 		var m := BuildingModelsScript.create_moving_unit_marker("explorer", false)
+		m.set_meta("entity_kind", "expedition")
+		m.set_meta("entity_id", int(ex.get("id", -1)))
+		m.set_meta("tile_id", tid)
 		m.transform = _surface_transform_face(d, c.x, 0.03)
 		%MarkersRoot.add_child(m)
 		_unit_nodes.append(m)
+	_update_entity_selection_marker()
 
 
 func set_selected_building(p_bid: int) -> void:
 	_selected_building_id = p_bid
+	if p_bid >= 0:
+		_selected_conduit_tid = -1
+		_selected_unit_id = -1
+		_selected_exp_id = -1
+	_update_entity_selection_marker()
+
+
+func set_selected_conduit_tile(p_tid: int) -> void:
+	_selected_conduit_tid = p_tid
+	if p_tid >= 0:
+		_selected_building_id = -1
+		_selected_unit_id = -1
+		_selected_exp_id = -1
+	_update_entity_selection_marker()
+
+
+func set_selected_unit(p_uid: int) -> void:
+	_selected_unit_id = p_uid
+	if p_uid >= 0:
+		_selected_building_id = -1
+		_selected_conduit_tid = -1
+		_selected_exp_id = -1
+	_update_entity_selection_marker()
+
+
+func set_selected_expedition(p_eid: int) -> void:
+	_selected_exp_id = p_eid
+	if p_eid >= 0:
+		_selected_building_id = -1
+		_selected_conduit_tid = -1
+		_selected_unit_id = -1
+	_update_entity_selection_marker()
+
+
+func clear_entity_selection() -> void:
+	_selected_building_id = -1
+	_selected_conduit_tid = -1
+	_selected_unit_id = -1
+	_selected_exp_id = -1
+	_update_entity_selection_marker()
+
+
+func _update_entity_selection_marker() -> void:
+	if _tile_select_node == null:
+		return
+	var target_tid := -1
+	var scale_mult := 1.0
+	if _selected_conduit_tid >= 0:
+		target_tid = _selected_conduit_tid
+		scale_mult = 1.05
+	elif _selected_unit_id >= 0 and GameState.net != null:
+		for u_v in GameState.net.moving_units:
+			var u: Dictionary = u_v
+			if int(u.get("id", -1)) == _selected_unit_id:
+				target_tid = int(u.get("current_tid", -1))
+				scale_mult = 2.4
+				break
+	elif _selected_exp_id >= 0 and GameState.net != null:
+		for ex_v in GameState.net.expeditions:
+			var ex: Dictionary = ex_v
+			if int(ex.get("id", -1)) == _selected_exp_id and str(ex.get("state", "")) != "lost":
+				target_tid = int(ex.get("current_tid", -1))
+				scale_mult = 3.2
+				break
+	if target_tid < 0:
+		_tile_select_node.visible = false
+		return
+	var c := CubeSphereMapScript.id_to_tile(target_tid)
+	var xform := _rect_grid_transform(c.x, c.y, c.z, 1, 0.006)
+	if scale_mult > 1.01:
+		xform.basis.x *= scale_mult
+		xform.basis.z *= scale_mult
+	_tile_select_node.transform = xform
+	_tile_select_node.visible = true
 
 
 func set_placement(p_mode: String, p_id: String, p_size: int = 8) -> void:
@@ -1264,12 +1493,21 @@ func _gui_input(p_event: InputEvent) -> void:
 				_down_pos = mb.position
 				_last_pos = mb.position
 				_dragging = false
+				_last_painted_tid = -1
+				# 铺设线网模式在区域锁定下支持左键按住连续拖拽连铺（右键/中键仍可平移视角）
+				if mb.button_index == MOUSE_BUTTON_LEFT and _placement_mode == "conduit" and _locked_region_id >= 0:
+					var ptid := pick_tile_at_screen(mb.position)
+					if ptid >= 0:
+						_last_painted_tid = ptid
+						tile_clicked.emit(ptid)
 			else:
 				var was_drag := _dragging
+				var was_paint := _last_painted_tid >= 0
 				var btn := _pointer_button
 				_pointer_down = false
 				_dragging = false
-				if not was_drag and btn == MOUSE_BUTTON_LEFT:
+				_last_painted_tid = -1
+				if not was_drag and not was_paint and btn == MOUSE_BUTTON_LEFT:
 					_handle_click(mb.position)
 				elif not was_drag and btn == MOUSE_BUTTON_RIGHT and not _placement_mode.is_empty():
 					clear_placement()
@@ -1277,6 +1515,15 @@ func _gui_input(p_event: InputEvent) -> void:
 	elif p_event is InputEventMouseMotion:
 		var mm := p_event as InputEventMouseMotion
 		if _pointer_down:
+			if _pointer_button == MOUSE_BUTTON_LEFT and _placement_mode == "conduit" and _locked_region_id >= 0:
+				var new_ptid := pick_tile_at_screen(mm.position)
+				if new_ptid >= 0 and new_ptid != _last_painted_tid:
+					_last_painted_tid = new_ptid
+					_hovered_tid = new_ptid
+					_update_hover_visuals()
+					tile_clicked.emit(new_ptid)
+				accept_event()
+				return
 			if not _dragging and mm.position.distance_to(_down_pos) >= DRAG_THRESHOLD_PX:
 				_dragging = true
 			if _dragging:
@@ -1331,6 +1578,31 @@ func _handle_keyboard_pan(p_delta: float) -> void:
 		_region_target_tilt = clampf(_region_target_tilt + p_delta * 0.9, 0.08, 1.15)
 
 
+func _pick_moving_entity_at_screen(p_screen_pos: Vector2) -> Dictionary:
+	if _unit_nodes.is_empty() or size.x <= 1.0 or size.y <= 1.0:
+		return {}
+	var cam := %Camera3D as Camera3D
+	var sub_vp := %SubViewport as SubViewport
+	var mapped := p_screen_pos * Vector2(sub_vp.size) / size
+	var best_dist := 26.0
+	var best := {}
+	for n in _unit_nodes:
+		if not is_instance_valid(n) or not n.is_inside_tree():
+			continue
+		var wp := n.global_position
+		if cam.is_position_behind(wp):
+			continue
+		var sp := cam.unproject_position(wp)
+		var d := sp.distance_to(mapped)
+		if d < best_dist:
+			best_dist = d
+			best = {
+				"kind": str(n.get_meta("entity_kind", "")),
+				"id": int(n.get_meta("entity_id", -1)),
+			}
+	return best
+
+
 func _handle_click(p_pos: Vector2) -> void:
 	var tid := pick_tile_at_screen(p_pos)
 	if tid < 0:
@@ -1339,15 +1611,24 @@ func _handle_click(p_pos: Vector2) -> void:
 	if not _placement_mode.is_empty():
 		tile_clicked.emit(tid)
 		return
+	# 1. 优先命中移动小建筑（路上的运输车/通勤班车/信使/维修车/指挥中心供应队/残骸/探险车）
+	var hit_unit := _pick_moving_entity_at_screen(p_pos)
+	if not hit_unit.is_empty() and int(hit_unit.get("id", -1)) >= 0:
+		if str(hit_unit["kind"]) == "expedition":
+			expedition_clicked.emit(int(hit_unit["id"]))
+		else:
+			unit_clicked.emit(int(hit_unit["id"]))
+		return
+	# 2. 命中固定建筑
 	if GameState.sim != null:
 		var hit_bid: int = GameState.sim.find_building_at_tile(tid)
 		if hit_bid >= 0:
 			building_clicked.emit(hit_bid)
 			return
+	# 3. 命中固定线网小建筑（道路/高速路/输水管/调温管/输电线/通信光缆/逻辑线路）
 	if GameState.net != null:
-		var lid: int = GameState.net.find_line_at_tile(tid)
-		if lid >= 0:
-			line_clicked.emit(lid)
+		if GameState.net.has_any_conduit_at_tile(tid) or GameState.net.find_line_at_tile(tid) >= 0:
+			conduit_tile_clicked.emit(tid)
 			return
 	var c := CubeSphereMapScript.id_to_tile(tid)
 	var rid := CubeSphereMapScript.region_id_of(c.x, c.y, c.z)
@@ -1375,9 +1656,9 @@ func _update_hover_visuals() -> void:
 			b_ok = bool(GameState.sim.check_placement(_placement_id, c.x, c.y, c.z, GameState.developer_mode).get("ok", false))
 		_planet_mat.set_shader_parameter("hover_valid", 0)
 		_ghost_node.visible = true
-		var spans := _rect_local_spans(c.x, c.y, c.z, _placement_size)
-		_ghost_node.transform = _surface_transform_face(CubeSphereMapScript.rect_center_dir(c.x, c.y, c.z, _placement_size), c.x, -0.004)
-		_ghost_node.scale = Vector3(spans.x, minf(spans.x, spans.y), spans.y)
+		var gxform := _rect_grid_transform(c.x, c.y, c.z, _placement_size, -0.002)
+		_ghost_node.transform = gxform
+		_normalize_footprint_children(_ghost_node, gxform.basis.y.length())
 		BuildingModelsScript.set_ghost_valid(_ghost_node, b_ok)
 		return
 	var ok := _map != null and _map.is_buildable_tile(c.x, c.y, c.z)

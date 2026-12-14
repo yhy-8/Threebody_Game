@@ -1,8 +1,10 @@
 class_name NetworkEngine
 extends RefCounted
-## v5 六大基础网络与移动小建筑引擎：
+## v6 六大基础网络与移动小建筑引擎（严格单网分层 + 跨网同格叠放 + Menger 物理截面宽 + 中心优先度）：
 ## 调温(thermal) / 电(power) / 水(water) / 物质(material) / 送人(people) / 通信(comm)。
-## 支持设施属性共用道路、跨网重叠、接触接口、最狭隘瓶颈、自动单向模式、停用排空/强拆、
+## 每种固定线网小建筑严格承载 1 种网络，不同网络可同格叠放，同网反向严禁相接；
+## 支持横向并排铺宽（Menger 最狭隘物理横截面宽）、纵向铺设高级设施原地升级、
+## 通信网严格上下行物理隔离、网络中心统一调控优先度与一键网络高亮、
 ## 跨网唯一无环交换器（水位压力传导）、无线天线中继、真实移动小建筑、阻路绕行与安全阈值自动派修。
 
 const GameDataScript = preload("res://scripts/sim/game_data.gd")
@@ -15,8 +17,8 @@ var map: CubeSphereMapScript
 # 由 WorldSim 绑定：传入 tile_id，返回占据该格的建筑 ID（空闲返回 -1）
 var tile_occupied_checker: Callable = Callable()
 
-# 固定线网小建筑层（允许不同类型线网重叠在同一格）
-# conduit_cells[conduit_id][tile_id] = {width, damaged, dmg_min, dmg_max, rad_dmg}
+# 固定线网小建筑层（允许不同网络类型同格叠放；同网络每格仅存 1 层，纵向升级原地替换）
+# conduit_cells[conduit_id][tile_id] = {tile_id, dir, damaged, dmg_min, dmg_max, rad_dmg}
 var conduit_cells: Dictionary = {}
 
 # 逻辑线路表（用于接口检视、自动单向确认、瓶颈计算与停用排空/拆除）
@@ -24,7 +26,7 @@ var conduit_cells: Dictionary = {}
 var lines: Dictionary = {}
 var _next_line_id: int = 1
 
-# 网络中心运行时状态 hub_states[hub_bid] = {net_type, level, radius, interface_cap, safe_auto_repair, electric, powered, load, supply, pressure, connected_buildings}
+# 网络中心运行时状态 hub_states[hub_bid] = {net_type, level, radius, interface_cap, ..., building_priorities, corridors}
 var hub_states: Dictionary = {}
 
 # 跨网交换器 exchangers[ex_bid] = {id, net_type, hub_a, hub_b, cap, last_flow}
@@ -45,9 +47,9 @@ var power_blackout_hubs: int = 0
 var disconnected_building_count: int = 0
 var network_summary: Dictionary = {}
 
-# 建筑级通信状态 comm_status[bid] = {connected, delay_min, wireless, hub_id, local_comm_group_id, comm_lost_hours}
+# 建筑级通信状态 comm_status[bid] = {connected, can_read, can_control, delay_min, wireless, hub_id, local_comm_group_id, comm_lost_hours}
 var comm_status: Dictionary = {}
-# 建筑级网络服务汇总 building_links[bid] = {net_type: {hub_id, interfaces, cap, line_ids}}
+# 建筑级网络服务汇总 building_links[bid] = {net_type: {hub_id, interfaces, physical_width, cap, cap_mult, dirs, has_input, has_output, line_ids}}
 var building_links: Dictionary = {}
 # 兼容保留（v2.0 改由建筑内部热力学控温，不再直接改大区块室外温度）
 var block_thermal_c: Dictionary = {}
@@ -100,6 +102,8 @@ func register_hub(p_building: Dictionary) -> void:
 		"heat_supply_kw": 0.0,
 		"cool_reject_kw": 0.0,
 		"connected_buildings": [],
+		"building_priorities": {},
+		"corridors": [],
 		"maint_stock": {"stone": 12.0, "steel": 6.0},
 		"automation_rules": [],
 		"active_mode": "normal",
@@ -107,6 +111,68 @@ func register_hub(p_building: Dictionary) -> void:
 		"comm_lost_hours": 0.0,
 		"auto_dehydrate_cmd": "",
 		"auto_last_trigger": "",
+	}
+
+
+func get_hub_building_priority(p_hub_id: int, p_bid: int, p_default: int = 3) -> int:
+	if not hub_states.has(p_hub_id):
+		return p_default
+	var bp: Dictionary = hub_states[p_hub_id].get("building_priorities", {})
+	if bp.has(p_bid):
+		return int(bp[p_bid])
+	var ks := str(p_bid)
+	if bp.has(ks):
+		return int(bp[ks])
+	return p_default
+
+
+func set_hub_building_priority(p_hub_id: int, p_bid: int, p_prio: int) -> Dictionary:
+	if not hub_states.has(p_hub_id):
+		return {"ok": false, "reason": "无效的网络中心"}
+	var hs: Dictionary = hub_states[p_hub_id]
+	if not hs.has("building_priorities"):
+		hs["building_priorities"] = {}
+	(hs["building_priorities"] as Dictionary)[p_bid] = clampi(p_prio, 1, 5)
+	return {"ok": true, "priority": clampi(p_prio, 1, 5)}
+
+
+func get_hub_highlight_data(p_hub_id: int, p_buildings: Dictionary) -> Dictionary:
+	if not hub_states.has(p_hub_id):
+		return {}
+	var hs: Dictionary = hub_states[p_hub_id]
+	var nt := str(hs.get("net_type", "material"))
+	var in_tiles: Array[int] = []
+	var out_tiles: Array[int] = []
+	var und_tiles: Array[int] = []
+	var conn_b: Dictionary = {}
+	for corr_v in hs.get("corridors", []):
+		var corr: Dictionary = corr_v
+		var cdir := str(corr.get("dir", "undecided"))
+		var tiles: Array = corr.get("tiles", [])
+		for tid_v in tiles:
+			var tid := int(tid_v)
+			if cdir == "input":
+				in_tiles.append(tid)
+			elif cdir == "output":
+				out_tiles.append(tid)
+			else:
+				und_tiles.append(tid)
+		for bid_v in corr.get("buildings", []):
+			var bid := int(bid_v)
+			if not p_buildings.has(bid):
+				continue
+			if not conn_b.has(bid):
+				conn_b[bid] = cdir
+			elif str(conn_b[bid]) != cdir:
+				conn_b[bid] = "both"
+	return {
+		"hub_id": p_hub_id,
+		"net_type": nt,
+		"net_name": str(data.get_network(nt).get("name", nt)),
+		"input_tiles": in_tiles,
+		"output_tiles": out_tiles,
+		"undecided_tiles": und_tiles,
+		"connected_buildings": conn_b,
 	}
 
 
@@ -169,39 +235,209 @@ func has_any_conduit_in_rect(p_face: int, p_u: int, p_v: int, p_size: int) -> bo
 	return false
 
 
-## 在给定格铺设一段线网设施（支持不同网络重叠，但严禁与建筑重叠；同格同线网可拓宽宽度 1→2→3）。
-func place_conduit_tile(p_conduit_id: String, p_tid: int, p_max_width: int = 1) -> Dictionary:
+func _conduit_network(p_conduit_id: String) -> String:
+	return str(data.get_conduit(p_conduit_id).get("network", ""))
+
+
+func _find_network_conduit_at(p_net_type: String, p_tid: int) -> Dictionary:
+	for cid in _conduits_supporting_network(p_net_type):
+		var layer: Dictionary = conduit_cells.get(cid, {})
+		if layer.has(p_tid):
+			var cdef := data.get_conduit(cid)
+			return {"cid": cid, "cell": layer[p_tid], "tier": int(cdef.get("tier", 1))}
+	return {}
+
+
+func _resolve_component_info(p_net_type: String, p_seed_tid: int, p_buildings: Dictionary, p_shared_visited: Dictionary = {}, p_max_steps: int = 192) -> Dictionary:
+	var visited: Dictionary = {p_seed_tid: true}
+	p_shared_visited[p_seed_tid] = true
+	var q: Array[int] = [p_seed_tid]
+	var explicit_in := false
+	var explicit_out := false
+	var hub_ids: Dictionary = {}
+	var bldg_in := false
+	var bldg_out := false
+	var steps := 0
+	while not q.is_empty() and steps < p_max_steps:
+		steps += 1
+		var cur: int = q.pop_front()
+		var hit := _find_network_conduit_at(p_net_type, cur)
+		if not hit.is_empty():
+			var d_str := str((hit["cell"] as Dictionary).get("dir", "auto"))
+			if d_str == "input":
+				explicit_in = true
+			elif d_str == "output":
+				explicit_out = true
+		for nb in CubeSphereMapScript.neighbors_4(cur):
+			if visited.has(nb):
+				continue
+			if not _find_network_conduit_at(p_net_type, nb).is_empty():
+				visited[nb] = true
+				p_shared_visited[nb] = true
+				q.append(nb)
+			elif tile_occupied_checker.is_valid():
+				var occ_bid := int(tile_occupied_checker.call(nb))
+				if occ_bid >= 0 and p_buildings.has(occ_bid):
+					var ob: Dictionary = p_buildings[occ_bid]
+					var odef := data.get_building(str(ob["type"]))
+					if bool(odef.get("is_hub", false)) and str(odef.get("network_type", "")) == p_net_type:
+						hub_ids[occ_bid] = true
+					elif not bool(odef.get("is_exchanger", false)):
+						var bdir := _building_interface_direction(ob, p_net_type)
+						if bdir == "input":
+							bldg_in = true
+						elif bdir == "output":
+							bldg_out = true
+	var resolved_dir := "undecided"
+	if explicit_in and explicit_out:
+		resolved_dir = "conflict"
+	elif explicit_in:
+		resolved_dir = "input"
+	elif explicit_out:
+		resolved_dir = "output"
+	elif bldg_in and not bldg_out:
+		resolved_dir = "input"
+	elif bldg_out and not bldg_in:
+		resolved_dir = "output"
+	elif bldg_in and bldg_out:
+		resolved_dir = "conflict"
+	return {
+		"dir": resolved_dir,
+		"explicit_in": explicit_in,
+		"explicit_out": explicit_out,
+		"bldg_in": bldg_in,
+		"bldg_out": bldg_out,
+		"hubs": hub_ids,
+	}
+
+
+func _check_conduit_placement_conflict(p_net_type: String, p_tid: int, p_dir_mode: String, p_buildings: Dictionary) -> Dictionary:
+	var has_in := (p_dir_mode == "input")
+	var has_out := (p_dir_mode == "output")
+	var touched_hubs: Dictionary = {}
+	var bldg_in := false
+	var bldg_out := false
+	var net_nbs: Array = []
+
+	# O(1) 邻格直判：收集同网相邻格与直接相邻建筑/中心，立刻拦截显式反向相接与纯叶子延伸！
+	for nb in CubeSphereMapScript.neighbors_4(p_tid):
+		var nhit := _find_network_conduit_at(p_net_type, nb)
+		if not nhit.is_empty():
+			var ndir := str((nhit["cell"] as Dictionary).get("dir", "auto"))
+			if (p_dir_mode == "input" and ndir == "output") or (p_dir_mode == "output" and ndir == "input"):
+				return {"ok": false, "reason": "同网络输入/输出线路严禁相接！请保持至少 1 格间隔分线铺设"}
+			net_nbs.append({"tid": nb, "dir": ndir})
+		elif tile_occupied_checker.is_valid() and not p_buildings.is_empty():
+			var occ_bid := int(tile_occupied_checker.call(nb))
+			if occ_bid >= 0 and p_buildings.has(occ_bid):
+				var ob: Dictionary = p_buildings[occ_bid]
+				var odef := data.get_building(str(ob["type"]))
+				if bool(odef.get("is_hub", false)) and str(odef.get("network_type", "")) == p_net_type:
+					touched_hubs[occ_bid] = true
+				elif not bool(odef.get("is_exchanger", false)):
+					var bdir := _building_interface_direction(ob, p_net_type)
+					if bdir == "input":
+						bldg_in = true
+					elif bdir == "output":
+						bldg_out = true
+
+	if touched_hubs.size() > 1:
+		return {"ok": false, "reason": "两座同类独立网络中心严禁直连合并，请使用「跨网交换器」桥接"}
+	# 叶子延伸 O(1) 快路径：若新格显式指定了方向、不直接触碰中心、且最多只接触 1 个同向同网邻格，则绝不会合并双中心或混接反向线路！
+	if p_dir_mode in ["input", "output"] and touched_hubs.is_empty():
+		if net_nbs.is_empty():
+			return {"ok": true}
+		if net_nbs.size() == 1 and str((net_nbs[0] as Dictionary)["dir"]) == p_dir_mode:
+			return {"ok": true}
+
+	# 对多邻格汇合、触碰中心或 auto 判向执行共享 visited 去重 BFS
+	var shared_visited: Dictionary = {}
+	for nb_d in net_nbs:
+		var nb_tid := int((nb_d as Dictionary)["tid"])
+		if shared_visited.has(nb_tid):
+			continue
+		var comp := _resolve_component_info(p_net_type, nb_tid, p_buildings, shared_visited, 192)
+		var cdir := str(comp["dir"])
+		if cdir == "conflict":
+			return {"ok": false, "reason": "同网络输入/输出线路严禁相接！请保持至少 1 格间隔分线铺设"}
+		if bool(comp["explicit_in"]) or cdir == "input":
+			has_in = true
+		if bool(comp["explicit_out"]) or cdir == "output":
+			has_out = true
+		if bool(comp["bldg_in"]):
+			bldg_in = true
+		if bool(comp["bldg_out"]):
+			bldg_out = true
+		for hid in (comp["hubs"] as Dictionary):
+			touched_hubs[hid] = true
+
+	if touched_hubs.size() > 1:
+		return {"ok": false, "reason": "两座同类独立网络中心严禁直连合并，请使用「跨网交换器」桥接"}
+	if has_in and has_out:
+		return {"ok": false, "reason": "同网络输入/输出线路严禁相接！请保持至少 1 格间隔分线铺设"}
+	if p_dir_mode == "auto" and bldg_in and bldg_out:
+		return {"ok": false, "reason": "同网络输入/输出线路严禁相接！请保持至少 1 格间隔分线铺设"}
+	return {"ok": true}
+
+
+## 在给定格铺设一段单网线网小建筑（支持不同网络同格叠放；同网高级设施原地升级替换；严禁同网反向相接与建筑重叠）。
+func place_conduit_tile(p_conduit_id: String, p_tid: int, p_dir_mode: Variant = "auto", p_buildings: Dictionary = {}) -> Dictionary:
 	if not conduit_cells.has(p_conduit_id):
 		return {"ok": false, "reason": "未知线网类型"}
+	var dir_val := "auto"
+	if p_dir_mode is String and str(p_dir_mode) in ["auto", "input", "output"]:
+		dir_val = str(p_dir_mode)
 	var c := CubeSphereMapScript.id_to_tile(p_tid)
 	if not map.is_buildable_tile(c.x, c.y, c.z):
 		return {"ok": false, "reason": "只能在陆地平原或高地铺设线网"}
 	if _is_tile_occupied_by_building(p_tid):
 		return {"ok": false, "reason": "该地块已被建筑占用，道路与管网不可与建筑重叠"}
-	var layer: Dictionary = conduit_cells[p_conduit_id]
-	if layer.has(p_tid):
-		var cell: Dictionary = layer[p_tid]
-		var w := int(cell["width"])
-		if w >= p_max_width:
-			return {"ok": false, "reason": "当前科技最高线宽为 %d 格" % p_max_width}
-		cell["width"] = w + 1
-		return {"ok": true, "widened": true, "width": w + 1}
+
 	var cdef := data.get_conduit(p_conduit_id)
+	var nt := str(cdef.get("network", ""))
+	var new_tier := int(cdef.get("tier", 1))
+	var existing := _find_network_conduit_at(nt, p_tid)
+	if not existing.is_empty():
+		var old_cid := str(existing["cid"])
+		var old_tier := int(existing["tier"])
+		var old_cell: Dictionary = existing["cell"]
+		if new_tier <= old_tier:
+			var nname := str(data.get_network(nt).get("name", nt))
+			return {"ok": false, "reason": "该地块已铺设同级或更高级%s设施，横向扩容请并排铺设相邻地块" % nname}
+		# 纵向原地升级替换：保留原方向（若新铺设为 auto）
+		var keep_dir := dir_val if dir_val != "auto" else str(old_cell.get("dir", "auto"))
+		(conduit_cells[old_cid] as Dictionary).erase(p_tid)
+		var jitter_u := _tile_jitter(p_tid, 2.0)
+		conduit_cells[p_conduit_id][p_tid] = {
+			"tile_id": p_tid,
+			"dir": keep_dir,
+			"damaged": false,
+			"dmg_min": float(cdef.get("dmg_min", -40.0)) + jitter_u,
+			"dmg_max": float(cdef.get("dmg_max", 90.0)) + jitter_u,
+			"rad_dmg": float(cdef.get("rad_dmg", 30.0)),
+		}
+		return {"ok": true, "upgraded": true, "replaced_id": old_cid, "tier": new_tier}
+
+	# 检查同网反向相接与两同类中心直连冲突
+	var conflict := _check_conduit_placement_conflict(nt, p_tid, dir_val, p_buildings)
+	if not bool(conflict["ok"]):
+		return conflict
+
 	var jitter := _tile_jitter(p_tid, 2.0)
-	layer[p_tid] = {
+	conduit_cells[p_conduit_id][p_tid] = {
 		"tile_id": p_tid,
-		"width": 1,
+		"dir": dir_val,
 		"damaged": false,
 		"dmg_min": float(cdef.get("dmg_min", -40.0)) + jitter,
 		"dmg_max": float(cdef.get("dmg_max", 90.0)) + jitter,
 		"rad_dmg": float(cdef.get("rad_dmg", 30.0)),
 	}
-	return {"ok": true, "widened": false, "width": 1}
+	return {"ok": true, "upgraded": false, "tier": new_tier}
 
 
-## 沿两点最短可建路径自动铺设整条线网并生成逻辑线路（单向模式初始未定，连通即自动确认）。
+## 沿两点最短可建路径自动铺设整条单网线路并生成逻辑线路（单向模式初始未定，连通即自动确认）。
 func lay_line_between(p_net_type: String, p_hub_id: int, p_start_tid: int, p_goal_tid: int,
-		p_conduit_id: String, p_buildings: Dictionary, p_max_width: int = 1) -> Dictionary:
+		p_conduit_id: String, p_buildings: Dictionary, p_dir_mode: String = "auto") -> Dictionary:
 	if not hub_states.has(p_hub_id):
 		return {"ok": false, "reason": "未找到对应网络中心"}
 	var hs: Dictionary = hub_states[p_hub_id]
@@ -224,17 +460,19 @@ func lay_line_between(p_net_type: String, p_hub_id: int, p_start_tid: int, p_goa
 		return {"ok": false, "reason": "起终点之间无法绕开建筑与地形铺设连通陆路"}
 
 	# 检测该新线路是否试图把“输入线”和“输出线”混连（不同模式禁止相连！）
-	var detected_mode := _infer_line_mode(p_net_type, p_hub_id, path, p_buildings)
+	var detected_mode := p_dir_mode if p_dir_mode in ["input", "output"] else _infer_line_mode(p_net_type, p_hub_id, path, p_buildings)
 	if detected_mode == "conflict":
 		return {"ok": false, "reason": "禁止连接不同模式（输入/输出）的线路！请为输出与输入分别拉线"}
 
 	var placed_tiles: Array[int] = []
 	for tid in path:
-		var layer: Dictionary = conduit_cells[p_conduit_id]
-		if not layer.has(tid):
-			var r := place_conduit_tile(p_conduit_id, tid, p_max_width)
+		var existing := _find_network_conduit_at(p_net_type, tid)
+		if existing.is_empty():
+			var r := place_conduit_tile(p_conduit_id, tid, detected_mode if detected_mode != "undecided" else "auto", p_buildings)
 			if r["ok"]:
 				placed_tiles.append(tid)
+			else:
+				return r
 		else:
 			placed_tiles.append(tid)
 
@@ -299,9 +537,10 @@ func _infer_line_mode(p_net_type: String, p_hub_id: int, p_tiles: Array[int], p_
 	return "undecided"
 
 
-## 除网络中心外，建筑针对具体网络资源的单向接口判定（input = 送回中心，output = 由中心送出）。
+## 除网络中心外，建筑针对具体网络的接口方向（input = 送回中心，output = 由中心送出，both = 双端口允许分面独立接入）。
 func _building_interface_direction(p_building: Dictionary, p_net_type: String) -> String:
-	var def := data.get_building(str(p_building["type"]))
+	var btype := str(p_building["type"])
+	var def := data.get_building(btype)
 	match p_net_type:
 		"power":
 			return "input" if float(def.get("power_produce_kw", 0.0)) > 0.0 else "output"
@@ -310,25 +549,29 @@ func _building_interface_direction(p_building: Dictionary, p_net_type: String) -
 				return "input"
 			return "output"
 		"thermal":
-			return "input" if float(def.get("thermal_produce_kw", 0.0)) > 0.0 else "output"
+			if float(def.get("thermal_produce_kw", 0.0)) > 0.0 or float(def.get("waste_heat_export", 0.0)) > 0.0 or float(def.get("cooling_reject_kw", 0.0)) > 0.0:
+				return "both"
+			return "output"
 		"material":
 			var outs: Dictionary = def.get("outputs", {})
 			var ins: Dictionary = def.get("inputs", {})
-			if not outs.is_empty() and ins.is_empty():
+			if not outs.is_empty() and not ins.is_empty():
+				return "both"
+			if not outs.is_empty():
 				return "input"
-			if not ins.is_empty() and outs.is_empty():
+			if btype in ["command_center", "shelter", "insulated_shelter", "expedition_hub"]:
 				return "output"
-			if str(p_building["type"]) == "command_center" or str(p_building["type"]) == "shelter":
-				return "output"
-			return "input" if not outs.is_empty() else "output"
+			return "output"
 		"people":
-			if int(def.get("housing", 0)) > 0 or str(p_building["type"]) == "nursery":
+			if int(def.get("housing", 0)) > 0 or btype == "nursery":
 				return "input"
 			return "output"
 		"comm":
-			if str(p_building["type"]) == "command_center" or str(def.get("wireless_role", "")) == "tx":
-				return "output"  # 下行控制信号源
-			return "input"       # 上行状态回传
+			if bool(def.get("monitors_temp", false)) or bool(def.get("monitors_rad", false)) or bool(def.get("is_telescope", false)):
+				return "input"
+			if str(def.get("wireless_role", "")) == "tx":
+				return "output"
+			return "both"
 	return "undecided"
 
 
@@ -420,6 +663,254 @@ func find_line_at_tile(p_tid: int) -> int:
 	return -1
 
 
+func has_any_conduit_at_tile(p_tid: int) -> bool:
+	for cid in conduit_cells:
+		if (conduit_cells[cid] as Dictionary).has(p_tid):
+			return true
+	return false
+
+
+## 统一检视 1m×1m 固定线网小建筑（严格单网承载 + 支持同格跨网叠放、途经逻辑线路与在途移动小建筑）。
+func inspect_conduit_tile(p_tid: int, p_buildings: Dictionary) -> Dictionary:
+	var c := CubeSphereMapScript.id_to_tile(p_tid)
+	var conduits_list: Array = []
+	var carried_map: Dictionary = {}
+	var dir_labels := {
+		"auto": "自动判向",
+		"input": "↑ 输入 / 上行（送回中心）",
+		"output": "↓ 输出 / 下行（由中心送出）",
+		"undecided": "未定（待连通）",
+	}
+	for cid in data.conduit_order:
+		var layer: Dictionary = conduit_cells.get(cid, {})
+		if not layer.has(p_tid):
+			continue
+		var cell: Dictionary = layer[p_tid]
+		var cdef := data.get_conduit(cid)
+		var nt := str(cdef.get("network", "material"))
+		var ndef := data.get_network(nt)
+		var nname := str(ndef.get("name", nt))
+		var ncol := str(ndef.get("color", "#66d4ff"))
+		var cell_dir := str(cell.get("dir", "auto"))
+		if not carried_map.has(nt):
+			carried_map[nt] = {"id": nt, "name": nname, "color": ncol}
+		conduits_list.append({
+			"id": cid,
+			"name": str(cdef.get("name", cid)),
+			"network": nt,
+			"network_name": nname,
+			"network_color": ncol,
+			"tier": int(cdef.get("tier", 1)),
+			"cap_mult": float(cdef.get("cap_mult", 1.0)),
+			"dir": cell_dir,
+			"dir_name": str(dir_labels.get(cell_dir, "自动判向")),
+			"damaged": bool(cell.get("damaged", false)),
+			"separated": bool(cdef.get("separated", false)),
+			"base_speed_kmh": float(cdef.get("base_speed_kmh", 6.0)),
+			"opt_min": float(cdef.get("opt_min", -40.0)),
+			"opt_max": float(cdef.get("opt_max", 80.0)),
+			"dmg_min": float(cell.get("dmg_min", cdef.get("dmg_min", -40.0))),
+			"dmg_max": float(cell.get("dmg_max", cdef.get("dmg_max", 90.0))),
+			"rad_dmg": float(cell.get("rad_dmg", cdef.get("rad_dmg", 30.0))),
+			"cost": (cdef.get("cost", {}) as Dictionary).duplicate(true),
+			"description": str(cdef.get("description", "")),
+		})
+
+	var pass_lines: Array = []
+	for lid in lines:
+		if p_tid in (lines[lid]["tiles"] as Array):
+			pass_lines.append(inspect_line(int(lid), p_buildings))
+
+	if conduits_list.is_empty() and pass_lines.is_empty():
+		return {}
+
+	var carried_networks: Array = []
+	for nt in NET_TYPES:
+		if carried_map.has(nt):
+			carried_networks.append(carried_map[nt])
+
+	var units_here: Array = []
+	var has_wreck := false
+	for u in moving_units:
+		if int(u.get("current_tid", -1)) == p_tid:
+			var is_w := bool(u.get("is_wreck", false))
+			if is_w:
+				has_wreck = true
+			units_here.append({
+				"entity_kind": "moving_unit",
+				"id": int(u.get("id", -1)),
+				"label": _moving_unit_kind_name(str(u.get("kind", "material")), is_w),
+				"is_wreck": is_w,
+			})
+	for ex in expeditions:
+		var st := str(ex.get("state", ""))
+		if st != "done" and st != "lost" and int(ex.get("current_tid", -1)) == p_tid:
+			units_here.append({
+				"entity_kind": "expedition",
+				"id": int(ex.get("id", -1)),
+				"label": _expedition_tier_name(int(ex.get("rover_tier", 1))),
+				"is_wreck": false,
+			})
+
+	return {
+		"tile_id": p_tid,
+		"face": c.x,
+		"u": c.y,
+		"v": c.z,
+		"conduits": conduits_list,
+		"carried_networks": carried_networks,
+		"lines": pass_lines,
+		"units_here": units_here,
+		"has_wreck": has_wreck,
+	}
+
+
+## 拆除单格固定线网小建筑的指定设施层（带残骸与在途载体安全校验）。
+func dismantle_conduit_tile(p_conduit_id: String, p_tid: int, p_buildings: Dictionary) -> Dictionary:
+	if not conduit_cells.has(p_conduit_id):
+		return {"ok": false, "reason": "未知线网设施类型"}
+	var layer: Dictionary = conduit_cells[p_conduit_id]
+	if not layer.has(p_tid):
+		return {"ok": false, "reason": "该地块不存在指定线网设施"}
+	for u in moving_units:
+		if bool(u.get("is_wreck", false)) and int(u.get("current_tid", -1)) == p_tid:
+			return {"ok": false, "reason": "该地块存在阻路残骸，请先由所属网络中心派维修车清理"}
+	for lid in lines:
+		var ln: Dictionary = lines[lid]
+		if str(ln.get("conduit_id", "")) == p_conduit_id and p_tid in (ln["tiles"] as Array):
+			if count_units_on_line(int(lid)) > 0:
+				return {"ok": false, "reason": "该段线路仍有在途载体，请先停用线路排空或直接强拆线路"}
+
+	layer.erase(p_tid)
+	for lid in lines.keys():
+		var ln: Dictionary = lines[lid]
+		if str(ln.get("conduit_id", "")) == p_conduit_id:
+			var ts: Array = ln["tiles"]
+			if p_tid in ts:
+				ts.erase(p_tid)
+				if ts.is_empty():
+					lines.erase(lid)
+	recompute_topology(p_buildings)
+	var base_cost: Dictionary = data.get_conduit(p_conduit_id).get("cost", {})
+	return {"ok": true, "cost": base_cost.duplicate(true)}
+
+
+static func _moving_unit_kind_name(p_kind: String, p_is_wreck: bool = false) -> String:
+	var base := "移动载体"
+	match p_kind:
+		"material": base = "物质运输车"
+		"people": base = "通勤班车"
+		"comm": base = "信使小队"
+		"repair": base = "工程维修车"
+		"cc_supply": base = "指挥中心特种供应队"
+	return ("%s（阻路残骸）" % base) if p_is_wreck else base
+
+
+static func _expedition_tier_name(p_tier: int) -> String:
+	if p_tier >= 3:
+		return "重装甲极地勘探车"
+	if p_tier == 2:
+		return "电动勘探车"
+	return "徒步探险队"
+
+
+## 检视移动小建筑（运输车/通勤班车/信使/维修车/指挥中心供应队/残骸）。
+func inspect_moving_unit(p_unit_id: int, p_buildings: Dictionary) -> Dictionary:
+	for u_v in moving_units:
+		var u: Dictionary = u_v
+		if int(u.get("id", -1)) != p_unit_id:
+			continue
+		var kind := str(u.get("kind", "material"))
+		var is_wreck := bool(u.get("is_wreck", false))
+		var nt := str(u.get("net_type", "material"))
+		var hid := int(u.get("hub_id", -1))
+		var hub_name := "未知中心"
+		if p_buildings.has(hid):
+			hub_name = str(data.get_building(str(p_buildings[hid]["type"])).get("name", "中心"))
+		var tbid := int(u.get("target_building_id", -1))
+		var target_name := "无指定建筑"
+		if tbid >= 0 and p_buildings.has(tbid):
+			target_name = "%s #%d" % [str(data.get_building(str(p_buildings[tbid]["type"])).get("name", "建筑")), tbid]
+		elif not str(u.get("target_conduit_id", "")).is_empty():
+			target_name = "受损线网（%s）" % str(data.get_conduit(str(u["target_conduit_id"])).get("name", ""))
+		var path: Array = u.get("path", [])
+		var plen := maxi(1, path.size())
+		var pidx := clampi(int(u.get("path_idx", 0)), 0, plen - 1)
+		var cur_tid := int(u.get("current_tid", 0))
+		var c := CubeSphereMapScript.id_to_tile(cur_tid)
+		return {
+			"entity_kind": "moving_unit",
+			"id": p_unit_id,
+			"kind": kind,
+			"kind_name": _moving_unit_kind_name(kind, is_wreck),
+			"net_type": nt,
+			"net_name": str(data.get_network(nt).get("name", nt)),
+			"hub_id": hid,
+			"hub_name": hub_name,
+			"target_building_id": tbid,
+			"target_name": target_name,
+			"line_id": int(u.get("line_id", -1)),
+			"current_tid": cur_tid,
+			"u": c.y,
+			"v": c.z,
+			"path_idx": pidx,
+			"path_len": plen,
+			"progress_pct": clampf((float(pidx) + float(u.get("progress", 0.0))) / float(plen) * 100.0, 0.0, 100.0),
+			"speed": float(u.get("speed", 8.0)),
+			"is_wreck": is_wreck,
+			"passengers": int(u.get("passengers", 0)),
+			"cargo": (u.get("cargo", {}) as Dictionary).duplicate(true),
+			"dmg_min": float(u.get("dmg_min", -26.0)),
+			"dmg_max": float(u.get("dmg_max", 56.0)),
+			"rad_dmg": float(u.get("rad_dmg", 12.0)),
+		}
+	return {}
+
+
+## 检视探险中心派出的托管探险队（移动小建筑）。
+func inspect_expedition(p_exp_id: int, p_buildings: Dictionary) -> Dictionary:
+	for ex_v in expeditions:
+		var ex: Dictionary = ex_v
+		if int(ex.get("id", -1)) != p_exp_id:
+			continue
+		var st := str(ex.get("state", ""))
+		if st == "done" or st == "lost":
+			return {}
+		var hid := int(ex.get("hub_id", -1))
+		var hub_name := "探险中心"
+		if p_buildings.has(hid):
+			hub_name = str(data.get_building(str(p_buildings[hid]["type"])).get("name", "探险中心"))
+		var tier := int(ex.get("rover_tier", 1))
+		var st_cn := "出发前往目标区块" if st == "outbound" else ("实地勘探 3×3 矿藏中" if st == "surveying" else "携岩芯样本返航中")
+		var dist_m := maxf(100.0, float(ex.get("dist_m", 1000.0)))
+		var trav_m := float(ex.get("travelled_m", 0.0))
+		var pct := clampf(float(ex.get("survey_progress", 0.0)) * 100.0, 0.0, 100.0) if st == "surveying" else clampf(trav_m / dist_m * 100.0, 0.0, 100.0)
+		var cur_tid := int(ex.get("current_tid", 0))
+		var c := CubeSphereMapScript.id_to_tile(cur_tid)
+		return {
+			"entity_kind": "expedition",
+			"id": p_exp_id,
+			"name": _expedition_tier_name(tier),
+			"rover_tier": tier,
+			"hub_id": hid,
+			"hub_name": hub_name,
+			"target_block_id": int(ex.get("target_block_id", -1)),
+			"state": st,
+			"state_name": st_cn,
+			"dist_km": dist_m * 0.001,
+			"travelled_km": trav_m * 0.001,
+			"progress_pct": pct,
+			"current_tid": cur_tid,
+			"u": c.y,
+			"v": c.z,
+			"samples": (ex.get("samples", {}) as Dictionary).duplicate(true),
+			"dmg_min": float(ex.get("dmg_min", -26.0)),
+			"dmg_max": float(ex.get("dmg_max", 52.0)),
+			"rad_dmg": float(ex.get("rad_dmg", 10.0)),
+		}
+	return {}
+
+
 # ── 跨网交换器（唯一连接 + 严禁成环 + 水位压力传导） ────────
 
 func register_exchanger(p_building: Dictionary, p_net_type: String, p_hub_a: int, p_hub_b: int) -> Dictionary:
@@ -476,38 +967,41 @@ func _hubs_connected_in_exchanger_graph(p_net_type: String, p_start: int, p_goal
 	return false
 
 
-# ── 拓扑重算（接触接口、最狭隘瓶颈、共享道路属性、无线中继） ───
+# ── 拓扑重算（严格单网走廊、Menger 物理截面宽、严格通信上下行与无线中继） ───
 
 func recompute_topology(p_buildings: Dictionary) -> void:
 	building_links.clear()
 	comm_status.clear()
 	for hid in hub_states:
 		(hub_states[hid]["connected_buildings"] as Array).clear()
+		hub_states[hid]["corridors"] = []
 
-	# 1. 重算每条逻辑线路的接触接口、自动单向模式与最狭隘瓶颈容量
+	var wrecked_tiles: Dictionary = {}
+	for u in moving_units:
+		if bool(u.get("is_wreck", false)):
+			wrecked_tiles[int(u.get("current_tid", -1))] = true
+
+	# 1. 重算显式逻辑线路（兼容线路检视/停用排空/强拆）
 	for lid in lines:
 		var ln: Dictionary = lines[lid]
 		var hid := int(ln["hub_id"])
 		if not hub_states.has(hid):
 			continue
 		var hs: Dictionary = hub_states[hid]
-		var cid := str(ln["conduit_id"])
-		var layer: Dictionary = conduit_cells.get(cid, {})
-		var min_w := 99
+		var nt := str(ln["net_type"])
+		var cids := _conduits_supporting_network(nt)
 		var intact := true
 		var tile_set: Dictionary = {}
+		var min_cm := 99.0
 		for tid in ln["tiles"]:
 			tile_set[tid] = true
-			if layer.has(tid):
-				var cell: Dictionary = layer[tid]
-				min_w = mini(min_w, int(cell["width"]))
-				if bool(cell["damaged"]):
-					intact = false
+			var hit := _find_network_conduit_at(nt, int(tid))
+			if hit.is_empty() or bool((hit["cell"] as Dictionary).get("damaged", false)):
+				intact = false
 			else:
-				min_w = mini(min_w, 1)
-		if min_w == 99:
-			min_w = 1
-		ln["min_width"] = min_w
+				min_cm = minf(min_cm, float(data.get_conduit(str(hit["cid"])).get("cap_mult", 1.0)))
+		if min_cm > 50.0:
+			min_cm = 1.0
 
 		var ifaces: Array = []
 		var saw_in := false
@@ -519,7 +1013,7 @@ func recompute_topology(p_buildings: Dictionary) -> void:
 			var touch_tiles := _get_touching_tiles(tile_set, b)
 			if touch_tiles.is_empty():
 				continue
-			var dir := _building_interface_direction(b, str(ln["net_type"]))
+			var dir := _building_interface_direction(b, nt)
 			if dir == "input":
 				saw_in = true
 			elif dir == "output":
@@ -528,26 +1022,19 @@ func recompute_topology(p_buildings: Dictionary) -> void:
 				ifaces.append({"building_id": int(bid), "tile_id": tt, "direction": dir})
 
 		ln["interfaces"] = ifaces
-		if ifaces.is_empty():
-			ln["mode"] = "undecided"
-		elif saw_in and not saw_out:
-			ln["mode"] = "input"
-		elif saw_out and not saw_in:
-			ln["mode"] = "output"
-
-		var base_cap := float(hs["interface_cap"])
-		var trunk_cap := base_cap * float(min_w)
-		var iface_cap_sum := base_cap * float(maxi(1, ifaces.size()))
-		# 最狭隘瓶颈限制：不拓宽主干线路，末端多接接口也不超过主干容量
-		ln["effective_cap"] = minf(trunk_cap, iface_cap_sum) if (intact and not bool(ln["disabled"])) else 0.0
-
-		var nt := str(ln["net_type"])
+		if str(ln.get("mode", "undecided")) == "undecided":
+			if saw_in and not saw_out:
+				ln["mode"] = "input"
+			elif saw_out and not saw_in:
+				ln["mode"] = "output"
+		ln["min_width"] = 1
+		ln["effective_cap"] = float(hs["interface_cap"]) * min_cm if (intact and not bool(ln["disabled"])) else 0.0
+		var lmode := str(ln["mode"])
 		for iface in ifaces:
 			var bid := int(iface["building_id"])
-			_add_building_link(bid, nt, hid, int(lid), float(ln["effective_cap"]))
+			_add_building_link(bid, nt, hid, int(lid), 1, float(ln["effective_cap"]), min_cm, lmode)
 
-	# 2. 基于“网络是设施属性”的共享道路直连发现（覆盖半径内沿道路接触建筑即联通）
-	var road_layer: Dictionary = conduit_cells.get("road", {})
+	# 2. 逐网络中心按同向连通走廊切分 + Menger 最狭隘物理横截面宽计算
 	for hid in hub_states:
 		if not p_buildings.has(hid):
 			continue
@@ -557,48 +1044,277 @@ func recompute_topology(p_buildings: Dictionary) -> void:
 		var hs: Dictionary = hub_states[hid]
 		var nt := str(hs["net_type"])
 		var cids := _conduits_supporting_network(nt)
-		var reachable := _bfs_conduit_tiles(hub_b, cids, int(hs["radius"]))
-		for bid in p_buildings:
-			if int(bid) == hid:
+		var max_steps := int(hs["radius"])
+		var hub_perim := _building_perimeter_tiles(hub_b)
+
+		var visited_all: Dictionary = {}
+		var corridors: Array = []
+		for seed_tid in hub_perim:
+			if visited_all.has(seed_tid):
 				continue
-			var b: Dictionary = p_buildings[bid]
-			var touches := _get_touching_tiles(reachable, b)
-			if touches.is_empty():
+			var seed_hit := _find_intact_network_conduit_at(nt, seed_tid, cids)
+			if seed_hit.is_empty():
 				continue
-			var min_w := _min_width_in_touches(touches, cids)
-			var cap := float(hs["interface_cap"]) * float(mini(touches.size(), maxi(1, min_w)))
-			_add_building_link(int(bid), nt, hid, -1, cap)
-			if not (int(bid) in (hs["connected_buildings"] as Array)):
-				(hs["connected_buildings"] as Array).append(int(bid))
+			# 按同向不越界 BFS 切分出一条完整走廊连通分量
+			var comp_tiles: Dictionary = {seed_tid: 0}
+			visited_all[seed_tid] = true
+			var comp_explicit_dir := str((seed_hit["cell"] as Dictionary).get("dir", "auto"))
+			var q: Array[int] = [seed_tid]
+			var min_cm := float(data.get_conduit(str(seed_hit["cid"])).get("cap_mult", 1.0))
+			var seed_sep := bool(data.get_conduit(str(seed_hit["cid"])).get("separated", false))
+			while not q.is_empty():
+				var cur: int = q.pop_front()
+				var dist: int = int(comp_tiles[cur])
+				if dist >= max_steps:
+					continue
+				for nb in CubeSphereMapScript.neighbors_4(cur):
+					if comp_tiles.has(nb):
+						continue
+					var nhit := _find_intact_network_conduit_at(nt, nb, cids)
+					if nhit.is_empty():
+						continue
+					var ndir := str((nhit["cell"] as Dictionary).get("dir", "auto"))
+					if comp_explicit_dir in ["input", "output"] and ndir in ["input", "output"] and ndir != comp_explicit_dir:
+						continue
+					if comp_explicit_dir == "auto" and ndir in ["input", "output"]:
+						comp_explicit_dir = ndir
+					comp_tiles[nb] = dist + 1
+					visited_all[nb] = true
+					min_cm = minf(min_cm, float(data.get_conduit(str(nhit["cid"])).get("cap_mult", 1.0)))
+					q.append(nb)
 
-	# 3. 通信网延迟与无线发射/接收链路判定
-	_recompute_comm_status(p_buildings, road_layer)
+			# 计算该走廊实际方向（优先显式 dir，否则由接触的单向建筑推断）
+			var touched_bids: Array[int] = []
+			var touched_map: Dictionary = {}
+			var saw_in := false
+			var saw_out := false
+			for bid in p_buildings:
+				if int(bid) == hid:
+					continue
+				var b: Dictionary = p_buildings[bid]
+				var touches := _get_touching_tiles(comp_tiles, b)
+				if touches.is_empty():
+					continue
+				touched_bids.append(int(bid))
+				touched_map[int(bid)] = touches
+				var bdir := _building_interface_direction(b, nt)
+				if bdir == "input":
+					saw_in = true
+				elif bdir == "output":
+					saw_out = true
+
+			var resolved_dir := comp_explicit_dir
+			if resolved_dir == "auto":
+				if saw_in and not saw_out:
+					resolved_dir = "input"
+				elif saw_out and not saw_in:
+					resolved_dir = "output"
+				else:
+					resolved_dir = "undecided"
+
+			# 构建可用格集（分离型网络排除阻路残骸格用于 Menger 物理截面宽计算）
+			var live_tiles: Dictionary = comp_tiles
+			if seed_sep and not wrecked_tiles.is_empty():
+				live_tiles = {}
+				for t_k in comp_tiles:
+					if not wrecked_tiles.has(int(t_k)):
+						live_tiles[int(t_k)] = true
+
+			var hub_perim_in_comp: Array[int] = []
+			var seen_hp: Dictionary = {}
+			for ht in hub_perim:
+				if live_tiles.has(ht) and not seen_hp.has(ht):
+					seen_hp[ht] = true
+					hub_perim_in_comp.append(ht)
+
+			var tile_arr: Array[int] = []
+			for tk in comp_tiles:
+				tile_arr.append(int(tk))
+			corridors.append({
+				"dir": resolved_dir,
+				"tiles": tile_arr,
+				"buildings": touched_bids,
+			})
+
+			for bid in touched_bids:
+				var b_touches: Array = touched_map[bid]
+				var b_live: Array[int] = []
+				var seen_bp: Dictionary = {}
+				for bt in b_touches:
+					if live_tiles.has(int(bt)) and not seen_bp.has(int(bt)):
+						seen_bp[int(bt)] = true
+						b_live.append(int(bt))
+				var phys_w := _compute_corridor_physical_width(hub_perim_in_comp, b_live, live_tiles, comp_tiles, wrecked_tiles.is_empty(), 6)
+				var cap := float(hs["interface_cap"]) * float(phys_w) * min_cm
+				_add_building_link(bid, nt, hid, -1, phys_w, cap, min_cm, resolved_dir, b_touches.size())
+				if not (bid in (hs["connected_buildings"] as Array)):
+					(hs["connected_buildings"] as Array).append(bid)
+
+		hs["corridors"] = corridors
+
+	# 3. 严格方案 A：通信网上下行物理隔离、延迟与无线桥接判定
+	_recompute_comm_status(p_buildings)
 
 
-func _add_building_link(p_bid: int, p_net_type: String, p_hub_id: int, p_line_id: int, p_cap: float) -> void:
+func _add_building_link(p_bid: int, p_net_type: String, p_hub_id: int, p_line_id: int,
+		p_phys_w: int, p_cap: float, p_cap_mult: float = 1.0, p_dir: String = "undecided", p_iface_cnt: int = 1) -> void:
 	if not building_links.has(p_bid):
 		building_links[p_bid] = {}
 	var bl: Dictionary = building_links[p_bid]
 	if not bl.has(p_net_type):
-		bl[p_net_type] = {"hub_id": p_hub_id, "interfaces": 0, "cap": 0.0, "line_ids": []}
+		bl[p_net_type] = {
+			"hub_id": p_hub_id,
+			"interfaces": 0,
+			"physical_width": 0,
+			"cap": 0.0,
+			"cap_mult": p_cap_mult,
+			"dirs": [],
+			"has_input": false,
+			"has_output": false,
+			"line_ids": [],
+		}
 	var entry: Dictionary = bl[p_net_type]
-	entry["interfaces"] = int(entry["interfaces"]) + 1
+	entry["interfaces"] = maxi(int(entry["interfaces"]), p_iface_cnt)
+	entry["physical_width"] = maxi(int(entry["physical_width"]), p_phys_w)
 	entry["cap"] = maxf(float(entry["cap"]), p_cap)
+	entry["cap_mult"] = maxf(float(entry["cap_mult"]), p_cap_mult)
+	if not (p_dir in (entry["dirs"] as Array)):
+		(entry["dirs"] as Array).append(p_dir)
+	if p_dir == "input":
+		entry["has_input"] = true
+	elif p_dir == "output":
+		entry["has_output"] = true
 	if p_line_id >= 0 and not (p_line_id in (entry["line_ids"] as Array)):
 		(entry["line_ids"] as Array).append(p_line_id)
 
 
-func _recompute_comm_status(p_buildings: Dictionary, _road_layer: Dictionary) -> void:
+## Menger 定理节点分裂单位容量最大流：精确计算枢纽外圈到建筑外圈之间的最狭隘物理横截面宽度（格数，上限 p_cap_flow）。
+func _compute_corridor_physical_width(p_src_tiles: Array[int], p_dst_tiles: Array[int],
+		p_allowed_tiles: Dictionary, p_dist_map: Dictionary = {}, p_no_wrecks: bool = true, p_cap_flow: int = 6) -> int:
+	if p_src_tiles.is_empty() or p_dst_tiles.is_empty():
+		return 0
+	var max_possible := mini(p_cap_flow, mini(p_src_tiles.size(), p_dst_tiles.size()))
+	if max_possible <= 0:
+		return 0
+	# O(1) 快路径：无残骸阻断且已在同连通分量内，单口接触必然精确为 1
+	if max_possible == 1 and p_no_wrecks:
+		return 1
+
+	var dst_set: Dictionary = {}
+	var min_target_dist := 999999
+	for dt in p_dst_tiles:
+		dst_set[dt] = true
+		if p_dist_map.has(dt):
+			min_target_dist = mini(min_target_dist, int(p_dist_map[dt]))
+	var dist_cutoff := min_target_dist + 24 if min_target_dist < 999999 else 999999
+
+	if max_possible == 1:
+		var q1: Array[int] = [p_src_tiles[0]]
+		var vis1: Dictionary = {p_src_tiles[0]: true}
+		var steps1 := 0
+		while not q1.is_empty() and steps1 < 800:
+			steps1 += 1
+			var cur1: int = q1.pop_front()
+			if dst_set.has(cur1):
+				return 1
+			for nb1 in CubeSphereMapScript.neighbors_4(cur1):
+				if not vis1.has(nb1) and p_allowed_tiles.has(nb1) and int(p_dist_map.get(nb1, 0)) <= dist_cutoff:
+					vis1[nb1] = true
+					q1.append(nb1)
+		return 0
+
+	# 节点分裂图（node_in = t * 2, node_out = t * 2 + 1；SOURCE = -1, SINK = -2）
+	const SRC := -1
+	const SNK := -2
+	var used_tile: Dictionary = {}
+	var rev_edges: Dictionary = {}
+	var src_used: Dictionary = {}
+	var snk_used: Dictionary = {}
+	var flow := 0
+
+	for _iter in max_possible:
+		var parent: Dictionary = {}
+		var q: Array[int] = []
+		for st in p_src_tiles:
+			if not src_used.has(st):
+				var nin := st * 2
+				if not parent.has(nin):
+					parent[nin] = SRC
+					q.append(nin)
+		var found := false
+		var expanded := 0
+		while not q.is_empty() and expanded < 800:
+			expanded += 1
+			var u: int = q.pop_front()
+			if u == SNK:
+				found = true
+				break
+			var is_out := (u & 1) == 1
+			var tid := u >> 1
+			if not is_out:
+				if not used_tile.has(tid):
+					var nout := tid * 2 + 1
+					if not parent.has(nout):
+						parent[nout] = u
+						q.append(nout)
+				for prev_out in rev_edges.get(u, []):
+					if not parent.has(prev_out):
+						parent[prev_out] = u
+						q.append(prev_out)
+			else:
+				if dst_set.has(tid) and not snk_used.has(tid):
+					parent[SNK] = u
+					found = true
+					break
+				for nb in CubeSphereMapScript.neighbors_4(tid):
+					if p_allowed_tiles.has(nb) and int(p_dist_map.get(nb, 0)) <= dist_cutoff:
+						var nb_in := nb * 2
+						if not parent.has(nb_in):
+							parent[nb_in] = u
+							q.append(nb_in)
+				if used_tile.has(tid):
+					var nin_back := tid * 2
+					if not parent.has(nin_back):
+						parent[nin_back] = u
+						q.append(nin_back)
+		if not found:
+			break
+		var cur := SNK
+		while cur != SRC:
+			var p: int = int(parent[cur])
+			if cur == SNK:
+				snk_used[p >> 1] = true
+			elif p == SRC:
+				src_used[cur >> 1] = true
+			elif (p >> 1) == (cur >> 1):
+				if (p & 1) == 0 and (cur & 1) == 1:
+					used_tile[p >> 1] = true
+				else:
+					used_tile.erase(p >> 1)
+			else:
+				if (p & 1) == 1 and (cur & 1) == 0:
+					if not rev_edges.has(cur):
+						rev_edges[cur] = []
+					(rev_edges[cur] as Array).append(p)
+				else:
+					if rev_edges.has(p):
+						(rev_edges[p] as Array).erase(cur)
+			cur = p
+		flow += 1
+	return flow
+
+
+func _recompute_comm_status(p_buildings: Dictionary) -> void:
 	var cc_id := -1
 	for bid in p_buildings:
 		if str(p_buildings[bid]["type"]) == "command_center":
 			cc_id = int(bid)
 			break
 
-	var cc_tid := int(p_buildings[cc_id]["center_tid"]) if cc_id >= 0 else 0
-	var cc_block := CubeSphereMapScript.block_id_of_tid(cc_tid) if cc_id >= 0 else -1
+	var cc_b: Dictionary = p_buildings.get(cc_id, {})
+	var cc_tid := int(cc_b.get("center_tid", 0)) if cc_id >= 0 else 0
 
-	# 1. 构建通信中心连通图（通过交换器 + 无线发射→接收桥接），精准判定哪些通信中心直通首都指挥中心！
+	# 1. 构建通信中心连通图（通信交换器 + 无线发射→接收桥接）
 	var comm_hub_ids: Array[int] = []
 	for hid in hub_states:
 		if str(hub_states[hid]["net_type"]) == "comm" and p_buildings.has(hid):
@@ -622,57 +1338,26 @@ func _recompute_comm_status(p_buildings: Dictionary, _road_layer: Dictionary) ->
 			(adj[ha] as Array).append(hb_i)
 			(adj[hb_i] as Array).append(ha)
 
-	# 找直连指挥中心的初始通信中心集合
-	var cc_reachable_hubs: Dictionary = {}
+	# 分别追踪直通指挥中心的「上行可达通信中心」与「下行可达通信中心」（方案 A 严格上下行物理隔离！）
+	var cc_uplink_hubs: Dictionary = {}
+	var cc_downlink_hubs: Dictionary = {}
 	var wireless_hubs: Dictionary = {}
-	var q: Array[int] = []
-	if cc_id >= 0:
-		var cc_bl: Dictionary = building_links.get(cc_id, {})
-		if cc_bl.has("comm"):
-			var root_h := int(cc_bl["comm"]["hub_id"])
-			if adj.has(root_h):
-				cc_reachable_hubs[root_h] = true
-				q.append(root_h)
-		# 若有通信中心直接与指挥中心相邻亦视为根通信中心
-		for hid in comm_hub_ids:
-			var conn_list: Array = hub_states[hid].get("connected_buildings", [])
-			if cc_id in conn_list and not cc_reachable_hubs.has(hid):
-				cc_reachable_hubs[hid] = true
-				q.append(hid)
 
-	# 无线桥接传播：已连通首都的通信中心若挂有正常运行的 wireless_tx，则可桥接所有挂有正常 wireless_rx 的远方通信中心
-	var changed := true
-	while changed:
-		changed = false
-		while not q.is_empty():
-			var cur: int = q.pop_front()
-			for nb in adj.get(cur, []):
-				if not cc_reachable_hubs.has(nb):
-					cc_reachable_hubs[nb] = true
-					q.append(nb)
-					changed = true
-		var has_cc_tx := false
-		for bid in p_buildings:
-			var b: Dictionary = p_buildings[bid]
-			if str(b["type"]) == "wireless_tx" and not bool(b.get("damaged", false)) and bool(b.get("enabled", true)) and not bool(b.get("under_construction", false)):
-				if float(b.get("efficiency", 0.0)) > 0.2:
-					var bl: Dictionary = building_links.get(int(bid), {})
-					if bl.has("comm") and cc_reachable_hubs.has(int(bl["comm"]["hub_id"])):
-						has_cc_tx = true
-						break
-		if has_cc_tx:
-			for bid in p_buildings:
-				var b: Dictionary = p_buildings[bid]
-				if str(b["type"]) == "wireless_rx" and not bool(b.get("damaged", false)) and bool(b.get("enabled", true)) and not bool(b.get("under_construction", false)):
-					if float(b.get("efficiency", 0.0)) > 0.2:
-						var bl: Dictionary = building_links.get(int(bid), {})
-						if bl.has("comm"):
-							var rhid := int(bl["comm"]["hub_id"])
-							if adj.has(rhid) and not cc_reachable_hubs.has(rhid):
-								cc_reachable_hubs[rhid] = true
-								wireless_hubs[rhid] = true
-								q.append(rhid)
-								changed = true
+	if cc_id >= 0:
+		for hid in comm_hub_ids:
+			var hs_c: Dictionary = hub_states[hid]
+			for corr_v in hs_c.get("corridors", []):
+				var corr: Dictionary = corr_v
+				if cc_id in (corr.get("buildings", []) as Array):
+					var cdir := str(corr.get("dir", "undecided"))
+					if cdir == "input":
+						cc_uplink_hubs[hid] = true
+					elif cdir == "output":
+						cc_downlink_hubs[hid] = true
+
+	# 通过交换器 + 无线发射/接收传播上行与下行连通性
+	_propagate_comm_hubs(cc_uplink_hubs, wireless_hubs, adj, p_buildings, true)
+	_propagate_comm_hubs(cc_downlink_hubs, wireless_hubs, adj, p_buildings, false)
 
 	# 2. 为所有通信中心分配局域通信自治群 ID（即使与首都断网，同群内网络中心与监测站仍可互通自动化信号！）
 	var local_group_of_hub: Dictionary = {}
@@ -690,66 +1375,171 @@ func _recompute_comm_status(p_buildings: Dictionary, _road_layer: Dictionary) ->
 					gq.append(nb)
 		next_grp += 1
 
+	# 预先缓存各通信中心按中心优先度排序后的接入建筑清单
+	var hub_rank_cache: Dictionary = {}
+	for hid in comm_hub_ids:
+		var hs_r: Dictionary = hub_states[hid]
+		var clist: Array = (hs_r.get("connected_buildings", []) as Array).duplicate()
+		clist.sort_custom(func(a, b):
+			var def_a := int((p_buildings.get(a, {}) as Dictionary).get("priority", 3))
+			var def_b := int((p_buildings.get(b, {}) as Dictionary).get("priority", 3))
+			var pa := get_hub_building_priority(hid, int(a), def_a)
+			var pb := get_hub_building_priority(hid, int(b), def_b)
+			if pa != pb:
+				return pa < pb
+			return int(a) < int(b)
+		)
+		hub_rank_cache[hid] = clist
+
 	var cable_layer: Dictionary = conduit_cells.get("comm_cable", {})
 	disconnected_building_count = 0
 	for bid in p_buildings:
 		var b: Dictionary = p_buildings[bid]
 		var prev_lost := float((comm_status.get(int(bid), {}) as Dictionary).get("comm_lost_hours", 0.0))
 		if int(bid) == cc_id:
-			comm_status[int(bid)] = {"connected": true, "delay_min": 0, "wireless": false, "hub_id": -1, "local_comm_group_id": 0, "comm_lost_hours": 0.0}
-			continue
-		var bl: Dictionary = building_links.get(int(bid), {})
-		var b_block := CubeSphereMapScript.block_id_of_tid(int(b["center_tid"]))
-		var in_capital_block := (b_block == cc_block and cc_block >= 0)
-		if not bl.has("comm"):
-			if in_capital_block:
-				# 首都同块建筑自带近距本地直达（仍鼓励接入通信网降低延迟/自动化）
-				var dist_m := CubeSphereMapScript.tile_distance_meters(cc_tid, int(b["center_tid"]))
-				comm_status[int(bid)] = {"connected": true, "delay_min": maxi(1, int(roundf(dist_m / 80.0))), "wireless": false, "hub_id": -1, "local_comm_group_id": 0, "comm_lost_hours": 0.0, "capital_local": true}
-			else:
-				disconnected_building_count += 1
-				comm_status[int(bid)] = {"connected": false, "delay_min": -1, "wireless": false, "hub_id": -1, "local_comm_group_id": -1, "comm_lost_hours": prev_lost}
+			comm_status[int(bid)] = {
+				"connected": true, "can_read": true, "can_control": true,
+				"delay_min": 0, "wireless": false, "hub_id": -1,
+				"local_comm_group_id": 0, "comm_lost_hours": 0.0,
+			}
 			continue
 
-		var hid := int(bl["comm"]["hub_id"])
+		# 自身为通信中心时，其读写/控制权限直接取决于是否经上行/下行连回指挥中心
+		if int(bid) in comm_hub_ids:
+			var can_r := cc_uplink_hubs.has(int(bid))
+			var can_c := cc_downlink_hubs.has(int(bid))
+			var conn := can_r or can_c
+			if not conn:
+				disconnected_building_count += 1
+			var via_w := wireless_hubs.has(int(bid))
+			var via_cb := bool(hub_states[int(bid)].get("electric", false)) or _building_touches_layer(b, cable_layer)
+			var dmin := -1
+			if conn:
+				dmin = 0 if (via_w or via_cb) else maxi(1, int(roundf(CubeSphereMapScript.tile_distance_meters(cc_tid, int(b["center_tid"])) / 83.0)))
+			comm_status[int(bid)] = {
+				"connected": conn, "can_read": can_r, "can_control": can_c,
+				"delay_min": dmin, "wireless": via_w, "hub_id": int(bid),
+				"local_comm_group_id": int(local_group_of_hub.get(int(bid), -1)),
+				"comm_lost_hours": 0.0 if conn else prev_lost,
+			}
+			continue
+
+		# 与指挥中心物理紧贴的建筑具备直接近距双向通信
+		if not cc_b.is_empty() and _buildings_touch_directly(cc_b, b):
+			comm_status[int(bid)] = {
+				"connected": true, "can_read": true, "can_control": true,
+				"delay_min": 0, "wireless": false, "hub_id": -1,
+				"local_comm_group_id": 0, "comm_lost_hours": 0.0,
+			}
+			continue
+
+		var bl: Dictionary = building_links.get(int(bid), {})
+		if not bl.has("comm"):
+			disconnected_building_count += 1
+			comm_status[int(bid)] = {
+				"connected": false, "can_read": false, "can_control": false,
+				"delay_min": -1, "wireless": false, "hub_id": -1,
+				"local_comm_group_id": -1, "comm_lost_hours": prev_lost,
+			}
+			continue
+
+		var c_link: Dictionary = bl["comm"]
+		var hid := int(c_link["hub_id"])
 		var hs: Dictionary = hub_states.get(hid, {})
 		var grp_id := int(local_group_of_hub.get(hid, -1))
 		var cap_buildings := int(roundf(float(hs.get("interface_cap", 24.0))))
-		var conn_list: Array = (hs.get("connected_buildings", []) as Array).duplicate()
-		conn_list.sort_custom(func(a, b):
-			var pa := int((p_buildings.get(a, {}) as Dictionary).get("priority", 3))
-			var pb := int((p_buildings.get(b, {}) as Dictionary).get("priority", 3))
-			if pa != pb:
-				return pa < pb
-			return int(a) < int(b)
-		)
-		var idx := conn_list.find(int(bid))
+		var ranked: Array = hub_rank_cache.get(hid, [])
+		var idx := ranked.find(int(bid))
 		if idx >= cap_buildings:
 			disconnected_building_count += 1
-			comm_status[int(bid)] = {"connected": false, "delay_min": -1, "wireless": false, "hub_id": hid, "local_comm_group_id": grp_id, "over_cap": true, "comm_lost_hours": prev_lost}
+			comm_status[int(bid)] = {
+				"connected": false, "can_read": false, "can_control": false,
+				"delay_min": -1, "wireless": false, "hub_id": hid,
+				"local_comm_group_id": grp_id, "over_cap": true, "comm_lost_hours": prev_lost,
+			}
 			continue
 
-		if not cc_reachable_hubs.has(hid):
-			# 断网失联铁律：该区域通信网已与首都断开！但保留 local_comm_group_id 供当地自动化自救！
+		# 方案 A 严格上下行校验：上行线 (input) 决定只读回传 can_read，下行线 (output) 决定远程操控 can_control！
+		var has_up := bool(c_link.get("has_input", false))
+		var has_dn := bool(c_link.get("has_output", false))
+		var can_read := has_up and cc_uplink_hubs.has(hid)
+		var can_control := has_dn and cc_downlink_hubs.has(hid)
+		var is_conn := can_read or can_control
+		if not is_conn:
 			disconnected_building_count += 1
-			comm_status[int(bid)] = {"connected": false, "delay_min": -1, "wireless": false, "hub_id": hid, "local_comm_group_id": grp_id, "comm_lost_hours": prev_lost}
+			comm_status[int(bid)] = {
+				"connected": false, "can_read": false, "can_control": false,
+				"delay_min": -1, "wireless": false, "hub_id": hid,
+				"local_comm_group_id": grp_id, "comm_lost_hours": prev_lost,
+			}
 			continue
 
 		var via_wireless := wireless_hubs.has(hid)
 		var via_cable := bool(hs.get("electric", false)) or _building_touches_layer(b, cable_layer)
 		var delay_min := 0
 		if not via_wireless and not via_cable:
-			# 前期人力信使（5 km/h ≈ 83 m/min）按真实米级距离呈现“xxx 分钟前”延迟
 			var dist_m := CubeSphereMapScript.tile_distance_meters(cc_tid, int(b["center_tid"]))
 			delay_min = maxi(1, int(roundf(dist_m / 83.0)))
 		comm_status[int(bid)] = {
 			"connected": true,
+			"can_read": can_read,
+			"can_control": can_control,
 			"delay_min": delay_min,
 			"wireless": via_wireless,
 			"hub_id": hid,
 			"local_comm_group_id": grp_id,
 			"comm_lost_hours": 0.0,
 		}
+
+
+func _propagate_comm_hubs(p_reach: Dictionary, p_wireless: Dictionary, p_adj: Dictionary, p_buildings: Dictionary, _p_is_uplink: bool) -> void:
+	var q: Array[int] = []
+	for hid in p_reach:
+		q.append(int(hid))
+	var changed := true
+	while changed:
+		changed = false
+		while not q.is_empty():
+			var cur: int = q.pop_front()
+			for nb in p_adj.get(cur, []):
+				if not p_reach.has(nb):
+					p_reach[nb] = true
+					q.append(nb)
+					changed = true
+		var has_cc_tx := false
+		for bid in p_buildings:
+			var b: Dictionary = p_buildings[bid]
+			if str(b["type"]) == "wireless_tx" and not bool(b.get("damaged", false)) and bool(b.get("enabled", true)) and not bool(b.get("under_construction", false)):
+				if float(b.get("efficiency", 0.0)) > 0.2:
+					var bl: Dictionary = building_links.get(int(bid), {})
+					if bl.has("comm") and p_reach.has(int(bl["comm"]["hub_id"])):
+						has_cc_tx = true
+						break
+		if has_cc_tx:
+			for bid in p_buildings:
+				var b: Dictionary = p_buildings[bid]
+				if str(b["type"]) == "wireless_rx" and not bool(b.get("damaged", false)) and bool(b.get("enabled", true)) and not bool(b.get("under_construction", false)):
+					if float(b.get("efficiency", 0.0)) > 0.2:
+						var bl: Dictionary = building_links.get(int(bid), {})
+						if bl.has("comm"):
+							var rhid := int(bl["comm"]["hub_id"])
+							if p_adj.has(rhid) and not p_reach.has(rhid):
+								p_reach[rhid] = true
+								p_wireless[rhid] = true
+								q.append(rhid)
+								changed = true
+
+
+static func _buildings_touch_directly(p_a: Dictionary, p_b: Dictionary) -> bool:
+	if int(p_a["face"]) != int(p_b["face"]):
+		return false
+	var au0 := int(p_a["u"]); var au1 := au0 + int(p_a["size"])
+	var av0 := int(p_a["v"]); var av1 := av0 + int(p_a["size"])
+	var bu0 := int(p_b["u"]); var bu1 := bu0 + int(p_b["size"])
+	var bv0 := int(p_b["v"]); var bv1 := bv0 + int(p_b["size"])
+	var touch_u := (au1 == bu0 or bu1 == au0) and (av0 < bv1 and bv0 < av1)
+	var touch_v := (av1 == bv0 or bv1 == av0) and (au0 < bu1 and bu0 < au1)
+	return touch_u or touch_v
 
 
 func is_building_connected(p_bid: int, p_net_type: String) -> bool:
@@ -1181,7 +1971,8 @@ func step(p_dt_days: float, p_buildings: Dictionary, p_cc_supply_cfg: Dictionary
 				break
 			var next_tid := int(path[next_idx])
 			if wrecked_tiles.has(next_tid) and str(u["kind"]) != "repair":
-				var detour := _find_road_path(cur_tid, int(path[-1]), wrecked_tiles, 48)
+				var detour_cids := _conduits_supporting_network(str(u.get("net_type", "material")))
+				var detour := _find_road_path(cur_tid, int(path[-1]), wrecked_tiles, 48, detour_cids)
 				if detour.size() >= 2:
 					u["path"] = detour
 					u["path_idx"] = 1
@@ -1274,7 +2065,7 @@ func _step_hubs_and_exchangers(p_buildings: Dictionary) -> void:
 			var b: Dictionary = p_buildings[bid]
 			if bool(b.get("damaged", false)) or not bool(b.get("enabled", true)) or bool(b.get("under_construction", false)):
 				continue
-			if int(b.get("priority", 3)) >= int(hs.get("shed_priority_gte", 99)):
+			if get_hub_building_priority(hid, int(bid), int(b.get("priority", 3))) >= int(hs.get("shed_priority_gte", 99)):
 				continue
 			var def := data.get_building(str(b["type"]))
 			var eff := float(b.get("efficiency", 1.0))
@@ -1377,7 +2168,10 @@ func _dispatch_hub_units(p_buildings: Dictionary, p_wrecked_tiles: Dictionary) -
 				if unsafe and bool(hs["safe_auto_repair"]):
 					paused_repair_count += 1
 				else:
-					var rpath := _build_tile_path(start_tid, target_tid, int(hs["radius"]) + 8)
+					var pref_cid := data.get_conduit_for_network(nt)
+					var r_start := _snap_tid_outside_building(start_tid, target_tid, p_buildings, pref_cid)
+					var r_goal := _snap_tid_outside_building(target_tid, r_start, p_buildings, pref_cid)
+					var rpath := _build_tile_path(r_start, r_goal, int(hs["radius"]) + 8) if (r_start >= 0 and r_goal >= 0) else ([] as Array[int])
 					if rpath.size() >= 2:
 						moving_units.append({
 							"id": _next_unit_id,
@@ -1388,7 +2182,7 @@ func _dispatch_hub_units(p_buildings: Dictionary, p_wrecked_tiles: Dictionary) -
 							"path": rpath,
 							"path_idx": 0,
 							"progress": 0.0,
-							"current_tid": start_tid,
+							"current_tid": int(rpath[0]),
 							"speed": unit_spd,
 							"dmg_min": unit_dmg_min,
 							"dmg_max": unit_dmg_max,
@@ -1409,7 +2203,8 @@ func _dispatch_hub_units(p_buildings: Dictionary, p_wrecked_tiles: Dictionary) -
 			if active_trans < mini(int(hs["max_units"]), maxi(1, conns.size())) and not conns.is_empty():
 				var pick_bid := int(conns[(_next_unit_id + hid) % conns.size()])
 				if p_buildings.has(pick_bid) and not bool(p_buildings[pick_bid].get("damaged", false)):
-					var path := _find_road_path_buildings(hb, p_buildings[pick_bid], p_wrecked_tiles, int(hs["radius"]) + 10)
+					var net_cids := _conduits_supporting_network(nt)
+					var path := _find_road_path_buildings(hb, p_buildings[pick_bid], p_wrecked_tiles, int(hs["radius"]) + 10, net_cids)
 					if path.size() >= 2:
 						var lid := find_line_at_tile(path[0])
 						if lid >= 0 and bool(lines[lid]["disabled"]):
@@ -1466,11 +2261,12 @@ func _dispatch_cc_supply(p_buildings: Dictionary, p_cfg: Dictionary) -> void:
 	if best_bid < 0:
 		return
 	var dest_tid := int(p_buildings[best_bid]["center_tid"])
-	var road_layer: Dictionary = conduit_cells.get("road", {})
-	var path := _build_tile_path(cc_tid, dest_tid, 40)
+	var cc_start := _snap_tid_outside_building(cc_tid, dest_tid, p_buildings, "mat_path")
+	var cc_goal := _snap_tid_outside_building(dest_tid, cc_start, p_buildings, "mat_path")
+	var path := _build_tile_path(cc_start, cc_goal, 40) if (cc_start >= 0 and cc_goal >= 0) else ([] as Array[int])
 	if path.size() < 2:
 		return
-	var on_road := road_layer.has(path[1])
+	var on_road := has_any_conduit_at_tile(path[1])
 	# 有路移速明显快于无路地形；带指挥中心级高防护；人数越多搬运越多
 	moving_units.append({
 		"id": _next_unit_id,
@@ -1481,7 +2277,7 @@ func _dispatch_cc_supply(p_buildings: Dictionary, p_cfg: Dictionary) -> void:
 		"path": path,
 		"path_idx": 0,
 		"progress": 0.0,
-		"current_tid": cc_tid,
+		"current_tid": int(path[0]),
 		"speed": (11.0 if on_road else 5.5) + float(cc_lvl - 1) * 3.0,
 		"dmg_min": -65.0 - float(cc_lvl - 1) * 18.0,
 		"dmg_max": 110.0 + float(cc_lvl - 1) * 20.0,
@@ -1500,9 +2296,10 @@ func manual_dispatch_repair(p_hub_id: int, p_target_bid: int, p_buildings: Dicti
 	if not hub_states.has(p_hub_id) or not p_buildings.has(p_hub_id) or not p_buildings.has(p_target_bid):
 		return {"ok": false, "reason": "无效的网络中心或目标建筑"}
 	var hs: Dictionary = hub_states[p_hub_id]
-	var start_tid := int(p_buildings[p_hub_id]["center_tid"])
-	var dest_tid := int(p_buildings[p_target_bid]["center_tid"])
-	var path := _build_tile_path(start_tid, dest_tid, int(hs["radius"]) + 14)
+	var pref_cid := data.get_conduit_for_network(str(hs["net_type"]))
+	var start_tid := _snap_tid_outside_building(int(p_buildings[p_hub_id]["center_tid"]), int(p_buildings[p_target_bid]["center_tid"]), p_buildings, pref_cid)
+	var dest_tid := _snap_tid_outside_building(int(p_buildings[p_target_bid]["center_tid"]), start_tid, p_buildings, pref_cid)
+	var path := _build_tile_path(start_tid, dest_tid, int(hs["radius"]) + 14) if (start_tid >= 0 and dest_tid >= 0) else ([] as Array[int])
 	if path.size() < 2:
 		return {"ok": false, "reason": "无法规划维修路径"}
 	var lvl := int(hs["level"])
@@ -1515,7 +2312,7 @@ func manual_dispatch_repair(p_hub_id: int, p_target_bid: int, p_buildings: Dicti
 		"path": path,
 		"path_idx": 0,
 		"progress": 0.0,
-		"current_tid": start_tid,
+		"current_tid": int(path[0]),
 		"speed": 10.0 + float(lvl - 1) * 6.0,
 		"dmg_min": -26.0 - float(lvl - 1) * 18.0,
 		"dmg_max": 56.0 + float(lvl - 1) * 20.0,
@@ -1582,12 +2379,12 @@ func _find_repair_target_for_hub(p_hub_id: int, p_hs: Dictionary, p_buildings: D
 		if p_buildings.has(bid) and bool(p_buildings[bid].get("damaged", false)):
 			return {"tid": int(p_buildings[bid]["center_tid"]), "bid": int(bid), "cid": ""}
 	# 3. 修复所属一体管网受损格
-	var cid := data.get_conduit_for_network(str(p_hs["net_type"]))
-	var layer: Dictionary = conduit_cells.get(cid, {})
-	for tid in layer:
-		if bool(layer[tid]["damaged"]):
-			if CubeSphereMapScript.tile_distance_approx(htid, int(tid)) <= radius:
-				return {"tid": int(tid), "bid": -1, "cid": cid}
+	for cid in _conduits_supporting_network(str(p_hs["net_type"])):
+		var layer: Dictionary = conduit_cells.get(cid, {})
+		for tid in layer:
+			if bool(layer[tid]["damaged"]):
+				if CubeSphereMapScript.tile_distance_approx(htid, int(tid)) <= radius:
+					return {"tid": int(tid), "bid": -1, "cid": cid}
 	return {}
 
 
@@ -1611,51 +2408,23 @@ func _count_hub_units(p_hub_id: int, p_kind: String) -> int:
 
 
 func _conduits_supporting_network(p_net_type: String) -> Array[String]:
-	var out: Array[String] = []
-	for cid in data.conduit_order:
-		var shared: Array = data.get_conduit(cid).get("shared_networks", [])
-		if p_net_type in shared:
-			out.append(cid)
-	return out
+	return data.get_conduits_for_network(p_net_type)
 
 
-func _bfs_conduit_tiles(p_hub_b: Dictionary, p_cids: Array[String], p_max_steps: int) -> Dictionary:
-	var visited: Dictionary = {}
-	var q: Array = []
-	for tid in _building_perimeter_tiles(p_hub_b):
-		if _tile_has_intact_conduit(tid, p_cids):
-			visited[tid] = 0
-			q.append(tid)
-	while not q.is_empty():
-		var cur: int = q.pop_front()
-		var dist: int = int(visited[cur])
-		if dist >= p_max_steps:
-			continue
-		for nb in CubeSphereMapScript.neighbors_4(cur):
-			if not visited.has(nb) and _tile_has_intact_conduit(nb, p_cids):
-				visited[nb] = dist + 1
-				q.append(nb)
-	return visited
+func _find_intact_network_conduit_at(p_net_type: String, p_tid: int, p_cids: Array[String]) -> Dictionary:
+	for cid in p_cids:
+		var layer: Dictionary = conduit_cells.get(cid, {})
+		if layer.has(p_tid) and not bool(layer[p_tid]["damaged"]):
+			return {"cid": cid, "cell": layer[p_tid]}
+	return {}
 
 
-func _tile_has_intact_conduit(p_tid: int, p_cids: Array[String]) -> bool:
+func _tile_has_any_conduit_in(p_tid: int, p_cids: Array[String]) -> bool:
 	for cid in p_cids:
 		var layer: Dictionary = conduit_cells.get(cid, {})
 		if layer.has(p_tid) and not bool(layer[p_tid]["damaged"]):
 			return true
 	return false
-
-
-func _min_width_in_touches(p_touches: Array[int], p_cids: Array[String]) -> int:
-	var mw := 99
-	for tid in p_touches:
-		var best_w := 1
-		for cid in p_cids:
-			var layer: Dictionary = conduit_cells.get(cid, {})
-			if layer.has(tid):
-				best_w = maxi(best_w, int(layer[tid]["width"]))
-		mw = mini(mw, best_w)
-	return 1 if mw == 99 else mw
 
 
 func _building_perimeter_tiles(p_b: Dictionary) -> Array[int]:
@@ -1801,19 +2570,18 @@ func _build_tile_path(p_start_tid: int, p_goal_tid: int, p_max_steps: int) -> Ar
 	return rev
 
 
-func _find_road_path_buildings(p_src_b: Dictionary, p_dst_b: Dictionary, p_blocked: Dictionary, p_max_steps: int) -> Array[int]:
-	# 从源建筑外圈已铺设道路出发，沿道路 BFS 寻路至目标建筑外圈接口（自动绕过阻路残骸）
-	var road_layer: Dictionary = conduit_cells.get("road", {})
+func _find_road_path_buildings(p_src_b: Dictionary, p_dst_b: Dictionary, p_blocked: Dictionary, p_max_steps: int, p_cids: Array[String] = []) -> Array[int]:
+	var cids: Array[String] = p_cids if not p_cids.is_empty() else data.get_conduits_for_network("material")
 	var goal_set: Dictionary = {}
 	for gt in _building_perimeter_tiles(p_dst_b):
-		if road_layer.has(gt) and not p_blocked.has(gt):
+		if _tile_has_any_conduit_in(gt, cids) and not p_blocked.has(gt):
 			goal_set[gt] = true
 	if goal_set.is_empty():
 		return []
 	var parent: Dictionary = {}
 	var q: Array[int] = []
 	for st in _building_perimeter_tiles(p_src_b):
-		if road_layer.has(st) and not p_blocked.has(st) and not parent.has(st):
+		if _tile_has_any_conduit_in(st, cids) and not p_blocked.has(st) and not parent.has(st):
 			parent[st] = -1
 			q.append(st)
 	var steps := 0
@@ -1825,7 +2593,7 @@ func _find_road_path_buildings(p_src_b: Dictionary, p_dst_b: Dictionary, p_block
 			reached = cur
 			break
 		for nb in CubeSphereMapScript.neighbors_4(cur):
-			if parent.has(nb) or p_blocked.has(nb) or not road_layer.has(nb):
+			if parent.has(nb) or p_blocked.has(nb) or not _tile_has_any_conduit_in(nb, cids):
 				continue
 			parent[nb] = cur
 			q.append(nb)
@@ -1842,9 +2610,8 @@ func _find_road_path_buildings(p_src_b: Dictionary, p_dst_b: Dictionary, p_block
 	return rev
 
 
-func _find_road_path(p_start_tid: int, p_goal_tid: int, p_blocked: Dictionary, p_max_steps: int) -> Array[int]:
-	# BFS 寻路：仅沿已铺设道路通行，遇到阻路残骸自动绕过！
-	var road_layer: Dictionary = conduit_cells.get("road", {})
+func _find_road_path(p_start_tid: int, p_goal_tid: int, p_blocked: Dictionary, p_max_steps: int, p_cids: Array[String] = []) -> Array[int]:
+	var cids: Array[String] = p_cids if not p_cids.is_empty() else data.get_conduits_for_network("material")
 	var parent: Dictionary = {p_start_tid: -1}
 	var q: Array[int] = [p_start_tid]
 	var steps := 0
@@ -1861,7 +2628,7 @@ func _find_road_path(p_start_tid: int, p_goal_tid: int, p_blocked: Dictionary, p
 			if nb != p_goal_tid:
 				if p_blocked.has(nb):
 					continue
-				if not road_layer.has(nb):
+				if not _tile_has_any_conduit_in(nb, cids):
 					continue
 			parent[nb] = cur
 			q.append(nb)
@@ -1923,7 +2690,15 @@ func from_dict(p_data: Dictionary, p_buildings: Dictionary) -> void:
 	hub_states.clear()
 	var raw_h: Dictionary = p_data.get("hub_states", {})
 	for k in raw_h:
-		hub_states[int(str(k))] = (raw_h[k] as Dictionary).duplicate(true)
+		var hs_d: Dictionary = (raw_h[k] as Dictionary).duplicate(true)
+		var bp_clean: Dictionary = {}
+		var raw_bp: Dictionary = hs_d.get("building_priorities", {})
+		for bpk in raw_bp:
+			bp_clean[int(str(bpk))] = int(raw_bp[bpk])
+		hs_d["building_priorities"] = bp_clean
+		if not hs_d.has("corridors"):
+			hs_d["corridors"] = []
+		hub_states[int(str(k))] = hs_d
 	exchangers.clear()
 	var raw_e: Dictionary = p_data.get("exchangers", {})
 	for k in raw_e:

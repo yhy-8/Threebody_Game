@@ -167,14 +167,6 @@ func get_vault_capacity() -> int:
 	return cap
 
 
-func get_max_conduit_width() -> int:
-	var w := 1
-	for tid in unlocked_techs:
-		var td := data.get_tech(tid)
-		w = maxi(w, int(td.get("max_conduit_width", 1)))
-	return w
-
-
 func get_automation_stage() -> int:
 	var st := 0
 	for tid in unlocked_techs:
@@ -317,26 +309,46 @@ func found_civilization(p_tid: int) -> Dictionary:
 	var hp := _create_building("hub_people", c.x, c.y + 0, c.z + 12, false)
 	var hc := _create_building("hub_comm", c.x, c.y + 12, c.z + 12, false)
 
-	# 铺设开局共享 1m 基础道路（十字主街接通 5 座冷启动核心建筑的四面接口）
-	for du in range(-14, 24):
-		net.place_conduit_tile("road", CubeSphereMapScript.tile_id(c.x, c.y + du, c.z + 9), 1)
-		net.place_conduit_tile("road", CubeSphereMapScript.tile_id(c.x, c.y + du, c.z + 10), 1)
-		net.place_conduit_tile("road", CubeSphereMapScript.tile_id(c.x, c.y + du, c.z + 11), 1)
-	for dv in range(-8, 20):
-		net.place_conduit_tile("road", CubeSphereMapScript.tile_id(c.x, c.y + 9, c.z + dv), 1)
-		net.place_conduit_tile("road", CubeSphereMapScript.tile_id(c.x, c.y + 10, c.z + dv), 1)
-		net.place_conduit_tile("road", CubeSphereMapScript.tile_id(c.x, c.y + 11, c.z + dv), 1)
-	# 紧贴指挥中心南侧与居所南侧接口
-	for du in range(-8, 9):
-		net.place_conduit_tile("road", CubeSphereMapScript.tile_id(c.x, c.y + du, c.z + 8), 1)
-	for du in range(12, 22):
-		net.place_conduit_tile("road", CubeSphereMapScript.tile_id(c.x, c.y + du, c.z + 2), 1)
-	for dv in range(2, 10):
-		net.place_conduit_tile("road", CubeSphereMapScript.tile_id(c.x, c.y + 12, c.z + dv), 1)
+	# 铺设开局 1 级单网专属通道（不同网络同格叠放，同网输入/输出保持物理间隔零接触！）
+	# 1) 物质网 mat_path：输出线 (中心→CC/居所) 沿 v+8，输入线 (原料→中心) 沿 v+10（隔 v+9 零接触）
+	for du in range(-10, 21):
+		net.place_conduit_tile("mat_path", CubeSphereMapScript.tile_id(c.x, c.y + du, c.z + 8), "output", buildings)
+	for dv in range(9, 12):
+		net.place_conduit_tile("mat_path", CubeSphereMapScript.tile_id(c.x, c.y - 10, c.z + dv), "output", buildings)
+	for dv in range(2, 8):
+		net.place_conduit_tile("mat_path", CubeSphereMapScript.tile_id(c.x, c.y + 12, c.z + dv), "output", buildings)
+	for du in range(-6, 21):
+		net.place_conduit_tile("mat_path", CubeSphereMapScript.tile_id(c.x, c.y + du, c.z + 10), "input", buildings)
+	net.place_conduit_tile("mat_path", CubeSphereMapScript.tile_id(c.x, c.y - 6, c.z + 11), "input", buildings)
 
-	net.lay_line_between("material", int(hm["id"]), int(hm["center_tid"]), int(sh["center_tid"]), "road", buildings, 1)
-	net.lay_line_between("people", int(hp["id"]), int(sh["center_tid"]), int(hp["center_tid"]), "road", buildings, 1)
-	net.lay_line_between("comm", int(hc["id"]), int(cc["center_tid"]), int(hc["center_tid"]), "road", buildings, 1)
+	# 2) 送人网 ppl_path：输入线 (居所→送人中心) 沿 u+10，输出线 (送人中心→枢纽/东区) 沿南侧 v+20
+	for du in range(7, 11):
+		net.place_conduit_tile("ppl_path", CubeSphereMapScript.tile_id(c.x, c.y + du, c.z + 11), "input", buildings)
+	for dv in range(1, 11):
+		net.place_conduit_tile("ppl_path", CubeSphereMapScript.tile_id(c.x, c.y + 10, c.z + dv), "input", buildings)
+	net.place_conduit_tile("ppl_path", CubeSphereMapScript.tile_id(c.x, c.y + 11, c.z + 1), "input", buildings)
+	for du in range(-12, 23):
+		net.place_conduit_tile("ppl_path", CubeSphereMapScript.tile_id(c.x, c.y + du, c.z + 20), "output", buildings)
+	for dv in range(9, 20):
+		net.place_conduit_tile("ppl_path", CubeSphereMapScript.tile_id(c.x, c.y + 22, c.z + dv), "output", buildings)
+
+	# 3) 通信网 comm_path（严格方案 A 上下行隔离）：
+	#    上行线 input (建筑→通信中心→CC) 沿中轴 v+8 (u in [-8..+22])；
+	#    下行线 output (CC→通信中心→建筑) 沿南侧 v+20 + 西臂 u-13 + 北侧 v-9（上下行相距 ≥5 格，永不交叉且双双畅通向东延伸！）
+	for du in range(-8, 23):
+		net.place_conduit_tile("comm_path", CubeSphereMapScript.tile_id(c.x, c.y + du, c.z + 8), "input", buildings)
+	for dv in range(9, 12):
+		net.place_conduit_tile("comm_path", CubeSphereMapScript.tile_id(c.x, c.y - 6, c.z + dv), "input", buildings)
+		net.place_conduit_tile("comm_path", CubeSphereMapScript.tile_id(c.x, c.y + 2, c.z + dv), "input", buildings)
+	for dv in range(2, 12):
+		if dv != 8:
+			net.place_conduit_tile("comm_path", CubeSphereMapScript.tile_id(c.x, c.y + 14, c.z + dv), "input", buildings)
+
+	for du in range(-13, 23):
+		net.place_conduit_tile("comm_path", CubeSphereMapScript.tile_id(c.x, c.y + du, c.z + 20), "output", buildings)
+		net.place_conduit_tile("comm_path", CubeSphereMapScript.tile_id(c.x, c.y + du, c.z - 9), "output", buildings)
+	for dv in range(-8, 20):
+		net.place_conduit_tile("comm_path", CubeSphereMapScript.tile_id(c.x, c.y - 13, c.z + dv), "output", buildings)
 
 	awake_residents = 48
 	total_people_ever = awake_residents + cc_awake_commanders + cc_supply_assigned
@@ -440,8 +452,10 @@ func _create_building(p_type_id: String, p_face: int, p_u: int, p_v: int, p_unde
 func _check_comm_control(p_bid: int, p_bypass_comm: bool = false) -> Dictionary:
 	if p_bypass_comm or p_bid == cc_id:
 		return {"ok": true}
-	var cs: Dictionary = net.comm_status.get(p_bid, {"connected": false})
-	if not bool(cs.get("connected", false)):
+	var cs: Dictionary = net.comm_status.get(p_bid, {"connected": false, "can_read": false, "can_control": false})
+	if not bool(cs.get("can_control", false)):
+		if bool(cs.get("can_read", false)):
+			return {"ok": false, "reason": "仅接入通信上行线（只读）：可实时查看状态，远程操控需另接通信下行线"}
 		return {"ok": false, "reason": "通信中断：无法向失联区域下达指令（仅能依靠当地网络中心自动化预案运行）"}
 	return {"ok": true}
 
@@ -605,6 +619,21 @@ func install_building_buffer(p_bid: int, p_kind: String, p_bypass_comm: bool = f
 		b["tank_level"] = int(b["tank_level"]) + 1
 		b["tank_m3"] = float(b["tank_m3"]) + 20.0
 	return {"ok": true}
+
+
+func set_hub_building_priority(p_hub_id: int, p_bid: int, p_priority: int, p_bypass_comm: bool = false) -> Dictionary:
+	if not buildings.has(p_hub_id) or not buildings.has(p_bid):
+		return {"ok": false, "reason": "网络中心或目标建筑不存在"}
+	if int(p_bid) == cc_id:
+		return {"ok": false, "reason": "指挥中心锁定全局最高优先级 0"}
+	# 优先度由网络中心决定：只需该网络中心连有通信下行线，无需目标工厂具备下行线！
+	var cchk := _check_comm_control(p_hub_id, p_bypass_comm)
+	if not cchk["ok"]:
+		return cchk
+	var res := net.set_hub_building_priority(p_hub_id, p_bid, p_priority)
+	if res["ok"]:
+		net.recompute_topology(buildings)
+	return res
 
 
 func set_building_priority(p_bid: int, p_priority: int, p_bypass_comm: bool = false) -> Dictionary:
@@ -890,6 +919,17 @@ func apply_blueprint(p_name: String, p_tid: int) -> Dictionary:
 	return {"ok": built > 0, "built": built, "reason": "" if built > 0 else "目标区空间或建材不足"}
 
 
+func _effective_people_priority(p_bid: int) -> int:
+	if p_bid == cc_id:
+		return 0
+	var b: Dictionary = buildings.get(p_bid, {})
+	var def_p := int(b.get("priority", 3))
+	var bl: Dictionary = net.building_links.get(p_bid, {})
+	if bl.has("people"):
+		return net.get_hub_building_priority(int(bl["people"]["hub_id"]), p_bid, def_p)
+	return def_p
+
+
 # ── 主模拟步进（三班两倒 + 热力学内控温 + 真实施工 + 真实望远镜 + 自动化） ──
 
 func step(p_dt_days: float, p_day: float, p_sky_climate: Dictionary, p_sky, p_high_speed: bool = false) -> Dictionary:
@@ -940,9 +980,9 @@ func step(p_dt_days: float, p_day: float, p_sky_climate: Dictionary, p_sky, p_hi
 			if buildings.has(b_i) and bool(data.get_building(str(buildings[b_i]["type"])).get("black_start", false)):
 				buildings[b_i]["enabled"] = true
 
-	# 3. 按优先级分层（0..5）分配三班两倒工人：同优先级人数紧张时按比例分配，避免单体停摆饿死全城
+	# 3. 按送人网络中心调控的优先级分层（0..5）分配三班两倒工人：同优先级人数紧张时按比例分配
 	var sorted_bids: Array = buildings.keys()
-	sorted_bids.sort_custom(func(a, b): return int(buildings[a]["priority"]) < int(buildings[b]["priority"]))
+	sorted_bids.sort_custom(func(a, b): return _effective_people_priority(int(a)) < _effective_people_priority(int(b)))
 	var tiers: Dictionary = {}
 	for bid in sorted_bids:
 		var b: Dictionary = buildings[bid]
@@ -953,7 +993,7 @@ func step(p_dt_days: float, p_day: float, p_sky_climate: Dictionary, p_sky, p_hi
 		if bool(b["damaged"]) or not bool(b["enabled"]) or req_w <= 0:
 			b["assigned_workers"] = 0
 			continue
-		var pr := int(b["priority"])
+		var pr := _effective_people_priority(int(bid))
 		if not tiers.has(pr):
 			tiers[pr] = []
 		(tiers[pr] as Array).append({"bid": bid, "req": req_w})
@@ -1009,8 +1049,8 @@ func step(p_dt_days: float, p_day: float, p_sky_climate: Dictionary, p_sky, p_hi
 		var env_vis := map.blk_em_vis[blk_id]
 		var ws_str := CubeSphereMapScript.water_state_name(map.blk_water_state[blk_id])
 		var wx_str := CubeSphereMapScript.weather_name(map.blk_weather[blk_id])
-		var cs: Dictionary = net.comm_status.get(int(bid), {"connected": false})
-		var is_comm_ok := bool(cs.get("connected", false)) or int(bid) == cc_id
+		var cs: Dictionary = net.comm_status.get(int(bid), {"connected": false, "can_read": false, "can_control": false})
+		var is_comm_ok := bool(cs.get("can_read", false)) or int(bid) == cc_id
 
 		# 4a. 蓝图真实施工推进（需物质网 + 送人网触手接触或临近冷启动道路）
 		if bool(b.get("under_construction", false)):
@@ -1109,13 +1149,14 @@ func step(p_dt_days: float, p_day: float, p_sky_climate: Dictionary, p_sky, p_hi
 				_refresh_building_snapshot(b, p_day)
 			continue
 
-		# 检查网络中心自动化切负荷指令（断网区域内依然有效！）
+		# 检查网络中心自动化切负荷指令（优先度由所属网络中心独立调控，断网区域内依然有效！）
 		var auto_shed := false
 		for nt_k in ["power", "water", "material"]:
 			if bl.has(nt_k):
 				var h_i := int(bl[nt_k]["hub_id"])
 				var hs_i: Dictionary = net.hub_states.get(h_i, {})
-				if int(b["priority"]) >= int(hs_i.get("shed_priority_gte", 99)):
+				var eff_p := net.get_hub_building_priority(h_i, int(bid), int(b["priority"]))
+				if eff_p >= int(hs_i.get("shed_priority_gte", 99)):
 					auto_shed = true
 					break
 
