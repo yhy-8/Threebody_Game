@@ -497,7 +497,7 @@ func _refresh_inspector() -> void:
 		var tot_wm2 := 0.0
 		for src in em_list:
 			tot_wm2 += float(src["flux_wm2"])
-		%BodyDetailLabel.text = "半径：≈ 50 km（浓缩真实体）\n距最近恒星：%.3f AU\n接收总电磁通量：%.0f W/m²\n比机械能：%.3f\n单星稳定倒计时：%.0f / 60 天" % [
+		%BodyDetailLabel.text = "半径：≈ 50 km（浓缩真实体）\n距最近恒星：%.3f AU\n接收总电磁通量：%.0f W/m²\n比机械能：%.3f\n单星稳定倒计时：%.0f / 30 天" % [
 			float(metrics["nearest_star_distance"]) / maxf(1.0, GameState.sky.semi_major),
 			tot_wm2, float(metrics["specific_energy"]), float(GameState.sky.single_star_stable_days)
 		]
@@ -575,7 +575,7 @@ func _refresh_flight_deck(p_sv: Dictionary, p_fc: Dictionary, p_obs: Dictionary)
 
 	vbox.add_child(HSeparator.new())
 	var f_lbl := Label.new()
-	f_lbl.text = "集合预报（5 轨）：%s" % str(p_fc.get("reliable_text", ""))
+	f_lbl.text = "集合预报（8 轨）：%s" % str(p_fc.get("reliable_text", ""))
 	f_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	f_lbl.add_theme_font_size_override("font_size", 14)
 	vbox.add_child(f_lbl)

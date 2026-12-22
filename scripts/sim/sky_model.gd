@@ -26,9 +26,9 @@ const PREVIEW_SCREEN_DAYS := 2200
 const MAX_CANDIDATES := 14
 const MAX_CONSECUTIVE_HARSH := 320
 const FORECAST_MAX_DAYS := 320
-const ENSEMBLE_COUNT := 5
+const ENSEMBLE_COUNT := 8
 const FORECAST_FOCUS_MODES: Array[String] = ["balanced", "short_precise", "long_coarse"]
-const SINGLE_STAR_STABLE_REQUIRED_DAYS := 60.0
+const SINGLE_STAR_STABLE_REQUIRED_DAYS := 30.0
 const STAR_EJECTED_DISTANCE := 1450.0
 const THERMAL_TAU := 4.0
 const SPIN_DEG_PER_DAY := 360.0        # 1 游戏天（30h）= 星球完整自转一圈，驱动真实望远镜扫描周期
@@ -138,8 +138,9 @@ var _transition_step: int = 0
 var _thermal_alpha: float = 1.0 - exp(-PHYS_DT / THERMAL_TAU)
 var _pending_cosmic_events: Array = []
 
-# 集合预报（5 条带初值噪声的真实 RK4 推演轨道）与单恒星稳定态追踪
+# 集合预报（8 条带初值噪声的真实 RK4 推演轨道）与单恒星稳定态追踪
 var obs_noise_scale: float = 1.0          # 由观星台 / 测温 / 轨道超算共同降低（1.0 -> 0.04）
+var archive_obs_bonus: float = 0.0        # 前代遗迹观测档案提供的初值误差削减（0.0 -> 0.45）
 var forecast_focus: String = "balanced"   # balanced | short_precise | long_coarse
 var single_star_stable_days: float = 0.0
 var single_star_victory_ready: bool = false
@@ -149,6 +150,8 @@ var _forecast_day := PackedInt32Array()
 var _forecast_temp := PackedFloat32Array()
 var _forecast_temp_min := PackedFloat32Array()
 var _forecast_temp_max := PackedFloat32Array()
+var _forecast_temp_p25 := PackedFloat32Array()
+var _forecast_temp_p75 := PackedFloat32Array()
 var _forecast_spread := PackedFloat32Array()
 var _forecast_rad := PackedFloat32Array()
 var _forecast_light := PackedFloat32Array()
@@ -1461,12 +1464,109 @@ func set_forecast_config(p_obs_noise_scale: float, p_focus: String = "") -> void
 
 
 func _effective_noise_and_horizon() -> Dictionary:
+	var eff_noise := maxf(0.03, obs_noise_scale * (1.0 - clampf(archive_obs_bonus, 0.0, 0.50)))
 	match forecast_focus:
 		"short_precise":
-			return {"noise": obs_noise_scale * 0.45, "horizon": 110}
+			return {"noise": eff_noise * 0.45, "horizon": 110}
 		"long_coarse":
-			return {"noise": obs_noise_scale * 1.45, "horizon": FORECAST_MAX_DAYS}
-	return {"noise": obs_noise_scale, "horizon": 220}
+			return {"noise": eff_noise * 1.45, "horizon": FORECAST_MAX_DAYS}
+	return {"noise": eff_noise, "horizon": 220}
+
+
+## v3 §7.2 阶段 0 肉眼定性天象报告（完全由真实恒星视亮度与逼近速率导出）
+func get_naked_eye_sky_report() -> String:
+	if live == null:
+		return "天象静谧"
+	var ppos := live.pos[PLANET_INDEX]
+	var pvel := live.vel[PLANET_INDEX]
+	var brightest_i := 0
+	var brightest_flux := -1.0
+	var approaching_name := ""
+	var approaching_rate := 0.0
+	var visible_count := 0
+	for i in 3:
+		if not live.alive[i]:
+			continue
+		var rel := live.pos[i] - ppos
+		var dist := maxf(1.0, rel.length())
+		var lum := pow(maxf(0.1, live.masses[i]), LUM_MASS_EXPONENT)
+		var fl := lum / (dist * dist)
+		if fl > 0.00018:
+			visible_count += 1
+		if fl > brightest_flux:
+			brightest_flux = fl
+			brightest_i = i
+		var rv := (live.vel[i] - pvel).dot(rel / dist)
+		if rv < -0.25 and fl > 0.00012 and -rv > approaching_rate:
+			approaching_rate = -rv
+			approaching_name = live.names[i]
+	if not approaching_name.is_empty() and approaching_name != live.names[brightest_i]:
+		return "肉眼观测：天际可见 %d 颗太阳，其中「%s」正逐日变亮逼近" % [visible_count, approaching_name]
+	if visible_count >= 3:
+		return "肉眼观测：三日同天，天穹光芒交错"
+	elif visible_count == 2:
+		return "肉眼观测：主日「%s」高悬，远天另有一颗暗日闪耀" % live.names[brightest_i]
+	return "肉眼观测：唯见主日「%s」巡天，天色平稳" % live.names[brightest_i]
+
+
+## v3 §8.2 高能电磁频谱爆发导致的电离层无线电中断判定
+static func is_radio_blackout(p_rad_msv: float, p_threshold: float = 14.0) -> bool:
+	return p_rad_msv >= p_threshold
+
+
+## v3 §27.3 文明长河跨纪元推进：在真实四体动力学中搜索下一个长恒纪元宜居窗口（上限 5,000 年）
+func advance_to_next_habitable_era(p_min_stable_days: float = 45.0, p_max_years: float = 5000.0) -> Dictionary:
+	if live == null:
+		return {"outcome": "dead_galaxy", "years_elapsed": 0.0, "reason": "星系数据缺失"}
+	var start_day := get_day()
+	var max_days := p_max_years * YEAR_DAYS
+	var checked_days := 0.0
+	var consecutive_ok := 0.0
+	var window_start_state: SkyState = null
+	var step_stride := 2 # 每步 2 天快速扫描（同时仍跑完整四体步进）
+	while checked_days < max_days:
+		for _s in step_stride * STEPS_PER_DAY:
+			step_fast_no_forecast()
+		checked_days += float(step_stride)
+		if not live.catastrophe.is_empty():
+			return {
+				"outcome": "dead_galaxy",
+				"years_elapsed": (get_day() - start_day) / YEAR_DAYS,
+				"reason": "母星已在漫长纪元中遭遇天体毁灭（%s）" % live.catastrophe,
+			}
+		var om := _orbit_metrics_of(live)
+		var t := live.temperature
+		if float(om["nearest_star_distance"]) > DEEP_SPACE_DISTANCE and t < -150.0:
+			return {
+				"outcome": "dead_galaxy",
+				"years_elapsed": (get_day() - start_day) / YEAR_DAYS,
+				"reason": "母星已被弹射至永久深空冰封（均温低于 -150°C），文明长河终结",
+			}
+		var rad := _compute_effective_radiation(live, false)
+		var ok := t >= -10.0 and t <= 42.0 and rad < 6.0
+		if ok:
+			if consecutive_ok <= 0.0:
+				window_start_state = live.copy()
+			consecutive_ok += float(step_stride)
+			if consecutive_ok >= p_min_stable_days:
+				if window_start_state != null:
+					live = window_start_state
+				invalidate_forecast()
+				var alive_stars := get_alive_star_count()
+				var out_kind := "permanent_single_star" if (alive_stars == 1 and float(om["specific_energy"]) < 0.0) else "habitable_window"
+				return {
+					"outcome": out_kind,
+					"years_elapsed": maxf(0.1, (get_day() - start_day) / YEAR_DAYS),
+					"window_days": consecutive_ok,
+				}
+		else:
+			consecutive_ok = 0.0
+			window_start_state = null
+	return {
+		"outcome": "dead_galaxy",
+		"years_elapsed": p_max_years,
+		"reason": "历经 %.0f 年仍未再出现可孕育文明的恒纪元窗口" % p_max_years,
+	}
 
 
 func _update_single_star_stability() -> void:
@@ -1526,6 +1626,8 @@ func invalidate_forecast() -> void:
 	_forecast_temp = PackedFloat32Array()
 	_forecast_temp_min = PackedFloat32Array()
 	_forecast_temp_max = PackedFloat32Array()
+	_forecast_temp_p25 = PackedFloat32Array()
+	_forecast_temp_p75 = PackedFloat32Array()
 	_forecast_spread = PackedFloat32Array()
 	_forecast_rad = PackedFloat32Array()
 	_forecast_light = PackedFloat32Array()
@@ -1590,8 +1692,10 @@ func extend_forecast(p_budget_steps: int) -> void:
 			var td_sum := 0.0
 			var ch_flag := 0
 			var p_mean := Vector3.ZERO
+			var t_samples: Array[float] = []
 			for k in ENSEMBLE_COUNT:
 				var st: SkyState = _ensemble[k]
+				t_samples.append(st.temperature)
 				t_sum += st.temperature
 				t_min = minf(t_min, st.temperature)
 				t_max = maxf(t_max, st.temperature)
@@ -1621,12 +1725,17 @@ func extend_forecast(p_budget_steps: int) -> void:
 				st_arr.append(sp / float(ENSEMBLE_COUNT))
 				_forecast_star_tracks[si] = st_arr
 
+			t_samples.sort()
+			var p25_v := t_samples[clampi(int(floor(float(ENSEMBLE_COUNT) * 0.25)), 0, ENSEMBLE_COUNT - 1)]
+			var p75_v := t_samples[clampi(int(floor(float(ENSEMBLE_COUNT) * 0.75)), 0, ENSEMBLE_COUNT - 1)]
 			var temp_spread := t_max - t_min
 			var combined_spread := maxf(temp_spread / 12.0, pos_spread / 28.0)
 			_forecast_day.append(fday)
 			_forecast_temp.append(t_sum / float(ENSEMBLE_COUNT))
 			_forecast_temp_min.append(t_min)
 			_forecast_temp_max.append(t_max)
+			_forecast_temp_p25.append(p25_v)
+			_forecast_temp_p75.append(p75_v)
 			_forecast_spread.append(combined_spread)
 			_forecast_rad.append(r_sum / float(ENSEMBLE_COUNT))
 			_forecast_light.append(l_sum / float(ENSEMBLE_COUNT))
@@ -1665,6 +1774,8 @@ func _drop_past_forecast() -> void:
 		_forecast_temp = _forecast_temp.slice(drop)
 		_forecast_temp_min = _forecast_temp_min.slice(drop)
 		_forecast_temp_max = _forecast_temp_max.slice(drop)
+		_forecast_temp_p25 = _forecast_temp_p25.slice(drop)
+		_forecast_temp_p75 = _forecast_temp_p75.slice(drop)
 		_forecast_spread = _forecast_spread.slice(drop)
 		_forecast_rad = _forecast_rad.slice(drop)
 		_forecast_light = _forecast_light.slice(drop)
@@ -1691,6 +1802,8 @@ func get_forecast(p_horizon_days: int = FORECAST_MAX_DAYS) -> Dictionary:
 	var temps: Array[float] = []
 	var t_mins: Array[float] = []
 	var t_maxs: Array[float] = []
+	var t_p25: Array[float] = []
+	var t_p75: Array[float] = []
 	var spreads: Array[float] = []
 	var rads: Array[float] = []
 	var lights: Array[float] = []
@@ -1702,6 +1815,8 @@ func get_forecast(p_horizon_days: int = FORECAST_MAX_DAYS) -> Dictionary:
 		temps.append(_forecast_temp[index])
 		t_mins.append(_forecast_temp_min[index])
 		t_maxs.append(_forecast_temp_max[index])
+		t_p25.append(_forecast_temp_p25[index] if index < _forecast_temp_p25.size() else _forecast_temp_min[index])
+		t_p75.append(_forecast_temp_p75[index] if index < _forecast_temp_p75.size() else _forecast_temp_max[index])
 		spreads.append(_forecast_spread[index])
 		rads.append(_forecast_rad[index])
 		lights.append(_forecast_light[index])
@@ -1722,6 +1837,10 @@ func get_forecast(p_horizon_days: int = FORECAST_MAX_DAYS) -> Dictionary:
 		"temperatures": temps,
 		"temp_mins": t_mins,
 		"temp_maxs": t_maxs,
+		"temp_p25": t_p25,
+		"temp_p75": t_p75,
+		"temp_p05": t_mins,
+		"temp_p95": t_maxs,
 		"spreads": spreads,
 		"radiations": rads,
 		"lights": lights,
@@ -1836,6 +1955,7 @@ func get_state() -> Dictionary:
 		"mirror_strength": mirror_strength,
 		"shield_strength": shield_strength,
 		"obs_noise_scale": obs_noise_scale,
+		"archive_obs_bonus": archive_obs_bonus,
 		"forecast_focus": forecast_focus,
 		"single_star_stable_days": single_star_stable_days,
 		"single_star_victory_ready": single_star_victory_ready,
@@ -1895,6 +2015,7 @@ func load_state(p_state: Dictionary) -> bool:
 	mirror_strength = float(p_state.get("mirror_strength", 0.0))
 	shield_strength = float(p_state.get("shield_strength", 0.0))
 	obs_noise_scale = float(p_state.get("obs_noise_scale", 1.0))
+	archive_obs_bonus = float(p_state.get("archive_obs_bonus", 0.0))
 	forecast_focus = str(p_state.get("forecast_focus", "balanced"))
 	single_star_stable_days = float(p_state.get("single_star_stable_days", 0.0))
 	single_star_victory_ready = bool(p_state.get("single_star_victory_ready", false))

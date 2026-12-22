@@ -35,65 +35,65 @@ static func create(p_type: String, _p_size_tiles: int = 8, p_ghost: bool = false
 	_add_box(root, Vector3(0.78, base_h, 0.78), Vector3(0.0, skirt_h + base_h * 0.5, 0.0), concrete_mat, "Plinth")
 	var y0 := skirt_h + base_h
 
-	# 2. 按建筑类型构建精细多部件工业写实建筑体
+	# 2. 按 v3 建筑类型构建精细多部件工业写实建筑体
 	match p_type:
 		"command_center":
 			_build_command_center(root, foot, y0, steel_mat, light_hull, accent_mat, glass_mat, win_cyan, win_warm)
-		"shelter", "insulated_shelter":
+		"region_hub":
+			_build_hub_people(root, foot, y0, light_hull, glass_mat, accent_mat, glow_mat, steel_mat)
+		"housing_basic", "housing_insulated":
 			_build_shelter(root, foot, y0, steel_mat, light_hull, accent_mat, win_warm, pad_mat)
 		"nursery":
 			_build_nursery(root, foot, y0, light_hull, glass_mat, accent_mat, glow_mat, steel_mat)
-		"dehydrator", "dehydration_vault":
-			_build_dehydrator(root, foot, y0, p_type == "dehydration_vault", steel_mat, light_hull, accent_mat, win_cyan, pad_mat)
-		"hub_material":
+		"dehydrator_shed", "dehydrator_mech", "rehydrator_pool", "rehydrator_mech", "auto_rehydrator":
+			_build_dehydrator(root, foot, y0, false, steel_mat, light_hull, accent_mat, win_cyan, pad_mat)
+		"vault_cellar", "vault_insulated", "vault_earth", "vault_fortress":
+			_build_dehydrator(root, foot, y0, true, steel_mat, light_hull, accent_mat, win_cyan, pad_mat)
+		"logistics_depot_manual", "logistics_depot_truck", "logistics_depot_rail", "warehouse", "trunk_station":
 			_build_hub_material(root, foot, y0, steel_mat, accent_mat, concrete_mat, win_warm)
-		"hub_people":
-			_build_hub_people(root, foot, y0, light_hull, glass_mat, accent_mat, glow_mat, steel_mat)
-		"hub_comm", "wireless_tx", "wireless_rx":
-			_build_comm_tower(root, foot, y0, p_type != "hub_comm", steel_mat, light_hull, glow_mat, win_cyan)
-		"hub_water", "water_pump", "rain_collector", "ice_melter":
+		"engineering_station", "commute_depot":
+			_build_exchanger(root, foot, y0, steel_mat, light_hull, win_cyan, win_warm)
+		"radio_tower", "balloon_station":
+			_build_comm_tower(root, foot, y0, true, steel_mat, light_hull, glow_mat, win_cyan)
+		"river_water_point", "water_pump", "water_tower", "rain_collector", "ice_melter", "atmo_condenser", "trunk_pump_station":
 			_build_water_facility(root, foot, y0, p_type, steel_mat, light_hull, accent_mat, win_cyan)
-		"hub_power", "hand_generator":
+		"power_pole":
+			_add_cyl(root, 0.08, 0.12, 0.72, Vector3(0.0, y0 + 0.36, 0.0), steel_mat, "Pole", 8)
+			_add_box(root, Vector3(0.56, 0.05, 0.08), Vector3(0.0, y0 + 0.66, 0.0), accent_mat, "CrossArm")
+			_add_sphere(root, 0.07, Vector3(0.0, y0 + 0.74, 0.0), glow_mat, "Insulator")
+		"power_manual", "battery_bank", "trunk_substation":
 			_build_power_substation(root, foot, y0, steel_mat, accent_mat, glow_mat, pad_mat)
-		"solar_array":
+		"power_solar":
 			_build_solar_array(root, foot, y0, steel_mat, holo)
-		"hub_thermal", "electric_boiler":
+		"boiler_house", "electric_heater":
 			_build_thermal_station(root, foot, y0, steel_mat, accent_mat, glow_mat, pad_mat)
-		"cooling_tower":
-			_build_cooling_tower(root, foot, y0, concrete_mat, steel_mat, win_cyan)
-		"coal_chp", "fission_reactor":
+		"power_fuel", "power_hydro", "power_chp":
 			_build_thermal_plant(root, foot, y0, concrete_mat, steel_mat, accent_mat, glow_mat)
-		"farm_open", "greenhouse_led":
+		"power_nuclear":
+			_build_fusion_reactor(root, foot, y0, steel_mat, light_hull, win_cyan)
+		"open_farm", "hydro_greenhouse":
 			_build_farm(root, foot, y0, steel_mat, light_hull, holo)
-		"quarry_stone", "mine_iron", "mine_copper", "mine_silica", "mine_fuel", "mine_rare":
+		"quarry", "mine_iron", "mine_copper", "mine_silica", "mine_fuel", "mine_deep_rare":
 			_build_mine(root, foot, y0, steel_mat, accent_mat, pad_mat, win_warm)
-		"concrete_mixer", "steel_smelter", "copper_mill", "glass_kiln", "chem_plant", "silicon_fab", \
-		"mech_factory", "shield_factory", "thermal_unit_factory", "optics_workshop", "electronics_fab", \
-		"alloy_foundry", "chip_fab", "nuclear_refinery", "synth_food_plant":
+		"concrete_plant", "steel_mill", "copper_works", "machinery_plant", "glass_works", "optics_plant", \
+		"chem_plant", "composite_plant", "hvac_plant", "silicon_refinery", "electronics_plant", \
+		"alloy_furnace", "nuclear_fuel_plant", "chip_fab", "synth_food_plant":
 			_build_foundry(root, foot, y0, steel_mat, concrete_mat, glow_mat, pad_mat)
 		"expedition_hub":
 			_build_expedition_hub(root, foot, y0, steel_mat, light_hull, accent_mat, win_warm, win_cyan)
 		"temp_station", "rad_station":
 			_build_sensor_station(root, foot, y0, steel_mat, light_hull, glow_mat, win_cyan)
-		"telescope_basic", "telescope_array":
+		"telescope_basic", "telescope_adv":
 			_build_observatory(root, foot, y0, light_hull, steel_mat, glass_mat, win_cyan)
-		"deep_radar", "balloon_station":
-			_build_comm_tower(root, foot, y0, true, steel_mat, light_hull, glow_mat, win_cyan)
 		"launch_pad":
 			_build_launch_pad(root, foot, y0, concrete_mat, steel_mat, light_hull, win_warm, win_cyan)
-		"lab_survey", "lab_mech", "lab_thermo", "lab_elec", "lab_nuclear":
+		"lab_assembler", "research_institute":
 			_build_science_lab(root, foot, y0, light_hull, steel_mat, accent_mat, win_cyan, glow_mat)
-		"exchanger":
-			_build_exchanger(root, foot, y0, steel_mat, light_hull, win_cyan, win_warm)
-		"fusion_reactor":
-			_build_fusion_reactor(root, foot, y0, steel_mat, light_hull, win_cyan)
 		"supercomputer":
 			_build_supercomputer(root, foot, y0, pad_mat, steel_mat, win_cyan)
-		"orbital_attenuator":
-			_build_planetary_shield(root, foot, y0, steel_mat, light_hull, win_cyan)
-		"orbital_engine":
+		"mega_orbit_engine":
 			_build_orbital_engine(root, foot, y0, steel_mat, pad_mat, win_cyan)
-		"starship_yard":
+		"mega_ark_shipyard":
 			_build_starship_yard(root, foot, y0, steel_mat, light_hull, win_warm, win_cyan)
 		_:
 			_add_box(root, Vector3(foot * 0.72, foot * 0.30, foot * 0.72), Vector3(0.0, y0 + foot * 0.15, 0.0), light_hull, "Body")
@@ -577,26 +577,25 @@ static func create_moving_unit_marker(p_kind: String, p_is_wreck: bool) -> Node3
 
 static func _color_for_type(p_type: String) -> Color:
 	match p_type:
-		"command_center": return Color(0.26, 0.78, 0.96)
-		"shelter", "insulated_shelter", "nursery": return Color(0.34, 0.78, 0.56)
-		"dehydrator", "dehydration_vault": return Color(0.84, 0.64, 0.28)
-		"hub_material": return Color(0.88, 0.62, 0.20)
-		"hub_people": return Color(0.28, 0.80, 0.50)
-		"hub_comm", "wireless_tx", "wireless_rx": return Color(0.68, 0.44, 0.94)
-		"hub_water", "water_pump", "rain_collector", "ice_melter": return Color(0.22, 0.68, 0.94)
-		"hub_power", "hand_generator", "solar_array", "coal_chp", "fission_reactor", "fusion_reactor": return Color(0.94, 0.78, 0.24)
-		"hub_thermal", "electric_boiler", "cooling_tower": return Color(0.92, 0.40, 0.24)
-		"exchanger": return Color(0.80, 0.84, 0.90)
+		"command_center": return Color(0.26, 0.80, 0.98)
+		"region_hub", "commute_depot", "engineering_station": return Color(0.32, 0.84, 0.62)
+		"housing_basic", "housing_insulated", "nursery": return Color(0.36, 0.82, 0.56)
+		"dehydrator_shed", "dehydrator_mech", "rehydrator_pool", "rehydrator_mech", "auto_rehydrator": return Color(0.92, 0.68, 0.28)
+		"vault_cellar", "vault_insulated", "vault_earth", "vault_fortress": return Color(0.84, 0.64, 0.32)
+		"logistics_depot_manual", "logistics_depot_truck", "logistics_depot_rail", "warehouse", "trunk_station": return Color(0.92, 0.66, 0.22)
+		"radio_tower", "balloon_station": return Color(0.72, 0.46, 0.96)
+		"river_water_point", "water_pump", "water_tower", "rain_collector", "ice_melter", "atmo_condenser", "trunk_pump_station": return Color(0.22, 0.72, 0.96)
+		"power_pole", "power_manual", "power_fuel", "power_hydro", "power_solar", "power_chp", "power_nuclear", "battery_bank", "trunk_substation": return Color(0.96, 0.80, 0.24)
+		"boiler_house", "electric_heater": return Color(0.96, 0.42, 0.24)
 		"expedition_hub": return Color(0.96, 0.62, 0.24)
 		"temp_station": return Color(0.96, 0.48, 0.30)
 		"rad_station": return Color(0.76, 0.92, 0.24)
-		"telescope_basic", "telescope_array", "deep_radar", "balloon_station", "launch_pad": return Color(0.38, 0.84, 1.0)
-		"farm_open", "greenhouse_led", "synth_food_plant": return Color(0.28, 0.74, 0.36)
-		"quarry_stone", "mine_iron", "mine_copper", "mine_silica", "mine_fuel", "mine_rare": return Color(0.66, 0.56, 0.44)
-		"lab_survey", "lab_mech", "lab_thermo", "lab_elec", "lab_nuclear", "supercomputer": return Color(0.42, 0.80, 0.98)
-		"orbital_attenuator": return Color(0.36, 0.68, 0.98)
-		"orbital_engine": return Color(0.28, 0.84, 0.98)
-		"starship_yard": return Color(0.90, 0.72, 0.34)
+		"telescope_basic", "telescope_adv", "launch_pad": return Color(0.38, 0.86, 1.0)
+		"open_farm", "hydro_greenhouse", "synth_food_plant": return Color(0.28, 0.76, 0.38)
+		"quarry", "mine_iron", "mine_copper", "mine_silica", "mine_fuel", "mine_deep_rare": return Color(0.68, 0.58, 0.46)
+		"lab_assembler", "research_institute", "supercomputer": return Color(0.46, 0.82, 1.0)
+		"mega_orbit_engine": return Color(0.28, 0.86, 1.0)
+		"mega_ark_shipyard": return Color(0.94, 0.74, 0.34)
 	return Color(0.64, 0.72, 0.82)
 
 

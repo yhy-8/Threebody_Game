@@ -1,117 +1,192 @@
 {
 	"techs": [
 		{
-			"id": "thermometry_survey",
-			"name": "定量测温与硅砂玻璃",
+			"id": "l1a_survey_metallurgy",
+			"name": "基础测绘与冶金机械",
 			"tier": 1,
 			"prereqs": [],
-			"cost": {"sci_survey": 10.0},
+			"cost": {"sci_survey": 8.0},
 			"alert_tier": 1,
-			"effect": "解锁定量温度监测站（联网点亮区块 °C、F4 热力图与 L1 定量告警）、硅砂采掘场与光学玻璃窑炉。",
-			"unlocks": ["temp_station", "mine_silica", "glass_kiln"]
+			"suit_tier": 1,
+			"effect": "解锁温度监测站（定量 °C 与局部 F4）、基础保温升级、采冰融冰站、集雨集雪池、培育所、1 级防寒服；解锁混凝土厂、炼钢厂、铜加工厂与机械厂（可合成机械水利包）。",
+			"unlocks": [
+				"temp_station", "ice_melter", "rain_collector", "nursery",
+				"concrete_plant", "steel_mill", "copper_works", "machinery_plant",
+				"mod_insul_1"
+			]
 		},
 		{
-			"id": "civil_engineering",
-			"name": "土木营建与机械构件",
-			"tier": 1,
-			"prereqs": [],
-			"cost": {"sci_survey": 12.0},
-			"effect": "解锁铜矿井、铜线厂、机械构件厂、人口培育中心、跨网交换器、集雨冷凝场、力学水利实验室及 2 级货运公路/班车专道。",
-			"unlocks": ["mine_copper", "copper_mill", "mech_factory", "nursery", "exchanger", "rain_collector", "lab_mech", "mat_road", "ppl_busway"]
-		},
-		{
-			"id": "optical_astronomy",
-			"name": "几何历法与光学望远镜",
+			"id": "l1b_hydraulics_roads",
+			"name": "水利、公路与脱水机械",
 			"tier": 2,
-			"prereqs": ["thermometry_survey", "civil_engineering"],
-			"cost": {"sci_survey": 14.0, "sci_mech": 12.0},
-			"effect": "解锁精密光学工坊、光学天文望远镜（联网开启断续星图、集合预报并捕获天体视差观测卷）与光学电磁研究院。",
-			"unlocks": ["optics_workshop", "telescope_basic", "lab_elec"]
-		},
-		{
-			"id": "hydraulics",
-			"name": "加压水网、化工与 1 阶自动化",
-			"tier": 2,
-			"prereqs": ["civil_engineering"],
-			"cost": {"sci_mech": 16.0},
+			"prereqs": ["l1a_survey_metallurgy"],
+			"cost": {"sci_survey": 8.0, "sci_mech": 10.0},
 			"automation_stage": 1,
-			"effect": "解锁水网中心、加压输水管道（2 级）、融冰厂、化工厂、热泵工厂与热工实验室；网络中心解锁「1 阶机械阈值自动化」。",
-			"unlocks": ["hub_water", "pipe_water", "ice_melter", "chem_plant", "thermal_unit_factory", "lab_thermo"]
+			"effect": "解锁硬化公路、卡车/班车/工程车、通勤调度站、2 级区域枢纽、取水泵站与无向输水管、储水塔、蒸汽机械脱水/浸泡站（20 人/h）、区域锅炉房与保温热管、公路干线站；解锁 1 阶机械阈值自动化。",
+			"unlocks": [
+				"road_paved", "pipe_water", "pipe_thermal", "trunk_highway",
+				"logistics_depot_truck", "commute_depot", "trunk_station",
+				"water_pump", "water_tower", "boiler_house",
+				"dehydrator_mech", "rehydrator_mech",
+				"mod_tank", "hub_level_2"
+			]
 		},
 		{
-			"id": "electrification",
-			"name": "工业电气化、光伏与辐射监测",
+			"id": "l1c_glass_optics",
+			"name": "玻璃与光学天文",
+			"tier": 2,
+			"prereqs": ["l1a_survey_metallurgy"],
+			"cost": {"sci_survey": 10.0, "sci_mech": 8.0},
+			"effect": "解锁硅砂矿、玻璃厂、光学仪器厂与初级地表望远镜（解锁阶段 1 断续 3D 星图、集合温度预报扇形图，并产出天体观测记录）。",
+			"unlocks": [
+				"mine_silica", "glass_works", "optics_plant", "telescope_basic"
+			]
+		},
+		{
+			"id": "l2a_power_telegraph",
+			"name": "电力与电报通信",
 			"tier": 3,
-			"prereqs": ["hydraulics", "thermometry_survey"],
-			"cost": {"sci_survey": 12.0, "sci_mech": 18.0},
-			"effect": "解锁电网中心、输电线、电子通信缆、应急人力发电、光伏阵列（吃 VIS）、燃煤热电联产、高纯硅/电路板厂与电离辐射监测站（点亮 F5）；支持网络中心电力化升级与勘探车升级。",
-			"unlocks": ["hub_power", "power_line", "comm_cable", "hand_generator", "solar_array", "coal_chp", "silicon_fab", "electronics_fab", "rad_station"]
+			"prereqs": ["l1b_hydraulics_roads"],
+			"cost": {"sci_mech": 14.0},
+			"effect": "解锁无向电网（低压电缆、25m 电线杆、道路内嵌电缆）、应急人力发电、燃料电站、水力电站、蓄电池、电报模块与电报干线（F2 实时摘要）、3 级区域枢纽及机械脱水/浸泡站电动提速升级。",
+			"unlocks": [
+				"power_line", "power_pole", "trunk_telegraph",
+				"power_manual", "power_fuel", "power_hydro", "battery_bank",
+				"mod_battery", "mod_telegraph", "hub_level_3", "dehydrator_electric"
+			]
 		},
 		{
-			"id": "thermodynamics",
-			"name": "热力学建筑控温与制冷循环",
+			"id": "l2b_chem_hvac",
+			"name": "基础化工与暖通制造",
 			"tier": 3,
-			"prereqs": ["hydraulics", "electrification"],
-			"cost": {"sci_mech": 16.0, "sci_thermo": 20.0},
-			"effect": "解锁调温网中心、调温管道、电热锅炉、蒸发冷却排热塔（耗水排热）、保温屏蔽板厂、高抗保温公寓与人工光源温室（用电替代 VIS）。",
-			"unlocks": ["hub_thermal", "pipe_thermal", "electric_boiler", "cooling_tower", "shield_factory", "insulated_shelter", "greenhouse_led"]
+			"prereqs": ["l1b_hydraulics_roads"],
+			"cost": {"sci_mech": 14.0},
+			"effect": "解锁化工厂、保温屏蔽复材厂与暖通机组厂（配合电力即可合成热工制冷包）。",
+			"unlocks": [
+				"chem_plant", "composite_plant", "hvac_plant"
+			]
 		},
 		{
-			"id": "wireless_automation",
-			"name": "无线遥测、多站联测与 2 阶自动化",
+			"id": "l2c_thermal_cooling",
+			"name": "区域热网与主动制冷",
 			"tier": 4,
-			"prereqs": ["optical_astronomy", "electrification"],
-			"cost": {"sci_thermo": 18.0, "sci_elec": 22.0},
-			"automation_stage": 2,
-			"effect": "解锁无线发射/接收天线、高精度联测望远镜阵、深层地质雷达、稀土矿井、3 级工业货运轨/封闭通勤轨、高压输电干线、合成营养液厂、探空气球站与核物理材料院；网络中心解锁「2 阶电子组合逻辑 + 失联心跳 + 局域跨中心联动」。",
-			"unlocks": ["wireless_tx", "wireless_rx", "telescope_array", "deep_radar", "mine_rare", "mat_rail", "ppl_transit", "power_hv", "synth_food_plant", "balloon_station", "lab_nuclear"]
+			"prereqs": ["l2a_power_telegraph", "l2b_chem_hvac"],
+			"cost": {"sci_mech": 12.0, "sci_thermo": 14.0},
+			"suit_tier": 2,
+			"effect": "解锁热电联产电站、真空绝热热管、电热站、建筑热泵制冷模块、蒸发冷却塔模块、河湖水体散热模块、复合屏蔽保温层、保温脱水仓、大气冷凝器、人工光源温室与 2 级工业防护服。",
+			"unlocks": [
+				"pipe_thermal_hi", "power_chp", "electric_heater",
+				"vault_insulated", "housing_insulated", "atmo_condenser", "hydro_greenhouse",
+				"mod_heat_pump", "mod_cooling_tower", "mod_water_cooler", "mod_insul_2"
+			]
 		},
 		{
-			"id": "nuclear_materials",
-			"name": "核裂变、算力芯片与 3 阶状态机",
+			"id": "l2d_electronics_rad",
+			"name": "电子基础与辐射监测",
+			"tier": 4,
+			"prereqs": ["l1c_glass_optics", "l2a_power_telegraph", "l2b_chem_hvac"],
+			"cost": {"sci_mech": 12.0, "sci_thermo": 14.0},
+			"automation_stage": 2,
+			"effect": "解锁硅精炼厂、电子厂（可合成光学电磁矩阵）、光伏阵列、辐射监测站（定量 mSv/h 与 F5）、辐射屏蔽模块、履带勘探车（探测深层矿与深层矿样）；解锁 2 阶电子逻辑与失联心跳自动化。",
+			"unlocks": [
+				"silicon_refinery", "electronics_plant", "power_solar",
+				"rad_station", "mod_rad_shield", "rover_upgrade"
+			]
+		},
+		{
+			"id": "l3a_radio_highalt",
+			"name": "无线电与高空探测",
 			"tier": 5,
-			"prereqs": ["wireless_automation", "thermodynamics"],
-			"cost": {"sci_elec": 24.0, "sci_nuclear": 24.0},
+			"prereqs": ["l2c_thermal_cooling", "l2d_electronics_rad"],
+			"cost": {"sci_thermo": 16.0, "sci_elec": 18.0},
+			"effect": "解锁无线电台与中继塔（40km 无线 F2 链路，强辐射可干扰）、高精度多站联测望远镜、合成营养液厂与探空气球站（产出高空轨道遥测数据）。",
+			"unlocks": [
+				"radio_tower", "telescope_adv", "synth_food_plant", "balloon_station"
+			]
+		},
+		{
+			"id": "l3b_rail_autonomy",
+			"name": "重载轨道、深度自治与迁都",
+			"tier": 5,
+			"prereqs": ["l2c_thermal_cooling", "l2d_electronics_rad"],
+			"cost": {"sci_mech": 18.0, "sci_elec": 18.0},
+			"rehydrate_fail_rate": 0.005,
+			"effect": "解锁区域轻轨与洲际铁路、高压输电与长距离输水干线（含干线变电站/泵站）、覆土加固与覆土脱水仓、无人值守自动浸泡站、迁都工程与生物医学复苏优化（唤醒失败率降至 0.5%）。",
+			"unlocks": [
+				"road_rail", "power_hv", "trunk_rail", "trunk_power_hv", "trunk_water",
+				"logistics_depot_rail", "trunk_substation", "trunk_pump_station",
+				"vault_earth", "auto_rehydrator", "mod_earth_berm", "relocate_capital"
+			]
+		},
+		{
+			"id": "l3c_deep_nuclear_base",
+			"name": "深层冶金与核物理基础",
+			"tier": 5,
+			"prereqs": ["l2d_electronics_rad"],
+			"cost": {"sci_elec": 20.0},
+			"effect": "解锁深层稀土重核矿井、特冶电炉（高强耐热合金）与核燃料厂（配合深层矿样可合成核物理耐热矩阵）。",
+			"unlocks": [
+				"mine_deep_rare", "alloy_furnace", "nuclear_fuel_plant"
+			]
+		},
+		{
+			"id": "l4a_nuclear_fortress",
+			"name": "核能发电与堡垒工程",
+			"tier": 6,
+			"prereqs": ["l3b_rail_autonomy", "l3c_deep_nuclear_base"],
+			"cost": {"sci_elec": 22.0, "sci_nuclear": 22.0},
+			"suit_tier": 3,
+			"rehydrate_fail_rate": 0.001,
+			"effect": "解锁裂变/聚变电站、万人级脱水堡垒、全地形科考车、动力外骨骼防护及终极复苏医学（唤醒失败率降至 0.1%）。",
+			"unlocks": [
+				"power_nuclear", "vault_fortress", "allterrain_rover"
+			]
+		},
+		{
+			"id": "l4b_chips_datalink",
+			"name": "算力芯片与实时数据链",
+			"tier": 6,
+			"prereqs": ["l3a_radio_highalt", "l3c_deep_nuclear_base"],
+			"cost": {"sci_elec": 22.0, "sci_nuclear": 22.0},
 			"automation_stage": 3,
 			"alert_tier": 2,
-			"effect": "解锁耐热特种合金厂、精密算力芯片厂、核燃料精制厂、核裂变反应堆、超导热力干管（2 级）与轨道超算中心（开启 L2 集合红线预警与算力选择性逼近）；网络中心解锁「3 阶可编程模式状态机 + 蓝图整套复制」。",
-			"unlocks": ["alloy_foundry", "chip_fab", "nuclear_refinery", "fission_reactor", "supercomputer", "pipe_thermal_hi"]
+			"effect": "解锁芯片厂（可合成宇航轨道算力矩阵）、光缆数据链（F3 完整实时）、轨道超算中心（开启 L2 集合红线预警）与 3 阶可编程状态机及区域蓝图整套复制。",
+			"unlocks": [
+				"chip_fab", "trunk_fiber", "supercomputer", "region_blueprint"
+			]
 		},
 		{
-			"id": "orbital_aerospace",
-			"name": "重核聚变与全球轨道卫星网",
-			"tier": 6,
-			"prereqs": ["nuclear_materials"],
-			"cost": {"sci_nuclear": 28.0, "sci_orbital": 22.0},
-			"effect": "解锁重核聚变电站与轨道火箭发射场：发射全球遥感气象卫星点亮全球实时热力图与气候，发射空间望远镜卫星实现 24h 无盲区实时轨道追踪。",
-			"unlocks": ["fusion_reactor", "launch_pad"]
-		},
-		{
-			"id": "planetary_megastructures",
-			"name": "行星光学辐射衰减阵列",
+			"id": "l4c_orbital_aerospace",
+			"name": "轨道航天与全球卫星网",
 			"tier": 7,
-			"prereqs": ["orbital_aerospace"],
-			"cost": {"sci_nuclear": 34.0, "sci_orbital": 30.0},
-			"effect": "解锁 64m×64m 轨道辐射衰减阵列发射港，在恒星融合与超级耀斑窗口物理削减高能电磁辐射。",
-			"unlocks": ["orbital_attenuator"]
+			"prereqs": ["l4a_nuclear_fortress", "l4b_chips_datalink"],
+			"cost": {"sci_nuclear": 26.0, "sci_orbital": 24.0},
+			"effect": "解锁火箭发射场与四类轨道卫星（气象遥感卫星、测绘卫星、通信卫星星座、空间望远镜，解锁全球实时遥感与阶段 2 实时高精度 3D 轨道）。",
+			"unlocks": [
+				"launch_pad"
+			]
 		},
 		{
-			"id": "orbital_correction",
-			"name": "三体轨道修正工程",
-			"tier": 7,
-			"prereqs": ["orbital_aerospace"],
-			"cost": {"sci_nuclear": 42.0, "sci_orbital": 42.0},
-			"effect": "解锁 128m×128m 轨道修正推进巨构，实施暂时性变轨避撞或在关键窗口诱发单恒星长期稳定态。",
-			"unlocks": ["orbital_engine"]
+			"id": "l5a_orbit_intervention",
+			"name": "行星轨道干预巨构",
+			"tier": 8,
+			"prereqs": ["l4c_orbital_aerospace"],
+			"cost": {"sci_nuclear": 36.0, "sci_orbital": 36.0},
+			"effect": "解锁星球层气候块级巨构：轨道修正推进巨构，支持在星图中预览并施加变轨推力，规避致命烘烤或诱发单恒星稳定态。",
+			"unlocks": [
+				"mega_orbit_engine"
+			]
 		},
 		{
-			"id": "interstellar_escape",
-			"name": "星际远征方舟计划",
-			"tier": 7,
-			"prereqs": ["planetary_megastructures"],
-			"cost": {"sci_nuclear": 48.0, "sci_orbital": 48.0},
-			"effect": "解锁 128m×128m 星际逃离方舟船坞，完成总装启航达成「结局二：星际逃离」。",
-			"unlocks": ["starship_yard"]
+			"id": "l5b_interstellar_ark",
+			"name": "星际逃离方舟工程",
+			"tier": 8,
+			"prereqs": ["l4c_orbital_aerospace"],
+			"cost": {"sci_nuclear": 40.0, "sci_orbital": 40.0},
+			"effect": "解锁星球层气候块级巨构：星际逃离方舟船坞，分段总装并装填干体与储备后启航达成结局二。",
+			"unlocks": [
+				"mega_ark_shipyard"
+			]
 		}
 	]
 }

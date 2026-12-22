@@ -136,7 +136,11 @@ var subcell_remaining: Dictionary = {}
 # 首都与全球遥感状态
 var capital_block_id: int = -1
 var satellite_weather_active: bool = false
+var satellite_survey_active: bool = false
 var deep_radar_active: bool = false
+
+# 文明长河前代遗迹：block_id -> {block_id, civ_number, name, durable_salvage, has_obs_archive, has_tech_fragments, durability, excavated}
+var ruins: Dictionary = {}
 
 # 864 个 6km×6km 操作大区元数据
 var regions: Array = []
@@ -292,7 +296,9 @@ func generate(p_seed: int) -> void:
 	regions.clear()
 	capital_block_id = -1
 	satellite_weather_active = false
+	satellite_survey_active = false
 	deep_radar_active = false
+	ruins.clear()
 	_climate_step_acc = 0.0
 
 	var rng := RandomNumberGenerator.new()
@@ -667,18 +673,248 @@ func has_quantitative_rad(p_block_id: int) -> bool:
 	return st == INTEL_MONITORED_FULL or st == INTEL_SATELLITE
 
 
-func qualitative_temp_label(p_temp_c: float) -> String:
-	if p_temp_c < -25.0:
-		return "刺骨严寒（极危）"
-	elif p_temp_c < 0.0:
-		return "天寒结冰"
-	elif p_temp_c < 10.0:
-		return "微寒偏凉"
-	elif p_temp_c <= 32.0:
-		return "温和宜人"
-	elif p_temp_c <= 52.0:
-		return "酷热灼人"
-	return "滚烫炼狱（极危）"
+## v3 §23.4 人体定性温感 7 档编号：0极冷 / 1很冷 / 2冷 / 3适宜 / 4热 / 5很热 / 6极热
+static func qualitative_temp_band_id(p_temp_c: float) -> int:
+	if p_temp_c < -35.0:
+		return 0
+	elif p_temp_c < -15.0:
+		return 1
+	elif p_temp_c < 5.0:
+		return 2
+	elif p_temp_c <= 30.0:
+		return 3
+	elif p_temp_c <= 45.0:
+		return 4
+	elif p_temp_c <= 65.0:
+		return 5
+	return 6
+
+
+static func qualitative_temp_band_name(p_band: int) -> String:
+	const NAMES := ["极冷", "很冷", "冷", "适宜", "热", "很热", "极热"]
+	return NAMES[clampi(p_band, 0, NAMES.size() - 1)]
+
+
+static func qualitative_temp_label(p_temp_c: float) -> String:
+	return qualitative_temp_band_name(qualitative_temp_band_id(p_temp_c))
+
+
+## 河道气候块最大可取水流量（m³/天）与最大水力发电容量（kW）（v3 §16.2 / §17.2）
+func get_block_river_water_cap_m3(p_block_id: int) -> float:
+	if p_block_id < 0 or p_block_id >= TOTAL_BLOCKS:
+		return 0.0
+	var hits := int(blk_river_hits[p_block_id])
+	if hits <= 0:
+		return 0.0
+	if blk_water_state[p_block_id] != WATER_LIQUID:
+		return 0.0
+	return 140.0 + float(hits) * 90.0
+
+
+func get_block_river_hydro_cap_kw(p_block_id: int) -> float:
+	if p_block_id < 0 or p_block_id >= TOTAL_BLOCKS:
+		return 0.0
+	var hits := int(blk_river_hits[p_block_id])
+	if hits <= 0 or blk_water_state[p_block_id] != WATER_LIQUID:
+		return 0.0
+	return 260.0 + float(hits) * 160.0
+
+
+## 前代遗迹（文明长河 v3 §21.4）
+func add_predecessor_ruin(p_block_id: int, p_civ_number: int, p_name: String,
+		p_durable_salvage: Dictionary, p_has_obs_archive: bool, p_has_tech_fragments: bool) -> void:
+	if p_block_id < 0 or p_block_id >= TOTAL_BLOCKS:
+		return
+	ruins[p_block_id] = {
+		"block_id": p_block_id,
+		"civ_number": p_civ_number,
+		"name": p_name,
+		"durable_salvage": p_durable_salvage.duplicate(true),
+		"has_obs_archive": p_has_obs_archive,
+		"has_tech_fragments": p_has_tech_fragments,
+		"durability": 1.0,
+		"excavated": false,
+	}
+
+
+func get_ruin_at_block(p_block_id: int) -> Dictionary:
+	return ruins.get(p_block_id, {})
+
+
+func excavate_ruin(p_block_id: int) -> Dictionary:
+	if not ruins.has(p_block_id):
+		return {}
+	var r: Dictionary = ruins[p_block_id]
+	if bool(r.get("excavated", false)):
+		return {}
+	r["excavated"] = true
+	var dur := clampf(float(r.get("durability", 1.0)), 0.15, 1.0)
+	var out_salvage: Dictionary = {}
+	for k in r.get("durable_salvage", {}):
+		out_salvage[k] = snappedf(float(r["durable_salvage"][k]) * dur, 0.5)
+	return {
+		"name": str(r.get("name", "前代遗迹")),
+		"civ_number": int(r.get("civ_number", 1)),
+		"durable_salvage": out_salvage,
+		"has_obs_archive": bool(r.get("has_obs_archive", false)),
+		"has_tech_fragments": bool(r.get("has_tech_fragments", false)),
+	}
+
+
+func weather_ruins(p_dt_days: float) -> void:
+	if ruins.is_empty():
+		return
+	var to_erase: Array[int] = []
+	for bid in ruins:
+		var r: Dictionary = ruins[bid]
+		if bool(r.get("excavated", false)):
+			continue
+		var t := blk_temp_c[int(bid)]
+		var wear := 0.0002 * p_dt_days
+		if t > 85.0:
+			wear += (t - 85.0) * 0.00004 * p_dt_days
+		r["durability"] = float(r.get("durability", 1.0)) - wear
+		if float(r["durability"]) <= 0.05:
+			to_erase.append(int(bid))
+	for bid in to_erase:
+		ruins.erase(bid)
+
+
+## 球面气候块 A* 寻路（供星球层干线规划与探险队路径评估使用）
+func find_block_path(p_start_bid: int, p_end_bid: int, p_allow_ocean: bool = false, p_max_steps: int = 360) -> Array[int]:
+	var out: Array[int] = []
+	if p_start_bid < 0 or p_start_bid >= TOTAL_BLOCKS or p_end_bid < 0 or p_end_bid >= TOTAL_BLOCKS:
+		return out
+	if p_start_bid == p_end_bid:
+		out.append(p_start_bid)
+		return out
+	var end_dir := blk_dir[p_end_bid]
+	var open_list: Array[int] = [p_start_bid]
+	var came_from: Dictionary = {p_start_bid: -1}
+	var g_score: Dictionary = {p_start_bid: 0.0}
+	var f_score: Dictionary = {p_start_bid: _block_heuristic(p_start_bid, end_dir)}
+	var expanded := 0
+	while not open_list.is_empty() and expanded < p_max_steps * 6:
+		expanded += 1
+		var best_idx := 0
+		var best_f := float(f_score.get(open_list[0], 1e18))
+		for i in range(1, open_list.size()):
+			var fi := float(f_score.get(open_list[i], 1e18))
+			if fi < best_f:
+				best_f = fi
+				best_idx = i
+		var cur := open_list[best_idx]
+		open_list.remove_at(best_idx)
+		if cur == p_end_bid:
+			var trace: Array[int] = []
+			var node := cur
+			while node >= 0:
+				trace.append(node)
+				node = int(came_from.get(node, -1))
+			trace.reverse()
+			return trace
+		var cur_g := float(g_score.get(cur, 1e18))
+		if cur_g > float(p_max_steps) * 3.0:
+			continue
+		var nb_base := cur * 4
+		for k in 4:
+			var nb := blk_neighbors[nb_base + k]
+			var lf := blk_land_frac[nb]
+			if not p_allow_ocean and lf < 0.08 and nb != p_end_bid:
+				continue
+			var step_cost := 1.0 if lf >= 0.45 else (1.8 if lf >= 0.08 else 3.2)
+			var tentative_g := cur_g + step_cost
+			if tentative_g < float(g_score.get(nb, 1e18)):
+				came_from[nb] = cur
+				g_score[nb] = tentative_g
+				f_score[nb] = tentative_g + _block_heuristic(nb, end_dir)
+				if not open_list.has(nb):
+					open_list.append(nb)
+	return out
+
+
+func _block_heuristic(p_bid: int, p_end_dir: Vector3) -> float:
+	var ang := acos(clampf(blk_dir[p_bid].dot(p_end_dir), -1.0, 1.0))
+	return ang * (EQUIV_RADIUS_KM / 1.2)
+
+
+## 区域温度预报扇形图（v3 §6.3）：按气候块纬度与海洋热惯性把集合预报映射为局部温度区间与危险日历
+func compute_block_forecast_fan(p_block_id: int, p_forecast: Dictionary) -> Dictionary:
+	var days: Array = p_forecast.get("days", [])
+	var n := days.size()
+	if p_block_id < 0 or p_block_id >= TOTAL_BLOCKS or n == 0:
+		return {"days": [], "median": [], "p25": [], "p75": [], "p05": [], "p95": [], "danger_cold_20": 0.0, "danger_cold_40": 0.0, "danger_hot_45": 0.0, "danger_hot_70": 0.0}
+	var lat_offset := (blk_cos_lat[p_block_id] - 0.72) * 26.0
+	var inertia := clampf(1.0 - blk_land_frac[p_block_id], 0.0, 1.0) * 0.25
+	var cur_t := blk_temp_c[p_block_id]
+	var temps: Array = p_forecast.get("temperatures", [])
+	var t_p25: Array = p_forecast.get("temp_p25", p_forecast.get("temp_mins", []))
+	var t_p75: Array = p_forecast.get("temp_p75", p_forecast.get("temp_maxs", []))
+	var t_p05: Array = p_forecast.get("temp_p05", p_forecast.get("temp_mins", []))
+	var t_p95: Array = p_forecast.get("temp_p95", p_forecast.get("temp_maxs", []))
+	var med_out: Array[float] = []
+	var p25_out: Array[float] = []
+	var p75_out: Array[float] = []
+	var p05_out: Array[float] = []
+	var p95_out: Array[float] = []
+	var c20 := 0.0
+	var c40 := 0.0
+	var h45 := 0.0
+	var h70 := 0.0
+	var cur_m := cur_t
+	for i in n:
+		var raw_m := float(temps[i]) + lat_offset
+		var raw_25 := float(t_p25[i]) + lat_offset if i < t_p25.size() else raw_m - 4.0
+		var raw_75 := float(t_p75[i]) + lat_offset if i < t_p75.size() else raw_m + 4.0
+		var raw_05 := float(t_p05[i]) + lat_offset if i < t_p05.size() else raw_m - 9.0
+		var raw_95 := float(t_p95[i]) + lat_offset if i < t_p95.size() else raw_m + 9.0
+		cur_m = lerpf(cur_m, raw_m, 0.45 - inertia)
+		var shift := cur_m - raw_m
+		var v25 := minf(cur_m, raw_25 + shift)
+		var v75 := maxf(cur_m, raw_75 + shift)
+		var v05 := minf(v25, raw_05 + shift)
+		var v95 := maxf(v75, raw_95 + shift)
+		med_out.append(snappedf(cur_m, 0.1))
+		p25_out.append(snappedf(v25, 0.1))
+		p75_out.append(snappedf(v75, 0.1))
+		p05_out.append(snappedf(v05, 0.1))
+		p95_out.append(snappedf(v95, 0.1))
+		if i < 30:
+			c20 = maxf(c20, _prob_below(v05, v25, cur_m, v75, v95, -20.0))
+			c40 = maxf(c40, _prob_below(v05, v25, cur_m, v75, v95, -40.0))
+			h45 = maxf(h45, _prob_above(v05, v25, cur_m, v75, v95, 45.0))
+			h70 = maxf(h70, _prob_above(v05, v25, cur_m, v75, v95, 70.0))
+	return {
+		"block_id": p_block_id,
+		"days": days.duplicate(),
+		"median": med_out,
+		"p25": p25_out,
+		"p75": p75_out,
+		"p05": p05_out,
+		"p95": p95_out,
+		"danger_cold_20": snappedf(c20, 0.01),
+		"danger_cold_40": snappedf(c40, 0.01),
+		"danger_hot_45": snappedf(h45, 0.01),
+		"danger_hot_70": snappedf(h70, 0.01),
+	}
+
+
+static func _prob_below(p05: float, p25: float, p50: float, p75: float, p95: float, thresh: float) -> float:
+	if thresh <= p05:
+		return 0.0
+	if thresh <= p25:
+		return lerpf(0.05, 0.25, (thresh - p05) / maxf(0.1, p25 - p05))
+	if thresh <= p50:
+		return lerpf(0.25, 0.50, (thresh - p25) / maxf(0.1, p50 - p25))
+	if thresh <= p75:
+		return lerpf(0.50, 0.75, (thresh - p50) / maxf(0.1, p75 - p50))
+	if thresh <= p95:
+		return lerpf(0.75, 0.95, (thresh - p75) / maxf(0.1, p95 - p75))
+	return 1.0
+
+
+static func _prob_above(p05: float, p25: float, p50: float, p75: float, p95: float, thresh: float) -> float:
+	return clampf(1.0 - _prob_below(p05, p25, p50, p75, p95, thresh), 0.0, 1.0)
 
 
 # ── 21,600 块纯电磁波频谱气候求解（零 global_temp 混合！） ─────────
@@ -1203,15 +1439,20 @@ func to_dict() -> Dictionary:
 	temp_q.resize(TOTAL_BLOCKS)
 	for i in TOTAL_BLOCKS:
 		temp_q[i] = int(roundf(blk_temp_c[i] * 10.0))
+	var ruins_out: Dictionary = {}
+	for rk in ruins:
+		ruins_out[str(rk)] = ruins[rk]
 	return {
 		"seed": map_seed,
 		"atmo_vapor_m3": atmo_vapor_m3,
 		"capital_block_id": capital_block_id,
 		"satellite_weather_active": satellite_weather_active,
+		"satellite_survey_active": satellite_survey_active,
 		"deep_radar_active": deep_radar_active,
 		"explored_ids": explored_ids,
 		"block_snapshots": snaps_out,
 		"subcell_remaining": sub_out,
+		"ruins": ruins_out,
 		"temp_q": Array(temp_q),
 	}
 
@@ -1223,6 +1464,7 @@ func from_dict(p_data: Dictionary) -> bool:
 	atmo_vapor_m3 = float(p_data.get("atmo_vapor_m3", 14000000.0))
 	capital_block_id = int(p_data.get("capital_block_id", -1))
 	satellite_weather_active = bool(p_data.get("satellite_weather_active", false))
+	satellite_survey_active = bool(p_data.get("satellite_survey_active", false))
 	deep_radar_active = bool(p_data.get("deep_radar_active", false))
 	for bid in p_data.get("explored_ids", []):
 		var i := int(bid)
@@ -1235,6 +1477,9 @@ func from_dict(p_data: Dictionary) -> bool:
 	subcell_remaining.clear()
 	for k in p_data.get("subcell_remaining", {}):
 		subcell_remaining[int(str(k))] = float(p_data["subcell_remaining"][k])
+	ruins.clear()
+	for k in p_data.get("ruins", {}):
+		ruins[int(str(k))] = p_data["ruins"][k]
 	var tq: Array = p_data.get("temp_q", [])
 	for i in mini(tq.size(), TOTAL_BLOCKS):
 		blk_temp_c[i] = float(int(tq[i])) * 0.1

@@ -6,7 +6,7 @@ set -euo pipefail
 #   ./tests/run_verify.sh [--all | --headless | --visual] [--shot-dir <dir>]
 # 环境变量：
 #   GODOT_BIN            指定 Godot 可执行文件（默认 godot）
-#   THREEBODY_SHOT_DIR   指定 9 张实机截图输出目录（默认 /tmp/threebody_verify_shots）
+#   THREEBODY_SHOT_DIR   指定 10 张实机截图输出目录（默认 /tmp/threebody_verify_shots）
 #   PRESERVE_GODOT_HOME  设为 1 时不重写 HOME / XDG_* 临时隔离目录
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -20,9 +20,9 @@ usage() {
 用法: ./tests/run_verify.sh [选项]
 
 选项:
-  --all              执行全部 6 项验证（5 项无头测试 + Vulkan 实机 9 图视觉回归，默认）
+  --all              执行全部 6 项验证（5 项无头测试 + Vulkan 实机 10 图视觉回归，默认）
   --headless         仅执行 5 项无头门禁测试（--quit / core_sim / playthrough / persistence / ui_flow）
-  --visual           仅执行 Vulkan 实机视觉回归（1920x1080 & 1280x720 零重叠检测 + 9 张 PNG 截图）
+  --visual           仅执行 Vulkan 实机视觉回归（1920x1080 & 1280x720 零重叠检测 + 10 张 PNG 截图）
   --shot-dir <dir>   指定实机截图输出目录（默认 /tmp/threebody_verify_shots）
   -h, --help         显示此帮助信息
 EOF
@@ -84,18 +84,18 @@ run_headless_stage() {
 	echo "============================================================"
 	echo "[VERIFY] ${label}"
 	echo "============================================================"
-	"${GODOT_BIN}" --headless --path "${PROJECT_ROOT}" "$@"
+	timeout 120s "${GODOT_BIN}" --headless --path "${PROJECT_ROOT}" "$@"
 	PASSED+=("${label}")
 }
 
 run_visual_stage() {
 	echo "============================================================"
-	echo "[VERIFY] 6/6 visual_verify_test (1920x1080 & 1280x720 + 11 PNG)"
+	echo "[VERIFY] 6/6 visual_verify_test (1920x1080 & 1280x720 + 10 PNG)"
 	echo "============================================================"
 	mkdir -p "${SHOT_DIR}"
 	export THREEBODY_SHOT_DIR="${SHOT_DIR}"
 
-	local cmd=("${GODOT_BIN}" --path "${PROJECT_ROOT}" --resolution 1920x1080 res://tests/visual_verify_test.tscn)
+	local cmd=(timeout 120s "${GODOT_BIN}" --path "${PROJECT_ROOT}" --resolution 1920x1080 res://tests/visual_verify_test.tscn)
 	if [[ -n "${DISPLAY:-}" ]]; then
 		"${cmd[@]}"
 	elif [[ -S /tmp/.X11-unix/X0 ]]; then
@@ -114,7 +114,7 @@ if [[ "${MODE}" == "all" || "${MODE}" == "headless" ]]; then
 	run_headless_stage "1/6 parse_and_startup (--quit)" --quit
 	run_headless_stage "2/6 core_sim_test" res://tests/core_sim_test.tscn
 	run_headless_stage "3/6 playthrough_verify_test (零作弊前中期通关)" res://tests/playthrough_verify_test.tscn
-	run_headless_stage "4/6 persistence_test (schema 22 往返)" res://tests/persistence_test.tscn
+	run_headless_stage "4/6 persistence_test (schema 23 往返)" res://tests/persistence_test.tscn
 	run_headless_stage "5/6 ui_flow_test" res://tests/ui_flow_test.tscn
 fi
 
@@ -135,15 +135,14 @@ if [[ "${MODE}" == "all" || "${MODE}" == "visual" ]]; then
 	for shot in \
 		01_cover_title.png \
 		02_start_menu.png \
-		03_global_soft_fog.png \
-		04_micro_colony_construction.png \
-		05_overlay_thermal_softfog.png \
-		06_hub_automation_disconnected.png \
-		07_tech_tree_empirical.png \
-		08_starmap_intermittent_obs.png \
-		09_blueprint_cancel.png \
-		10_conduit_inspector.png \
-		11_hub_network_highlight.png; do
+		03_region_micro_view.png \
+		04_planet_trunks_view.png \
+		05_overlay_f4_thermal.png \
+		06_overlay_f7_margin_and_plan.png \
+		07_building_inspector_modules.png \
+		08_forecast_fan_chart.png \
+		09_tech_tree_v3.png \
+		10_starmap_8track.png; do
 		if [[ -f "${SHOT_DIR}/${shot}" ]]; then
 			echo "  - ${SHOT_DIR}/${shot}"
 		else
@@ -152,6 +151,6 @@ if [[ "${MODE}" == "all" || "${MODE}" == "visual" ]]; then
 		fi
 	done
 	echo ""
-	echo "[NEXT] 请对照 docs/验证方案.md 逐张人工/AI 审验上述 11 张 PNG 截图！"
+	echo "[NEXT] 请对照 docs/验证方案.md 逐张人工/AI 审验上述 10 张 PNG 截图！"
 fi
 echo "============================================================"

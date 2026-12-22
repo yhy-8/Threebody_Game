@@ -1,7 +1,8 @@
 class_name GameData
 extends RefCounted
-## v2.0 统一数据配置加载器：
-## 加载 34 种六分类精炼硬核资源、六大网络、6 类线网小建筑、1m×1m 现实尺度固定建筑与实证科技解锁树。
+## Core Design v3 统一数据配置加载器：
+## 加载 2 种流态 + 33 种物品（含易损/耐久/干体属性）、6 级统一优先级、无向道路与管线、
+## 星球层干线、建筑可选模块、6 种实证科技包配方、全量 v3 建筑与 15 节点无环 DAG 科技树。
 
 const DATA_DIR := "res://resources/data/"
 
@@ -12,13 +13,28 @@ var ore_resource_ids: Array[String] = []
 var field_resource_ids: Array[String] = []
 var tech_resource_ids: Array[String] = []
 var resources_by_category: Dictionary = {}
-var networks: Dictionary = {}
-var network_order: Array[String] = []
-var conduits: Dictionary = {}
-var conduit_order: Array[String] = []
+
+var priority_classes: Array = []
+var priority_class_map: Dictionary = {}
+
+var tile_infra: Dictionary = {}
+var tile_infra_order: Array[String] = []
+var road_ids: Array[String] = []
+var utility_line_ids: Array[String] = []
+
+var trunks: Dictionary = {}
+var trunk_order: Array[String] = []
+
+var modules: Dictionary = {}
+var module_order: Array[String] = []
+
+var tech_pack_recipes: Dictionary = {}
+var tech_pack_order: Array[String] = []
+
 var categories: Array = []
 var buildings: Dictionary = {}
 var building_order: Array[String] = []
+
 var techs: Dictionary = {}
 var tech_order: Array[String] = []
 var errors: PackedStringArray = PackedStringArray()
@@ -33,10 +49,18 @@ func load_all() -> bool:
 	field_resource_ids.clear()
 	tech_resource_ids.clear()
 	resources_by_category.clear()
-	networks.clear()
-	network_order.clear()
-	conduits.clear()
-	conduit_order.clear()
+	priority_classes.clear()
+	priority_class_map.clear()
+	tile_infra.clear()
+	tile_infra_order.clear()
+	road_ids.clear()
+	utility_line_ids.clear()
+	trunks.clear()
+	trunk_order.clear()
+	modules.clear()
+	module_order.clear()
+	tech_pack_recipes.clear()
+	tech_pack_order.clear()
 	categories.clear()
 	buildings.clear()
 	building_order.clear()
@@ -61,14 +85,35 @@ func load_all() -> bool:
 				field_resource_ids.append(rid)
 			elif cat == "tech":
 				tech_resource_ids.append(rid)
-		for item in bdoc.get("networks", []):
-			var nid := str(item["id"])
-			networks[nid] = item
-			network_order.append(nid)
-		for item in bdoc.get("conduits", []):
-			var cid := str(item["id"])
-			conduits[cid] = item
-			conduit_order.append(cid)
+
+		for pc in bdoc.get("priority_classes", []):
+			priority_classes.append(pc)
+			priority_class_map[str(pc["id"])] = pc
+
+		for item in bdoc.get("tile_infra", []):
+			var tid := str(item["id"])
+			tile_infra[tid] = item
+			tile_infra_order.append(tid)
+			if str(item.get("layer", "")) == "road":
+				road_ids.append(tid)
+			else:
+				utility_line_ids.append(tid)
+
+		for item in bdoc.get("trunks", []):
+			var kid := str(item["id"])
+			trunks[kid] = item
+			trunk_order.append(kid)
+
+		for item in bdoc.get("modules", []):
+			var mid := str(item["id"])
+			modules[mid] = item
+			module_order.append(mid)
+
+		for item in bdoc.get("tech_pack_recipes", []):
+			var pid := str(item["id"])
+			tech_pack_recipes[pid] = item
+			tech_pack_order.append(pid)
+
 		categories = bdoc.get("categories", []).duplicate(true)
 		for item in bdoc.get("buildings", []):
 			var bid := str(item["id"])
@@ -82,9 +127,38 @@ func load_all() -> bool:
 			techs[tid] = item
 			tech_order.append(tid)
 
-	if buildings.is_empty() or techs.is_empty() or networks.is_empty():
+	if buildings.is_empty() or techs.is_empty() or tile_infra.is_empty():
 		errors.append("核心数据表为空")
+	else:
+		_validate_tech_dag()
 	return errors.is_empty()
+
+
+func _validate_tech_dag() -> void:
+	# 校验科技树无环且前置均存在
+	var state: Dictionary = {} # 0=unvisited, 1=visiting, 2=done
+	for tid in tech_order:
+		for req in techs[tid].get("prereqs", []):
+			if not techs.has(str(req)):
+				errors.append("科技 %s 引用了不存在的前置 %s" % [tid, str(req)])
+	for tid in tech_order:
+		if int(state.get(tid, 0)) == 0:
+			if _dfs_has_cycle(tid, state):
+				errors.append("科技树存在循环依赖: %s" % tid)
+				break
+
+
+func _dfs_has_cycle(p_id: String, p_state: Dictionary) -> bool:
+	p_state[p_id] = 1
+	for req in techs.get(p_id, {}).get("prereqs", []):
+		var r := str(req)
+		var st := int(p_state.get(r, 0))
+		if st == 1:
+			return true
+		if st == 0 and techs.has(r) and _dfs_has_cycle(r, p_state):
+			return true
+	p_state[p_id] = 2
+	return false
 
 
 func _load_json(p_name: String) -> Dictionary:
@@ -103,12 +177,28 @@ func get_resource(p_id: String) -> Dictionary:
 	return resources.get(p_id, {})
 
 
-func get_network(p_id: String) -> Dictionary:
-	return networks.get(p_id, {})
+func get_resource_durability(p_id: String) -> String:
+	return str(get_resource(p_id).get("durability", "durable"))
 
 
-func get_conduit(p_id: String) -> Dictionary:
-	return conduits.get(p_id, {})
+func is_resource_durable(p_id: String) -> bool:
+	return get_resource_durability(p_id) == "durable"
+
+
+func get_tile_infra(p_id: String) -> Dictionary:
+	return tile_infra.get(p_id, {})
+
+
+func get_trunk(p_id: String) -> Dictionary:
+	return trunks.get(p_id, {})
+
+
+func get_module(p_id: String) -> Dictionary:
+	return modules.get(p_id, {})
+
+
+func get_tech_pack_recipe(p_id: String) -> Dictionary:
+	return tech_pack_recipes.get(p_id, {})
 
 
 func get_building(p_id: String) -> Dictionary:
@@ -119,17 +209,12 @@ func get_tech(p_id: String) -> Dictionary:
 	return techs.get(p_id, {})
 
 
-func get_conduit_for_network(p_net_type: String) -> String:
-	var nd := get_network(p_net_type)
-	return str(nd.get("conduit", "mat_path"))
+func get_priority_class_name(p_class_id: String) -> String:
+	return str(priority_class_map.get(p_class_id, {}).get("name", p_class_id))
 
 
-func get_conduits_for_network(p_net_type: String) -> Array[String]:
-	var out: Array[String] = []
-	for cid in conduit_order:
-		if str(conduits[cid].get("network", "")) == p_net_type:
-			out.append(cid)
-	return out
+func default_priority_order() -> Array[String]:
+	return ["command", "infra", "survival", "production", "research", "other"]
 
 
 func format_cost(p_cost: Dictionary) -> String:

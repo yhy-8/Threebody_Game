@@ -128,11 +128,11 @@ layout_mode = 2
 size_flags_horizontal = 3
 theme_override_colors/font_color = Color(0.56, 0.67, 0.82, 0.86)
 theme_override_font_sizes/font_size = 13
-text = "CUBE-SPHERE R≈50KM  ·  纯电磁频谱气候  ·  路线 A 纯四体混沌  ·  34 种精炼工业链  ·  四阶断网自治"
+text = "CUBE-SPHERE R≈50KM  ·  区域—干线双层视角  ·  35 种物理资源  ·  8 轨集合预报  ·  文明长河"
 
 [node name="VersionLabel" type="Label" parent="FooterBar"]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.86, 0.76, 0.50, 0.90)
 theme_override_font_sizes/font_size = 13
-text = "v2.0 · 前中期可玩版"
+text = "v3.0 · 区域—干线·呼吸生存"
 horizontal_alignment = 2

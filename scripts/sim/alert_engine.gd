@@ -1,144 +1,264 @@
 class_name AlertEngine
 extends RefCounted
-## v2.0 去预设事件 · 信息主权物理告警引擎：
-## 严格遵循软迷雾与现实合理化：
-## - L0（未建温度站前）：仅基于首都/联网有人的定性人体冷热感知（绝不提前泄露精确 °C 或未监测区秘密）；
-## - L1（建成并联网温度站/辐射站后）：升级精确 °C / mSv/h 读数与降效百分比；
-## - L2（轨道超算 + 集合预报）：趋势与致死红线提前预警；
-## - 新增：断网失联区域告警、在途探险队失联告警。
-
-const CubeSphereMapScript = preload("res://scripts/sim/cube_sphere_map.gd")
+## Core Design v3 三级五要素告警引擎（§31.1）：
+## - 100% 物理与系统状态驱动，严禁预设事件弹窗；
+## - 每条告警包含：发生地 + 发生了什么 + 量化影响 + 预计何时恶化 + 建议动作/一键跳转；
+## - 科技联动精度（L0 人体定性 → L1 定量 °C 与降效 → L2 辐射与集合危险日历）；
+## - 危急（critical）告警自动触发长眠快进退回 1×。
 
 var active_alerts: Array = []
 var history: Array = []
-var _last_posted_day: Dictionary = {}
+var _cooldowns: Dictionary = {}
+var _next_id: int = 1
 
 
 func reset() -> void:
 	active_alerts.clear()
 	history.clear()
-	_last_posted_day.clear()
+	_cooldowns.clear()
+	_next_id = 1
 
 
-func evaluate(p_day: float, p_alert_tier: int, _p_sky_climate: Dictionary, p_forecast: Dictionary,
-		p_map: CubeSphereMapScript, p_sim, p_net) -> Array:
+func evaluate(p_day: float, p_alert_tier: int, p_sky_climate: Dictionary, p_forecast: Dictionary,
+		p_map: CubeSphereMap, p_reg_mgr: RegionManager, p_sim: WorldSim, p_infra: InfraEngine) -> Dictionary:
 	active_alerts.clear()
 	var newly_posted: Array = []
-	if p_map == null or p_sim == null:
-		return newly_posted
+	var should_wake_warp := false
 
-	var cap_blk := p_map.capital_block_id
-	var has_cap := cap_blk >= 0 and cap_blk < CubeSphereMapScript.TOTAL_BLOCKS
-	var cap_temp := p_map.blk_temp_c[cap_blk] if has_cap else 18.0
-	var cap_rad := p_map.blk_rad_msv[cap_blk] if has_cap else 0.4
-	var quant_temp := has_cap and p_map.has_quantitative_temp(cap_blk)
-	var quant_rad := has_cap and p_map.has_quantitative_rad(cap_blk)
+	for rid in p_reg_mgr.region_order:
+		var reg: Dictionary = p_reg_mgr.regions[rid]
+		if str(reg.get("status", "")) == "abandoned":
+			continue
+		var rname := str(reg["name"])
+		var c_tid := int(reg["center_tid"])
+		var blk_id := int(reg["center_block_id"])
+		var fid := int(reg.get("link_fidelity", RegionManager.LINK_LOST))
 
-	# 1. 首都与已监测区温/辐告警（严格按是否建成联网温度站/辐射站分层表述）
-	if cap_temp < 2.0:
-		var lvl := "critical" if cap_temp < -20.0 else "warn"
-		var txt := ""
-		if not quant_temp:
-			txt = "首都居民反映寒意刺骨、河面开始结冰，露天作业明显变慢。" if cap_temp > -18.0 else "人们惊恐回报严寒逼近极限，未保温居所随时可能失守！"
-		else:
-			var eff_drop := int(roundf(clampf((4.0 - cap_temp) * 2.5, 5.0, 90.0)))
-			txt = "首都区块室外 %.1f°C，未接调温网建筑将迅速降温并降效约 %d%%。" % [cap_temp, eff_drop]
-		_push("cold", lvl, 1 if quant_temp else 0, txt, p_day, newly_posted)
-	elif cap_temp > 36.0:
-		var lvl := "critical" if cap_temp > 56.0 else "warn"
-		var txt := ""
-		if not quant_temp:
-			txt = "工匠反映烈日灼人、河道水面萎缩，露天劳作效率下降。" if cap_temp < 54.0 else "滚烫热浪席卷首都，浅水迅速蒸发，建筑内温持续飙升！"
-		else:
-			var eff_drop := int(roundf(clampf((cap_temp - 34.0) * 2.8, 5.0, 90.0)))
-			txt = "首都区块室外 %.1f°C，请确保热泵与蒸发冷却塔水电充足，否则建筑内温将突破毁损线（降效约 %d%%）。" % [cap_temp, eff_drop]
-		_push("heat", lvl, 1 if quant_temp else 0, txt, p_day, newly_posted)
+		# 1. 失联告警（危急）
+		if fid == RegionManager.LINK_LOST and rid != p_reg_mgr.capital_region_id:
+			var dh := float(reg.get("disconnect_hours", 0.0))
+			if dh >= 0.5:
+				var a := _make_alert(p_day, "critical", rid, rname,
+					"通信链路已中断（失联 %.1f 小时）" % dh,
+					"无法获取新快照或下达指令，区域正按本地预案自主运行",
+					"若长时间失联且无高阶预案，乱纪元可能造成不可控伤亡",
+					"检查干线状态或等待无线电辐射干扰消退", c_tid, true)
+				active_alerts.append(a)
+				if _post_if_ready("lost_%d" % rid, p_day, 2.0, a, newly_posted):
+					should_wake_warp = true
+			continue
 
-	if cap_rad > 2.5:
-		var lvl := "critical" if cap_rad > 8.0 else "warn"
-		var txt := "人们出现不明眩晕与皮肤灼痛，露天作业风险骤增。" if not quant_rad \
-			else "首都辐射监测读数 %.2f mSv/h（超安全线 2.5），精密设施与户外搬运降效。" % cap_rad
-		_push("rad", lvl, 1 if quant_rad else 0, txt, p_day, newly_posted)
+		var has_t := p_map.has_quantitative_temp(blk_id) and p_alert_tier >= 1
+		var has_r := p_map.has_quantitative_rad(blk_id) and p_alert_tier >= 1
+		var temp_c := p_map.blk_temp_c[blk_id]
+		var rad_msv := p_map.blk_rad_msv[blk_id]
+		var band_lbl := CubeSphereMap.qualitative_temp_label(temp_c)
 
-	# 2. 指挥中心与生存红线告警
-	if p_sim.cc_awake_commanders <= 2:
-		_push("cc_cmd", "critical", p_alert_tier,
-			"指挥中心仅余 %d 名清醒指挥员（另有 %d 人内置脱水）！最后 1 人倒下即文明终结。" % [
-				p_sim.cc_awake_commanders, p_sim.cc_dehydrated_commanders
-			], p_day, newly_posted)
-	if p_sim.food_days_left < 3.0:
-		var txt := "聚落口粮见底，人们报告即将断炊！" if p_alert_tier <= 0 \
-			else "口粮仅够维持约 %.1f 天，个人随身缓存耗尽将直接饿死！" % p_sim.food_days_left
-		_push("low_food", "critical", p_alert_tier, txt, p_day, newly_posted)
-	if p_sim.water_days_left < 3.0:
-		var txt := "蓄水见底，居民饮水与生产供水告急！" if p_alert_tier <= 0 \
-			else "可用液态水仅够维持约 %.1f 天！" % p_sim.water_days_left
-		_push("low_water", "critical", p_alert_tier, txt, p_day, newly_posted)
-	if p_sim.damaged_building_count > 0:
-		_push("dmg_bldg", "warn", p_alert_tier,
-			"当前有 %d 座设施损坏停运（内部物资已毁），正由所属网络中心消耗建材派修。" % p_sim.damaged_building_count,
-			p_day, newly_posted)
+		# 2. 气候与温度承压告警（L0 定性 → L1 定量）
+		if temp_c < -15.0 or temp_c > 45.0:
+			var extreme := temp_c < -35.0 or temp_c > 65.0
+			var lvl := "critical" if extreme else "warning"
+			var what := ""
+			var impact := ""
+			if has_t:
+				what = "室外气温已达 %.1f°C（%s）" % [temp_c, band_lbl]
+				impact = "未充分供热/制冷的建筑效率将快速衰减"
+			else:
+				what = "居民反映外界天气「%s」" % band_lbl
+				impact = "户外作业风险攀升，生产效率下降（建温度站可获精确读数）"
+			var a := _make_alert(p_day, lvl, rid, rname, what, impact,
+				"若持续恶化数小时内将出现人员伤亡与结构损坏",
+				"切换至极寒龟缩/极热散热模式或下达龟缩令", c_tid, extreme)
+			active_alerts.append(a)
+			if _post_if_ready("temp_%d_%s" % [rid, lvl], p_day, 2.5, a, newly_posted) and extreme:
+				should_wake_warp = true
 
-	# 3. 通信断网失联、阻路残骸与停电告警
-	if p_net != null:
-		if p_net.disconnected_building_count > 0:
-			_push("comm_lost", "warn", p_alert_tier,
-				"有 %d 座远方设施与首都通信中断（失联态禁止手动操控，当前完全依赖当地网络中心本地自动化预案运行）。" % p_net.disconnected_building_count,
-				p_day, newly_posted)
-		if p_net.wreck_count > 0:
-			_push("wrecks", "warn", p_alert_tier,
-				"路网上有 %d 处移动小建筑残骸阻塞通道，%s。" % [
-					p_net.wreck_count,
-					"部分维修队因环境超限已自动暂缓出动" if p_net.paused_repair_count > 0 else "网络中心正消耗材料派修清障"
-				], p_day, newly_posted)
-		if p_net.power_blackout_hubs > 0:
-			_push("blackout", "critical", p_alert_tier,
-				"警告：%d 座电网中心停电停摆！请启动应急人力发电机或待日照恢复太阳能完成黑启动。" % p_net.power_blackout_hubs,
-				p_day, newly_posted)
+		# 3. 高能辐射告警（L0 无仪器只能看病例，有辐射站定量播报）
+		if rad_msv >= 6.0:
+			var rad_crit := rad_msv >= 14.0
+			var what_r := "电离辐射高达 %.1f mSv/h" % rad_msv if has_r else "区域出现异常辐射灼伤病例（缺少辐射监测站）"
+			var imp_r := "无线电可能中断，无屏蔽建筑人员将受辐射伤亡" if rad_crit else "室外作业与无屏蔽设施承压"
+			var a := _make_alert(p_day, "critical" if rad_crit else "warning", rid, rname, what_r, imp_r,
+				"持续高辐射将在数小时内危及清醒人口", "开启辐射屏蔽或脱水入覆土仓/堡垒", c_tid, rad_crit)
+			active_alerts.append(a)
+			if _post_if_ready("rad_%d" % rid, p_day, 2.5, a, newly_posted) and rad_crit:
+				should_wake_warp = true
 
-	# 4. L2 集合预报趋势与红线预警（仅在已有望远镜观测预报时触发）
-	if p_alert_tier >= 2 and not p_forecast.is_empty() and int(p_forecast.get("available", 0)) > 0:
-		var rel_max := int(p_forecast.get("reliable_max_days", 0))
-		var temps: Array = p_forecast.get("temperatures", [])
-		var check_n := mini(maxi(12, rel_max), temps.size())
-		var min_f := 999.0
-		var max_f := -999.0
-		var min_d := -1
-		var max_d := -1
+		# 4. 粮水储备告急告警
+		var awake := int(reg["pop"]["awake_housed"]) + int(reg["pop"]["awake_homeless"]) + int(reg["pop"]["growing"])
+		if awake > 0:
+			var food_days := float(reg["resources"].get("food", 0.0)) / maxf(1.0, float(awake))
+			var water_days := float(reg["resources"].get("water", 0.0)) / maxf(0.02, float(awake) * 0.02)
+			if food_days < 3.0:
+				var fc := food_days < 1.2
+				var a := _make_alert(p_day, "critical" if fc else "warning", rid, rname,
+					"口粮储备仅够 %.1f 天" % food_days,
+					"耗尽后居民进入饥饿（效率 ×0.5）并逐步饿死",
+					"预计 %.1f 天后断粮" % maxf(0.1, food_days),
+					"扩建农田/温室、经干线调粮或脱水降耗", c_tid, fc)
+				active_alerts.append(a)
+				if _post_if_ready("food_%d" % rid, p_day, 3.0, a, newly_posted) and fc:
+					should_wake_warp = true
+			if water_days < 2.0 and float(reg["stats"]["water_gen_m3"]) < float(reg["stats"]["water_req_m3"]) * 0.9:
+				var wc := water_days < 0.8
+				var a := _make_alert(p_day, "critical" if wc else "warning", rid, rname,
+					"液态水供应告急（库存 %.1f 天）" % water_days,
+					"断水后仅靠 1 天个人缓存，2 天内即大面积渴死",
+					"预计 %.1f 天后严重断水" % maxf(0.1, water_days),
+					"建取水点/融冰站/蓄水塔或开启脱水产水", c_tid, wc)
+				active_alerts.append(a)
+				if _post_if_ready("water_%d" % rid, p_day, 2.0, a, newly_posted) and wc:
+					should_wake_warp = true
+
+		# 5. 电网停摆 / 储水冻结 / 枢纽受损
+		var p_req := float(reg["stats"]["power_req_kw"])
+		var p_gen := float(reg["stats"]["power_gen_kw"])
+		if p_req > 5.0 and p_gen <= 0.1 and float(reg["stats"]["battery_kwh"]) <= 0.5:
+			var a := _make_alert(p_day, "critical", rid, rname,
+				"区域电网完全停摆（0 kW）", "所有电力设施已停机", "热泵与水泵停止后室温将在数小时内失控",
+				"切换至「黑启动复苏」模式并启动应急人力/光伏电源", c_tid, true)
+			active_alerts.append(a)
+			if _post_if_ready("blackout_%d" % rid, p_day, 2.0, a, newly_posted):
+				should_wake_warp = true
+		if bool(reg["stats"].get("water_frozen", false)):
+			var a := _make_alert(p_day, "warning", rid, rname,
+				"部分建筑/储水设施内部结冰（T_in < 0°C）", "冻结存水暂时无法取用", "需尽快供热至 2°C 以上融化",
+				"加装本地炉灶或接入区域热网", c_tid, false)
+			active_alerts.append(a)
+			_post_if_ready("wfreeze_%d" % rid, p_day, 4.0, a, newly_posted)
+		if str(reg.get("status", "")) == "hub_damaged":
+			var a := _make_alert(p_day, "critical", rid, rname,
+				"区域枢纽受损停运", "本地自动化预案已失效且信使停发", "需立即抢修恢复中枢",
+				"确保本区工程站有钢材与人手优先抢修枢纽", c_tid, true)
+			active_alerts.append(a)
+			if _post_if_ready("hubdmg_%d" % rid, p_day, 2.0, a, newly_posted):
+				should_wake_warp = true
+		if int(reg["pop"]["awake_homeless"]) > 0:
+			var hl := int(reg["pop"]["awake_homeless"])
+			var a := _make_alert(p_day, "warning", rid, rname,
+				"存在 %d 名无家可归居民" % hl, "直接暴露在室外环境中极易伤亡", "严寒或酷热来袭时将立即出现死亡",
+				"建造居所或执行部分人口脱水入库", c_tid, false)
+			active_alerts.append(a)
+			_post_if_ready("homeless_%d" % rid, p_day, 4.0, a, newly_posted)
+
+	# 6. 建筑伤亡与逼近结构损坏告警（扫描全建筑）
+	var casualty_blds := 0
+	var critical_blds := 0
+	var first_crit_tid := -1
+	var first_crit_name := ""
+	for bid in p_sim.buildings:
+		var b: Dictionary = p_sim.buildings[bid]
+		if bool(b.get("under_construction", false)) or bool(b.get("damaged", false)):
+			continue
+		if bool(b.get("casualties_active", false)):
+			casualty_blds += 1
+			if first_crit_tid < 0:
+				first_crit_tid = CubeSphereMap.tile_id(int(b["face"]), int(b["u"]), int(b["v"]))
+				first_crit_name = str(b.get("name", "建筑"))
+		elif float(b.get("tolerance_margin_c", 99.0)) < 10.0:
+			critical_blds += 1
+			if first_crit_tid < 0:
+				first_crit_tid = CubeSphereMap.tile_id(int(b["face"]), int(b["u"]), int(b["v"]))
+				first_crit_name = str(b.get("name", "建筑"))
+	if casualty_blds > 0:
+		var a := _make_alert(p_day, "critical", -1, first_crit_name,
+			"%d 座建筑内正在发生人员伤亡！" % casualty_blds,
+			"室内温度或辐射已越过人体耐受红线", "数小时内可能导致人员全灭与建筑损坏",
+			"立刻开启 F7 耐受余量图层、供热/制冷或下达龟缩令", first_crit_tid, true)
+		active_alerts.append(a)
+		if _post_if_ready("casualty_global", p_day, 1.5, a, newly_posted):
+			should_wake_warp = true
+	elif critical_blds > 0:
+		var a := _make_alert(p_day, "warning", -1, first_crit_name,
+			"%d 座建筑逼近耐受极限（余量 < 10°C）" % critical_blds,
+			"继续恶化将触发损坏停运与易损物资损毁", "请查看 F7 越线倒计时",
+			"升级保温/覆土或加装热泵/蒸发冷却塔", first_crit_tid, false)
+		active_alerts.append(a)
+		_post_if_ready("margin_global", p_day, 3.0, a, newly_posted)
+
+	# 7. 集合预报红线预警（望远镜解锁后）
+	var f_mins: Array = p_forecast.get("temp_mins", [])
+	var f_maxs: Array = p_forecast.get("temp_maxs", [])
+	if not f_mins.is_empty():
+		var soon_cold := 999.0
+		var soon_hot := -999.0
+		var soon_day := -1
+		var check_n := mini(18, f_mins.size())
 		for i in check_n:
-			var ft := float(temps[i])
-			if ft < min_f:
-				min_f = ft
-				min_d = i + 1
-			if ft > max_f:
-				max_f = ft
-				max_d = i + 1
-		if min_f < -22.0 and min_d > 0:
-			_push("l2_cold", "warn", 2,
-				"L2 集合预警：约 +%d 天气温或跌至 %.1f°C（可信窗 %s），建议提前启动保温加固或配置极寒龟缩预案。" % [
-					min_d, min_f, str(p_forecast.get("reliable_text", ""))
-				], p_day, newly_posted)
-		if max_f > 56.0 and max_d > 0:
-			_push("l2_heat", "warn", 2,
-				"L2 集合预警：约 +%d 天气温或升至 %.1f°C（可信窗 %s），请提前保障冷却塔供水！" % [
-					max_d, max_f, str(p_forecast.get("reliable_text", ""))
-				], p_day, newly_posted)
-		var cat_d := int(p_forecast.get("catastrophe_day", -1))
-		if cat_d > 0:
-			_push("l2_cat", "critical", 2,
-				"L2 轨道红线：集合成员在约 +%d 天探测到撞星风险，建议切至「短中期高精度」并准备轨道修正！" % cat_d,
-				p_day, newly_posted)
+			if float(f_mins[i]) < soon_cold:
+				soon_cold = float(f_mins[i])
+				if soon_cold < -25.0 and soon_day < 0:
+					soon_day = i + 1
+			if float(f_maxs[i]) > soon_hot:
+				soon_hot = float(f_maxs[i])
+				if soon_hot > 52.0 and soon_day < 0:
+					soon_day = i + 1
+		if soon_cold < -28.0:
+			var a := _make_alert(p_day, "warning", p_reg_mgr.capital_region_id, "天文预报中心",
+				"集合预报显示未来 %d 天内可能骤降至 %.0f°C" % [maxi(1, soon_day), soon_cold],
+				"露天农业将停摆，水体可能冻结", "请预留脱水站吞吐时间提前龟缩",
+				"打开预报扇形图（P）并使用离线预案推演检验防线", -1, false)
+			active_alerts.append(a)
+			_post_if_ready("fc_cold", p_day, 8.0, a, newly_posted)
+		elif soon_hot > 55.0:
+			var a := _make_alert(p_day, "warning", p_reg_mgr.capital_region_id, "天文预报中心",
+				"集合预报显示未来 %d 天内可能飙升至 %.0f°C" % [maxi(1, soon_day), soon_hot],
+				"干体仓库若超 70°C 将受损，风冷热泵能效将大幅衰减", "请提前备足冷却用水",
+				"加装蒸发冷却塔/覆土加固并打开预报扇形图（P）", -1, false)
+			active_alerts.append(a)
+			_post_if_ready("fc_hot", p_day, 8.0, a, newly_posted)
 
-	return newly_posted
+	# 8. 干线中断告警
+	for tid in p_infra.trunk_order:
+		var tr: Dictionary = p_infra.trunks[tid]
+		if bool(tr.get("completed", false)) and int(tr.get("risk_level", 0)) == 3 and bool(tr.get("enabled", true)):
+			var a := _make_alert(p_day, "warning", int(tr["from_region_id"]), "干线 #%d" % tid,
+				"星球层干线受损中断", "跨区通信/物流或电水调剂已暂停", "待气候缓解由就近工程站抢修",
+				"切至星球视图检视干线并在安全期抢修", -1, false)
+			active_alerts.append(a)
+			_post_if_ready("trunk_%d" % tid, p_day, 4.0, a, newly_posted)
+
+	# 9. 指挥中心绝境告警
+	if p_sim.cc_awake_commanders <= 1 and p_sim.civ_founded:
+		var a := _make_alert(p_day, "critical", p_reg_mgr.capital_region_id, "指挥中心",
+			"仅余最后 1 名清醒指挥员死守文明中枢！",
+			"若其倒下当前文明即告覆灭", "请严密监控指挥中心储备与内温",
+			"确保储备舱粮水充足，回暖后尽快唤醒其余指挥员", -1, true)
+		active_alerts.append(a)
+		if _post_if_ready("cc_last_cmd", p_day, 4.0, a, newly_posted):
+			should_wake_warp = true
+
+	var _unused_sky := p_sky_climate
+	return {"newly_posted": newly_posted, "should_wake_warp": should_wake_warp}
 
 
-func _push(p_id: String, p_level: String, p_tier: int, p_text: String, p_day: float, p_newly: Array) -> void:
-	var item := {"id": p_id, "level": p_level, "tier": p_tier, "text": p_text, "day": int(floor(p_day))}
-	active_alerts.append(item)
-	var prev_day := float(_last_posted_day.get(p_id, -999.0))
-	if p_day - prev_day >= 8.0:
-		_last_posted_day[p_id] = p_day
-		history.append({"day": int(floor(p_day)), "level": p_level, "text": p_text})
-		while history.size() > 60:
-			history.pop_front()
-		p_newly.append(item)
+func _make_alert(p_day: float, p_level: String, p_rid: int, p_loc: String, p_what: String,
+		p_impact: String, p_eta: String, p_action: String, p_jump_tid: int, p_wake: bool) -> Dictionary:
+	return {
+		"id": _next_id,
+		"day": p_day,
+		"level": p_level,
+		"region_id": p_rid,
+		"location": p_loc,
+		"what": p_what,
+		"impact": p_impact,
+		"eta_text": p_eta,
+		"action_hint": p_action,
+		"jump_tid": p_jump_tid,
+		"trigger_sleep_wake": p_wake,
+		"text": "[%s] %s — %s" % [p_loc, p_what, p_action],
+	}
+
+
+func _post_if_ready(p_key: String, p_day: float, p_cd_days: float, p_alert: Dictionary, p_out: Array) -> bool:
+	var last := float(_cooldowns.get(p_key, -9999.0))
+	if p_day - last < p_cd_days:
+		return false
+	_cooldowns[p_key] = p_day
+	p_alert["id"] = _next_id
+	_next_id += 1
+	p_out.append(p_alert)
+	history.append(p_alert)
+	if history.size() > 160:
+		history.remove_at(0)
+	return true

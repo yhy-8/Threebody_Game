@@ -1,302 +1,273 @@
 extends Node
-## v2.0 全量核心系统端到端验证：
-## 1) 50km 浓缩半径星球：21,600 块 1,200m（864 大区 / 311 亿 1m 地块）+ 3×3 矿藏子格 + 1000×1000 稀疏占位；
-## 2) 纯电磁波频谱能量平衡（固化大气透过率常数，零 global_temp 混合）+ 21,600 块气候步进性能 < 25ms；
-## 3) 路线 A 纯四体物理（步 0 即纯 RK4，无 KeplerEphemeris）+ 真实望远镜断续观测（阶段 0→1→2 + 视差基线）；
-## 4) 30h/600s 时间尺度 + 1000×/5000× 高倍速稳态步进 + 3班2倒通勤；
-## 5) 真实热力学建筑内温 + 冷却塔耗水排热 + 施工建造进度 + 维修耗材；
-## 6) 探险中心托管探险队自动往返 + 软黑雾 + 断联操控锁 + 网络中心 4 阶段本地自动化自保；
-## 7) 现实合理化公理校验：测温站/辐射站零科研产出。
+## Core Design v3 核心模拟与 20 条闭环兜底全量无头单元测试
 
-const CubeSphereMapScript = preload("res://scripts/sim/cube_sphere_map.gd")
-const SkyModelScript = preload("res://scripts/sim/sky_model.gd")
+var _failed: int = 0
+var _passed: int = 0
 
-var _failures: int = 0
+
+func _assert(p_cond: bool, p_msg: String) -> void:
+	if p_cond:
+		_passed += 1
+	else:
+		_failed += 1
+		push_error("[FAIL] " + p_msg)
+		print("[FAIL] " + p_msg)
 
 
 func _ready() -> void:
-	_run()
-	if _failures == 0:
-		print("CORE_SIM_TEST_OK")
-	GameState.reset()
-	get_tree().quit(_failures)
+	print("=== Core Design v3 Core Simulation & Closed-Loop Verification ===")
+	_test_data_layer()
+	_test_planet_and_sky()
+	_test_cold_start_and_pop_conservation()
+	_test_undirected_utilities_and_startup_protection()
+	_test_thermal_cooling_and_stress_salvage()
+	_test_dehydration_breathing_and_cc()
+	_test_multi_region_trunks_links_and_automation()
+	_test_expeditions_ruins_and_long_river()
+
+	print("=== RESULT: passed=%d failed=%d ===" % [_passed, _failed])
+	get_tree().quit(0 if _failed == 0 else 1)
 
 
-func _run() -> void:
-	_expect(GameState.new_game("__core_sim_v2", {}, {"seed": 202612, "skip_validation": true}), "新建 v2 测试宇宙失败")
-	var cmap := GameState.planet
-	var sky := GameState.sky
+func _test_data_layer() -> void:
+	var d := GameData.new()
+	_assert(d.load_all(), "GameData v3 load_all zero errors: %s" % str(d.errors))
+	_assert(d.resources.size() == 35, "35 resources (2 flows + 32 items + dry_body)")
+	_assert(d.buildings.size() >= 70, "70+ v3 buildings loaded")
+	_assert(d.techs.size() == 15, "15 acyclic DAG tech nodes")
+	_assert(d.is_resource_durable("steel") and not d.is_resource_durable("food"), "Durability classification correct")
 
-	# 1. 50km 星球几何与 3×3 子格验证
-	_expect(CubeSphereMapScript.BLOCK_SIZE == 1200 and CubeSphereMapScript.SUBCELL_SIZE == 400, "气候块应为 1,200m、子格 400m")
-	_expect(CubeSphereMapScript.TOTAL_BLOCKS == 21600 and CubeSphereMapScript.TOTAL_REGIONS == 864, "全球应为 21,600 块 / 864 大区")
-	_expect(absf(CubeSphereMapScript.EQUIV_RADIUS_KM - 49.75) < 0.5, "等效星球半径应约 50 km")
-	_expect(cmap.blk_temp_c.size() == 21600 and cmap.regions.size() == 864, "SoA 气候数组尺寸错误")
-	for f in 6:
-		var d := CubeSphereMapScript.tile_to_dir(f, 18000, 52000)
-		var back := CubeSphereMapScript.dir_to_tile(d)
-		_expect(back.x == f and absi(back.y - 18000) <= 2 and absi(back.z - 52000) <= 2, "Cube-Sphere 面 %d 投影往返偏差" % f)
-	var edge_nb := CubeSphereMapScript.step_neighbor(0, CubeSphereMapScript.FACE_SIZE - 1, 36000, 1, 0)
-	_expect(edge_nb.x != 0, "Cube-Sphere 跨面步进应跃迁至邻面")
 
-	# 2. 现实合理化公理：34 种资源、测温站/辐射站零科研产出
-	_expect(GameState.data.resource_order.size() == 34, "资源表应含 34 种精炼工业与实证资源（当前 %d）" % GameState.data.resource_order.size())
-	for sensor_id in ["temp_station", "rad_station"]:
-		var sdef := GameState.data.get_building(sensor_id)
-		var sprod: Dictionary = sdef.get("produces", {})
-		for rid in sprod:
-			_expect(not str(rid).begins_with("sci_"), "违反现实合理化公理：%s 不得凭空产出科技包 %s" % [sensor_id, str(rid)])
+func _test_planet_and_sky() -> void:
+	GameState.new_game("V3CoreTest", 20260301, "standard", true)
+	var m := GameState.planet
+	var s := GameState.sky
+	_assert(m.TOTAL_BLOCKS == 21600, "21,600 climate blocks")
+	_assert(CubeSphereMap.qualitative_temp_band_id(-40.0) == 0 and CubeSphereMap.qualitative_temp_band_id(20.0) == 3 and CubeSphereMap.qualitative_temp_band_id(72.0) == 6, "7-band qualitative temperature mapping")
+	_assert(s.ENSEMBLE_COUNT == 8, "8-track ensemble forecast")
+	_assert(not s.can_open_starmap(), "Stage 0 naked-eye locks 3D starmap")
+	_assert(not s.get_naked_eye_sky_report().is_empty(), "Stage 0 generates qualitative naked-eye sky report")
+	_assert(SkyModel.is_radio_blackout(18.0) and not SkyModel.is_radio_blackout(4.0), "EM-spectrum radio blackout check")
+	var cands := GameState.get_start_candidates(3)
+	_assert(cands.size() >= 1, "Found valid river+ore capital spawn candidates")
+	var b0 := CubeSphereMap.block_id_of_tid(cands[0])
+	var nb := m.blk_neighbors[b0 * 4]
+	var path := m.find_block_path(b0, nb, true)
+	_assert(path.size() == 2, "Spherical climate-block A* pathfinder works")
 
-	# 3. 路线 A 纯四体 + 真实望远镜观测门控（0 望远镜锁星图）
-	_expect(not sky.can_open_starmap(false), "无望远镜时应禁止打开轨道星图")
-	_expect(bool(sky.get_observed_forecast().get("locked", false)), "无望远镜时集合预报应锁定")
-	var true_bodies := GameState.get_true_bodies_snapshot()
-	_expect(true_bodies.size() == 4, "纯四体应有 3 恒星 + 1 行星")
-	var em_srcs := GameState.get_star_em_sources()
-	_expect(not em_srcs.is_empty() and float(em_srcs[0]["flux_wm2"]) > 50.0, "恒星电磁频谱源应正常产出 W/m²")
 
-	# 4. 纯电磁频谱气候步进性能（21,600 块 < 25ms/step）与物理响应
-	var t0 := Time.get_ticks_usec()
-	cmap.step_environment(0.5, {"nova_flux": 0.0, "nova_rad": 0.0}, {}, em_srcs, 0.0)
-	var step_ms := float(Time.get_ticks_usec() - t0) / 1000.0
-	print("CLIMATE_STEP_21600_MS=", snappedf(step_ms, 0.1))
-	_expect(step_ms < 25.0, "21,600 块纯频谱气候步进耗时 %.1f ms 超标（上限 25ms）" % step_ms)
+func _test_cold_start_and_pop_conservation() -> void:
+	var cands := GameState.get_start_candidates(3)
+	var res := GameState.found_civilization(cands[0], "测试第一纪")
+	_assert(bool(res["ok"]), "Capital founded cleanly")
+	var sim := GameState.sim
+	_assert(sim.get_total_alive_pop() + sim.get_total_deaths() == sim.historical_total_pop, "Exact population conservation at founding")
+	GameState.advance_days(3.0)
+	_assert(sim.get_total_alive_pop() + sim.get_total_deaths() == sim.historical_total_pop, "Exact population conservation after 3 days")
 
-	# 验证冷暗零入射降温与高通量升温（纯频谱，无 global_temp）
-	var warm_em := [{"dir": Vector3(1, 0, 0), "flux_wm2": 4800.0, "ir_frac": 0.45, "vis_frac": 0.45, "uv_frac": 0.09, "x_frac": 0.01}]
-	var v0 := cmap.atmo_vapor_m3
-	for _i in 6:
-		cmap.step_environment(2.0, {"nova_flux": 0.0, "nova_rad": 0.0}, {}, warm_em, 0.0)
-	_expect(cmap.atmo_vapor_m3 > v0, "高电磁通量应引发真实蒸发增加大气水汽")
-	for _i in 8:
-		cmap.step_environment(2.0, {"nova_flux": 0.0, "nova_rad": 0.0}, {}, [], 0.0)
-	_expect(cmap.global_frozen_blocks > 0, "零电磁入射应自然辐射冷却结冰")
 
-	# 重新初始化干净宇宙进行殖民地全流程测试（避免极端冷暗实验影响起手气候）
-	_expect(GameState.new_game("__core_sim_v2_colony", {}, {"seed": 202612, "skip_validation": true}), "重建殖民测试宇宙失败")
-	cmap = GameState.planet
-	sky = GameState.sky
+func _test_undirected_utilities_and_startup_protection() -> void:
+	var cap_rid := GameState.reg_mgr.capital_region_id
+	var cap := GameState.reg_mgr.get_capital()
+	var c := CubeSphereMap.id_to_tile(int(cap["center_tid"]))
+	GameState.sim.instant_build_mode = true
+	# 给足资源并解锁至 L2a 电力与电报
+	GameState.set_developer_mode(true)
+	GameState.dev_grant_resources(cap_rid, 500.0)
+	GameState.sim.unlock_tech_direct("l1a_survey_metallurgy", 3.0)
+	GameState.sim.unlock_tech_direct("l1b_hydraulics_roads", 3.0)
+	GameState.sim.unlock_tech_direct("l2a_power_telegraph", 3.0)
+	GameState.sim.unlock_tech_direct("l2b_chem_hvac", 3.0)
 
-	# 5. 确立发源地、稀疏 1000×1000 占位测试、3×3 首都矿藏挖空测试
-	var cands := GameState.get_start_candidates()
-	_expect(not cands.is_empty(), "应找到开局候选区")
-	_expect(GameState.found_civilization(cands[0])["ok"], "确立发源地失败")
-	_expect(GameState.sim.buildings.size() == 5, "开局应落成 5 座初始设施")
-	var base_c := CubeSphereMapScript.id_to_tile(cands[0])
-	var cap_bid := CubeSphereMapScript.block_id_of(base_c.x, base_c.y, base_c.z)
-	var cap_grid := cmap.get_block_mineral_grid(cap_bid)
-	_expect(cap_grid.size() == 9, "1,200m 区块应精确切分为 3×3 = 9 个子格")
-	# 稀疏超大矩形占位查询测试（1000×1000 O(1) 毫秒级）
-	var occ_t0 := Time.get_ticks_usec()
-	var is_occ := GameState.sim.is_rect_occupied(base_c.x, base_c.y - 500, base_c.z - 500, 1000)
-	var occ_ms := float(Time.get_ticks_usec() - occ_t0) / 1000.0
-	_expect(is_occ and occ_ms < 5.0, "1000×1000 稀疏占位检测应命中且 < 5ms（当前 %.2fms）" % occ_ms)
+	# 测试复合道路内嵌水管/电缆/热管（无方向规则！）
+	var t_start := CubeSphereMap.tile_id(c.x, c.y + 10, c.z - 22)
+	var t_end := CubeSphereMap.tile_id(c.x, c.y + 52, c.z - 22)
+	var r_road := GameState.lay_infra_path(t_start, t_end, "road_paved", false)
+	var r_pwr := GameState.lay_infra_path(t_start, t_end, "power_line", true)
+	var r_wtr := GameState.lay_infra_path(t_start, t_end, "pipe_water", true)
+	_assert(bool(r_road["ok"]) and int(r_road["placed"]) >= 15, "L-path paved road laid")
+	_assert(bool(r_pwr["ok"]) and bool(r_wtr["ok"]), "Composite road embeds undirected power & water lines")
 
-	# 6. 30h/600s 时间尺度与 1000×/5000× 高倍速步进
-	_expect(absf(GameState.HOURS_PER_DAY - 30.0) < 0.01 and absf(GameState.REAL_SECONDS_PER_DAY - 600.0) < 0.01, "应为 30h/600s 时间尺度")
-	_expect(1000.0 in GameState.SPEED_OPTIONS and 5000.0 in GameState.SPEED_OPTIONS, "倍速档位应包含 1000× 与 5000×")
-	GameState.set_time_scale(1000.0)
-	GameState.advance_days(5.0)
-	_expect(GameState.game_time >= 4.9, "高倍速稳态步进 5 天失败")
+	# 测试最低启动阈值防全员停摆（§22.2）：放置 1 座人力电站(35kW) + 2 座化工厂(各 45kW, min_power_ratio 0.4 -> 各需 18kW 启动)
+	# 并同时检验电线杆 25m 杆-杆链式互联！
+	var p_res := GameState.place_building_at_tile("power_manual", CubeSphereMap.tile_id(c.x, c.y + 12, c.z - 32))
+	var ch1 := GameState.place_building_at_tile("chem_plant", CubeSphereMap.tile_id(c.x, c.y + 24, c.z - 38))
+	var ch2 := GameState.place_building_at_tile("chem_plant", CubeSphereMap.tile_id(c.x, c.y + 42, c.z - 38))
+	var pole1 := GameState.place_building_at_tile("power_pole", CubeSphereMap.tile_id(c.x, c.y + 16, c.z - 24))
+	var pole2 := GameState.place_building_at_tile("power_pole", CubeSphereMap.tile_id(c.x, c.y + 38, c.z - 24))
+	_assert(bool(p_res["ok"]) and bool(ch1["ok"]) and bool(ch2["ok"]) and bool(pole1["ok"]) and bool(pole2["ok"]), "Placed power_manual, chem_plants, and chained power_poles")
+	GameState.advance_days(0.25)
+	var e1 := float(GameState.sim.buildings[int(ch1["bid"])]["eff_power"])
+	var e2 := float(GameState.sim.buildings[int(ch2["bid"])]["eff_power"])
+	_assert(e1 > 0.35 or e2 > 0.35, "Minimum startup threshold + chained power poles keep at least one consumer running (e1=%.2f, e2=%.2f)" % [e1, e2])
 
-	# 7. 真实蓝图施工、单网叠放/纵向升级/同网反向隔离、Menger 物理截面宽、严格方案 A 上下行与中心优先度
-	GameState.dev_grant_resources()
-	GameState.dev_grant_resources()
-	GameState.dev_unlock_all_techs()
 
-	# 铺设东向单网分层管廊（严守同网反向隔离：v+8=物质输出+通信上行+水+热+电；v+10=物质输入；v-9=通信下行；v+20=送人输出）
-	for du in range(21, 56):
-		var tid_n := CubeSphereMapScript.tile_id(base_c.x, base_c.y + du, base_c.z + 8)
-		GameState.place_single_conduit("mat_path", tid_n, "output")
-		GameState.place_single_conduit("comm_cable", tid_n, "input")
-		GameState.place_single_conduit("power_line", tid_n, "output")
-		GameState.place_single_conduit("pipe_water", tid_n, "output")
-		GameState.place_single_conduit("pipe_thermal", tid_n, "output")
-		GameState.place_single_conduit("mat_path", CubeSphereMapScript.tile_id(base_c.x, base_c.y + du, base_c.z + 10), "input")
-		if du >= 23:
-			GameState.place_single_conduit("comm_cable", CubeSphereMapScript.tile_id(base_c.x, base_c.y + du, base_c.z - 9), "output")
-			GameState.place_single_conduit("ppl_path", CubeSphereMapScript.tile_id(base_c.x, base_c.y + du, base_c.z + 20), "output")
-	# 延伸一根物质输入支路至农田东侧，并补一条送人输出支路接北侧设施
-	for dv in range(11, 22):
-		GameState.place_single_conduit("mat_path", CubeSphereMapScript.tile_id(base_c.x, base_c.y + 40, base_c.z + dv), "input")
-	for dv in range(8, 20):
-		GameState.place_single_conduit("ppl_path", CubeSphereMapScript.tile_id(base_c.x, base_c.y + 55, base_c.z + dv), "output")
-	for du in range(24, 56):
-		GameState.place_single_conduit("ppl_path", CubeSphereMapScript.tile_id(base_c.x, base_c.y + du, base_c.z + 8), "output")
+func _test_thermal_cooling_and_stress_salvage() -> void:
+	var cap_rid := GameState.reg_mgr.capital_region_id
+	var cap := GameState.reg_mgr.get_capital()
+	var c := CubeSphereMap.id_to_tile(int(cap["center_tid"]))
+	GameState.sim.unlock_tech_direct("l2c_thermal_cooling", 4.0)
+	GameState.sim.unlock_tech_direct("l3b_rail_autonomy", 4.0)
+	var wh := GameState.place_building_at_tile("warehouse", CubeSphereMap.tile_id(c.x, c.y - 36, c.z - 34))
+	_assert(bool(wh["ok"]), "Placed test warehouse")
+	var wbid := int(wh["bid"])
+	var orig_u := float(GameState.sim.buildings[wbid]["effective_u"])
+	var m_res := GameState.install_building_module(wbid, "earth_berm")
+	_assert(bool(m_res["ok"]), "Installed earth_berm module")
+	_assert(float(GameState.sim.buildings[wbid]["effective_u"]) < orig_u * 0.25, "Earth berm slashes U-value to 18%")
 
-	# 专项校验 A：同网同级拒绝 + 纵向高级原地替换升级（mat_path -> mat_road -> mat_rail）
-	var upg_tid := CubeSphereMapScript.tile_id(base_c.x, base_c.y + 30, base_c.z + 8)
-	var same_tier_r := GameState.place_single_conduit("mat_path", upg_tid, "output")
-	_expect(not same_tier_r["ok"], "同格铺设同级同类线网必须被拒绝（横向扩容应并排铺设）")
-	var upg_t2 := GameState.place_single_conduit("mat_road", upg_tid, "output")
-	_expect(upg_t2["ok"] and bool(upg_t2.get("upgraded", false)), "同格铺设更高级货运公路应成功替换升级搬运栈道: %s" % str(upg_t2))
-	var upg_t3 := GameState.place_single_conduit("mat_rail", upg_tid, "output")
-	_expect(upg_t3["ok"] and bool(upg_t3.get("upgraded", false)), "同格铺设 3 级货运轨应成功替换升级货运公路: %s" % str(upg_t3))
-
-	# 专项校验 B：同网输入/输出严禁相接（v+8 为 mat_path output，v+10 为 mat_path input，试图在 v+9 桥接必须拒绝！）
-	var bridge_tid := CubeSphereMapScript.tile_id(base_c.x, base_c.y + 32, base_c.z + 9)
-	var bridge_r := GameState.place_single_conduit("mat_path", bridge_tid, "auto")
-	_expect(not bridge_r["ok"], "同网络输入与输出线网相接必须被严格拒绝！")
-
-	# 放置农田（接 v+20 送人输出与 u+40 物质输入）、仅接上行线的测温站与望远镜（v+4..7 触 v+8 上行线）、双向通信的探险中心
-	var b_farm := GameState.place_building_at_tile("farm_open", CubeSphereMapScript.tile_id(base_c.x, base_c.y + 24, base_c.z + 21))
-	_expect(b_farm["ok"] and bool(b_farm.get("under_construction", false)), "新建建筑应进入蓝图施工状态: %s" % str(b_farm))
-	var b_temp := GameState.place_building_at_tile("temp_station", CubeSphereMapScript.tile_id(base_c.x, base_c.y + 24, base_c.z + 4))
-	var b_tele := GameState.place_building_at_tile("telescope_basic", CubeSphereMapScript.tile_id(base_c.x, base_c.y + 29, base_c.z - 2))
-	var b_exp := GameState.place_building_at_tile("expedition_hub", CubeSphereMapScript.tile_id(base_c.x, base_c.y + 42, base_c.z - 8))
-	_expect(b_exp["ok"] and b_tele["ok"] and b_temp["ok"], "新建探险中心/望远镜/测温站失败: exp=%s tele=%s temp=%s" % [str(b_exp), str(b_tele), str(b_temp)])
-	# 给探险中心南侧补 4 格上行线接 v+8（建筑本身占 v in [-8..+3]，v+4..7 接 v+8，北侧触 v-9 下行线，上下行完全隔离！）
-	for dv in range(4, 8):
-		GameState.place_single_conduit("comm_cable", CubeSphereMapScript.tile_id(base_c.x, base_c.y + 44, base_c.z + dv), "input")
-		GameState.place_single_conduit("mat_path", CubeSphereMapScript.tile_id(base_c.x, base_c.y + 44, base_c.z + dv), "output")
-		GameState.place_single_conduit("ppl_path", CubeSphereMapScript.tile_id(base_c.x, base_c.y + 44, base_c.z + dv), "output")
-
-	GameState.advance_days(12.0)
-	_expect(not bool(GameState.sim.buildings[int(b_farm["building_id"])].get("under_construction", true)), "施工应随工人与建材推进竣工")
-	_expect(cmap.has_quantitative_temp(cap_bid), "仅接通信上行线的测温站竣工后首都区块应进入定量测温态")
-	_expect(sky.can_open_starmap(false), "仅接通信上行线的望远镜竣工后应解锁真实观测轨道星图")
-	var obs := GameState.get_observation_status()
-	_expect(int(obs.get("stage", 0)) >= 1 and int(obs.get("active_telescopes", 0)) >= 1, "望远镜观测状态异常")
-
-	# 专项校验 C：严格方案 A 仅上行只读校验 + 网络中心独立优先度调控（不要求目标工厂具备下行线！）
-	var temp_id := int(b_temp["building_id"])
-	var temp_view := GameState.get_building_inspector_view(temp_id)
-	_expect(bool(temp_view.get("can_read", false)) and not bool(temp_view.get("can_control", true)) and bool(temp_view.get("read_only", false)),
-		"仅接通信上行线的测温站必须处于「仅上行只读」态: %s" % str(temp_view.get("comm", {})))
-	var ro_ctrl := GameState.sim.set_building_enabled(temp_id, false, false)
-	_expect(not ro_ctrl["ok"], "仅接入通信上行线的建筑必须禁止远程手动操控")
-
-	# 找到物质中心，校验中心优先度调控（农田无通信下行线，但物质中心有下行线，必须可直接调度农田优先度！）
-	var hm_id := -1
-	for bid_k in GameState.sim.buildings:
-		if str(GameState.sim.buildings[bid_k]["type"]) == "hub_material":
-			hm_id = int(bid_k)
-			break
-	_expect(hm_id >= 0, "找不到物质中心")
-	var farm_id := int(b_farm["building_id"])
-	var hp_set := GameState.sim.set_hub_building_priority(hm_id, farm_id, 1, false)
-	_expect(hp_set["ok"] and GameState.net.get_hub_building_priority(hm_id, farm_id, 3) == 1,
-		"具备通信下行线的网络中心应能调控仅上行/无下行接入建筑的供应优先度: %s" % str(hp_set))
-
-	# 专项校验 D：Menger 最狭隘物理横截面宽（单格宽=1 -> 并排 2 格=2 -> 中间拆 1 格制造瓶颈回落=1）
-	var farm_mat_link: Dictionary = (GameState.net.building_links.get(farm_id, {}) as Dictionary).get("material", {})
-	_expect(int(farm_mat_link.get("physical_width", 0)) == 1, "单格宽物质走廊的物理横截面宽应为 1（当前 %s）" % str(farm_mat_link))
-	# 从 hub_material 北侧 (-6, 11) 旁并排铺设第 2 列 (-5, 11) + v+11 (u in [-5..41]) + u+41 (v in [11..22]) + (40, 22)
-	for du_p in range(-5, 42):
-		GameState.place_single_conduit("mat_path", CubeSphereMapScript.tile_id(base_c.x, base_c.y + du_p, base_c.z + 11), "input")
-	for dv_p in range(12, 23):
-		GameState.place_single_conduit("mat_path", CubeSphereMapScript.tile_id(base_c.x, base_c.y + 41, base_c.z + dv_p), "input")
-	GameState.place_single_conduit("mat_path", CubeSphereMapScript.tile_id(base_c.x, base_c.y + 40, base_c.z + 22), "input")
-	var farm_mat_w2: Dictionary = (GameState.net.building_links.get(farm_id, {}) as Dictionary).get("material", {})
-	_expect(int(farm_mat_w2.get("physical_width", 0)) == 2, "全程 2 格并排走廊的 Menger 物理横截面宽应精确提升为 2（当前 %s）" % str(farm_mat_w2))
-	# 拆掉中间 1 格 (base_c.y + 25, base_c.z + 11) 制造 1 格瓶颈，验证截面宽立即回落为 1！
-	var pinch_tid := CubeSphereMapScript.tile_id(base_c.x, base_c.y + 25, base_c.z + 11)
-	_expect(GameState.dismantle_conduit_tile("mat_path", pinch_tid)["ok"], "拆除瓶颈测试格失败")
-	var farm_mat_pinch: Dictionary = (GameState.net.building_links.get(farm_id, {}) as Dictionary).get("material", {})
-	_expect(int(farm_mat_pinch.get("physical_width", 0)) == 1, "中间出现 1 格瓶颈后 Menger 物理截面宽必须立刻回落为 1（当前 %s）" % str(farm_mat_pinch))
-
-	# 专项校验 E：网络中心高亮检视数据非空且区分输入/输出
-	var hl_data := GameState.get_hub_highlight_data(hm_id)
-	_expect(not (hl_data.get("input_tiles", []) as Array).is_empty() and not (hl_data.get("output_tiles", []) as Array).is_empty(),
-		"网络中心高亮数据应同时包含输入与输出线网格: %s" % str(hl_data))
-
-	# 派出探险队到邻近未勘探陆地 1,200m 区块，验证自动往返与地芯样本回库
-	var target_bid := -1
-	var bc := CubeSphereMapScript.block_coords(cap_bid)
-	for du in [-1, 1, -2, 2]:
-		var bu := clampi(bc.y + du, 0, CubeSphereMapScript.BLOCKS_PER_EDGE - 1)
-		var cand_bid := (bc.x * CubeSphereMapScript.BLOCKS_PER_EDGE + bc.z) * CubeSphereMapScript.BLOCKS_PER_EDGE + bu
-		if cand_bid != cap_bid and cmap.blk_explored[cand_bid] == 0 and cmap.blk_land_frac[cand_bid] >= 0.25:
-			target_bid = cand_bid
-			break
-	if target_bid >= 0:
-		var geo0 := float(GameState.sim.resources.get("geo_core", 0.0))
-		var dres := GameState.dispatch_expedition(int(b_exp["building_id"]), target_bid)
-		_expect(dres["ok"], "派出探险队失败: %s" % str(dres.get("reason", "")))
-		GameState.advance_days(10.0)
-		_expect(cmap.is_block_explored(target_bid), "探险队返航后目标 1,200m 区块应已勘探")
-		_expect(float(GameState.sim.resources.get("geo_core", 0.0)) > geo0, "探险队返航应带回地质钻芯 geo_core")
-
-	# 验证断联操控锁 + 本地自动化自保
-	var r_auto := GameState.set_hub_automation_rules(hm_id, [
-		{"metric": "comm_lost_hours", "op": ">", "value": 4.0, "hysteresis": 0.5, "action": "mode_cold_turtle"}
+	# 模拟极端天气测试核心建筑「就地留守」(§15.4) 与 耐久品留存废墟(§13.6)
+	var blk_id := int(cap["center_block_id"])
+	var saved_temp := GameState.planet.blk_temp_c[blk_id]
+	GameState.sim._hourly_climate_acc = 0.0
+	GameState.planet.blk_temp_c[blk_id] = -95.0 # 低于 suit_tier=2 的 -65°C 下限
+	GameState.advance_days(0.01)
+	_assert(bool(cap["pop"]["shelter_in_place_active"]), "Core classes enter shelter-in-place during extreme outdoor cold (blk_t=%.1f suit=%d lock=%s)" % [
+		GameState.planet.blk_temp_c[blk_id], GameState.sim.suit_tier, str(cap.get("outdoor_safety_lock"))
 	])
-	_expect(r_auto["ok"], "设置网络中心本地自动化规则失败")
-	GameState.net.comm_status[farm_id] = {"connected": false, "can_read": false, "can_control": false, "delay_min": -1, "wireless": false, "comm_lost_hours": 10.0}
-	var dis_try := GameState.sim.set_building_enabled(farm_id, false, false)
-	_expect(not dis_try["ok"], "断联建筑必须禁止远程手动操控")
-	var iview := GameState.get_building_inspector_view(farm_id)
-	_expect(bool(iview.get("disconnected", false)), "断联建筑检视器必须标记 disconnected=true")
+	# 强行推超结构极限触发损坏并验证耐久品留存（维修需耗时，不会瞬修）
+	var b: Dictionary = GameState.sim.buildings[wbid]
+	b["internal_temp_c"] = -300.0
+	GameState.advance_days(0.01)
+	_assert(bool(b["damaged"]), "Extreme internal temp triggers structural damage")
+	_assert(not (b["ruin_durable_salvage"] as Dictionary).is_empty(), "Damaged warehouse retains durable goods in ruins for salvage")
+	GameState.planet.blk_temp_c[blk_id] = saved_temp
 
-	# 验证空间望远镜发射升至 Stage 2 实时追踪（建在 v-25 紧贴 v-9 通信下行线，并接物质/送人输出）
-	for du_l in range(24, 30):
-		GameState.place_single_conduit("mat_path", CubeSphereMapScript.tile_id(base_c.x, base_c.y + du_l, base_c.z - 9), "output")
-		GameState.place_single_conduit("ppl_path", CubeSphereMapScript.tile_id(base_c.x, base_c.y + du_l, base_c.z - 9), "output")
-	var lpad := GameState.place_building_at_tile("launch_pad", CubeSphereMapScript.tile_id(base_c.x, base_c.y + 24, base_c.z - 33))
-	_expect(lpad["ok"], "建造火箭发射场失败: %s" % str(lpad))
-	if lpad["ok"]:
-		GameState.advance_days(12.0)
-		var sat_r := GameState.launch_satellite("telescope")
-		_expect(sat_r["ok"] and GameState.sim.satellite_telescope_launched and sky.obs_stage == 2, "空间望远镜发射失败: %s" % str(sat_r))
 
-	# ── 严禁建筑与线网重叠 + 未完工蓝图取消并全额退还建材回归验证 ──
-	var bldg_on_road := GameState.sim.check_placement("shelter", base_c.x, base_c.y + 18, base_c.z + 6, true)
-	_expect(not bldg_on_road["ok"], "建筑占地与已有线网重叠时必须被拒绝")
-	var cond_in_bldg := GameState.net.place_conduit_tile("mat_path", int(GameState.sim.buildings[GameState.sim.cc_id]["center_tid"]), "auto", GameState.sim.buildings)
-	_expect(not cond_in_bldg["ok"], "在已有建筑内部铺设线网必须被拒绝")
+func _test_dehydration_breathing_and_cc() -> void:
+	var cap_rid := GameState.reg_mgr.capital_region_id
+	var cap := GameState.reg_mgr.get_capital()
+	var c := CubeSphereMap.id_to_tile(int(cap["center_tid"]))
+	var ds := GameState.place_building_at_tile("dehydrator_shed", CubeSphereMap.tile_id(c.x, c.y - 36, c.z + 24))
+	var rp := GameState.place_building_at_tile("rehydrator_pool", CubeSphereMap.tile_id(c.x, c.y - 24, c.z + 24))
+	var vc := GameState.place_building_at_tile("vault_cellar", CubeSphereMap.tile_id(c.x, c.y - 12, c.z + 24))
+	_assert(bool(ds["ok"]) and bool(rp["ok"]) and bool(vc["ok"]), "Placed dehydrator, rehydrator, and cellar vault")
+	GameState.install_building_module(int(rp["bid"]), "stove") # 加装炉灶保浸泡池内温 > 5°C
+	var w_before := float(cap["resources"]["water"])
+	var tur := GameState.issue_turtle_order(cap_rid, 10, ["command", "infra", "survival"])
+	_assert(bool(tur["ok"]), "Turtle order issued")
+	GameState.advance_days(0.6)
+	var dry_after := int(cap["pop"]["dry_bodies"])
+	_assert(dry_after >= 10, "Dehydration turtle order dehydrated population (%d dry bodies)" % dry_after)
+	_assert(float(cap["resources"]["water"]) > w_before - 10.0, "Dehydration conserves water (+0.04 m³/person)")
 
-	# 放置一座紧贴西侧通信下行线 (u-13) 的蓝图并在未完工前取消，验证 100% 建材退还且建筑消失
-	var stone_before := float(GameState.sim.resources.get("stone", 0.0))
-	var bp_tid := CubeSphereMapScript.tile_id(base_c.x, base_c.y - 23, base_c.z + 10)
-	var bp_place := GameState.place_building_at_tile("shelter", bp_tid)
-	_expect(bp_place["ok"] and bool(bp_place.get("under_construction", false)), "放置待取消蓝图失败: %s" % str(bp_place))
-	if bp_place["ok"]:
-		var bp_id := int(bp_place["building_id"])
-		var stone_after_place := float(GameState.sim.resources.get("stone", 0.0))
-		_expect(stone_after_place < stone_before - 1.0, "放置蓝图后应先扣除建材")
-		var cancel_r := GameState.cancel_blueprint(bp_id)
-		_expect(cancel_r["ok"], "取消未完工蓝图失败: %s" % str(cancel_r))
-		_expect(not GameState.sim.buildings.has(bp_id), "取消蓝图后建筑节点应被移除")
-		_expect(absf(float(GameState.sim.resources.get("stone", 0.0)) - stone_before) < 0.01, "取消蓝图后应 100% 全额退还建材")
-		var cancel_done := GameState.cancel_blueprint(GameState.sim.cc_id)
-		_expect(not cancel_done["ok"], "已建成建筑不得通过取消蓝图接口删除")
+	# 测试唤醒令
+	var wak := GameState.issue_wake_order(cap_rid, -1, false)
+	_assert(bool(wak["ok"]), "Wake order issued")
+	GameState.advance_days(0.8)
+	_assert(int(cap["pop"]["dry_bodies"]) < dry_after, "Rehydration wakes dry bodies back to awake population (%d -> %d)" % [dry_after, int(cap["pop"]["dry_bodies"])])
 
-	# ── 固定线网小建筑检视/拆除 + 移动小建筑与探险队检视验证 ──
-	var c_tid := CubeSphereMapScript.tile_id(base_c.x, base_c.y + 30, base_c.z + 8)
-	var c_view := GameState.inspect_conduit_tile(c_tid)
-	_expect(not c_view.is_empty() and (c_view["conduits"] as Array).size() >= 5, "多网叠放线网小建筑检视应返回各层单网设施: %s" % str(c_view))
-	_expect((c_view["carried_networks"] as Array).size() >= 5, "多网叠放格应展示全部承载网络属性")
+	# 测试指挥中心 5 留 1 内部脱水产水
+	var cc_res := GameState.sim.set_commander_dehydrated_count(5)
+	_assert(bool(cc_res["ok"]) and GameState.sim.cc_awake_commanders == 1 and GameState.sim.cc_dehydrated_commanders == 4, "CC strictly enforces 5-keep-1 minimum awake commander")
+	GameState.sim.set_commander_dehydrated_count(0)
+	_assert(GameState.sim.cc_awake_commanders == 5, "CC wakes commanders cleanly")
 
-	var test_road_tid := CubeSphereMapScript.tile_id(base_c.x, base_c.y - 28, base_c.z + 8)
-	_expect(GameState.place_single_conduit("mat_path", test_road_tid, "auto")["ok"], "铺设临时测试栈道失败")
-	var del_c := GameState.dismantle_conduit_tile("mat_path", test_road_tid)
-	_expect(del_c["ok"] and not GameState.net.has_any_conduit_at_tile(test_road_tid), "拆除单格线网小建筑失败: %s" % str(del_c))
-
-	# 低倍速步进 0.5 天使实体移动小建筑在道路上生成并可被检视
-	GameState.set_time_scale(1.0)
-	GameState.advance_days(0.5)
-	_expect(not GameState.net.moving_units.is_empty(), "低倍速运行后道路上应生成实体移动小建筑")
-	if not GameState.net.moving_units.is_empty():
-		var uid := int(GameState.net.moving_units[0]["id"])
-		var uview := GameState.inspect_moving_unit(uid)
-		_expect(not uview.is_empty() and int(uview["hub_id"]) >= 0, "移动小建筑检视应返回所属中心与行程信息: %s" % str(uview))
-
-	# 再派出一支探险队并校验探险队实体检视
-	var target_bid2 := -1
-	for du2 in [-3, 3, -4, 4]:
-		var bu2 := clampi(bc.y + du2, 0, CubeSphereMapScript.BLOCKS_PER_EDGE - 1)
-		var cand2 := (bc.x * CubeSphereMapScript.BLOCKS_PER_EDGE + bc.z) * CubeSphereMapScript.BLOCKS_PER_EDGE + bu2
-		if cand2 != cap_bid and cmap.blk_explored[cand2] == 0 and cmap.blk_land_frac[cand2] >= 0.25:
-			target_bid2 = cand2
+	# 测试拆除居所人口三选一（床位不足时拒绝 transfer）
+	var h_bid := -1
+	for bid in GameState.sim.buildings:
+		if str(GameState.sim.buildings[bid]["type_id"]) == "housing_basic":
+			h_bid = int(bid)
 			break
-	if target_bid2 >= 0 and b_exp["ok"]:
-		var dr2 := GameState.dispatch_expedition(int(b_exp["building_id"]), target_bid2)
-		if dr2["ok"]:
-			var eview := GameState.inspect_expedition(int(dr2["expedition_id"]))
-			_expect(not eview.is_empty() and int(eview["target_block_id"]) == target_bid2, "托管探险队检视失败: %s" % str(eview))
+	if h_bid >= 0:
+		cap["pop"]["awake_housed"] = 45
+		var dm := GameState.demolish_building(h_bid, "transfer")
+		_assert(not bool(dm["ok"]) and bool(dm.get("need_housing_choice", false)), "Demolishing housing with overflow requires explicit 3-way choice")
 
 
-func _expect(p_cond: bool, p_msg: String) -> void:
-	if not p_cond:
-		_failures += 1
-		push_error(p_msg)
+func _test_multi_region_trunks_links_and_automation() -> void:
+	var cap_rid := GameState.reg_mgr.capital_region_id
+	var cap := GameState.reg_mgr.get_capital()
+	var cap_blk := int(cap["center_block_id"])
+	var target_blk := GameState.planet.blk_neighbors[cap_blk * 4]
+	GameState.planet.mark_block_explored(target_blk, 5.0)
+	var target_tid := CubeSphereMap.block_center_tid(target_blk)
+	var nr := GameState.plan_new_region(cap_rid, target_tid, "北岭矿区", 1, "trunk_trail")
+	_assert(bool(nr["ok"]), "Founded second region via planet-layer trunk line")
+	var reg2_id := GameState.reg_mgr.region_order[-1]
+	_assert(reg2_id != cap_rid, "Second region registered cleanly")
+	var reg2 := GameState.reg_mgr.get_region(reg2_id)
+
+	# 验证非重叠互斥检查
+	var ov_chk := GameState.reg_mgr.can_place_region(target_tid, 1)
+	_assert(not bool(ov_chk["ok"]), "Overlapping region placement rejected")
+
+	# 验证信使 F1 延迟链路 & 指令入队与撤回
+	GameState.advance_days(0.2)
+	_assert(int(reg2["link_fidelity"]) == RegionManager.LINK_F1_COURIER, "Trail trunk establishes F1 courier link")
+	var q_cmd := GameState.set_region_mode(reg2_id, "cold_turtle", "locked")
+	_assert(bool(q_cmd["ok"]) and bool(q_cmd.get("in_courier_queue", false)), "Command to F1 courier region queues for courier delivery")
+	# 推进让信使送达执行
+	GameState.advance_days(0.5)
+	_assert(str(reg2["active_mode_id"]) == "cold_turtle" and str(reg2["manual_override_kind"]) == "locked", "Courier delivered command and locked region mode (anti-ping-pong)")
+
+	# 模拟干线中断 → 失联禁操
+	for tr_id in GameState.infra.trunk_order:
+		GameState.infra.trunks[tr_id]["damaged_blocks"] = [target_blk]
+	GameState.advance_days(0.1)
+	_assert(int(reg2["link_fidelity"]) == RegionManager.LINK_LOST, "Broken trunk transitions remote region to LINK_LOST")
+	var blocked := GameState.set_region_mode(reg2_id, "normal", "temp")
+	_assert(not bool(blocked["ok"]), "Disconnected region strictly rejects manual commands")
+	for tr_id in GameState.infra.trunk_order:
+		GameState.infra.trunks[tr_id]["damaged_blocks"] = []
+
+	# 跨区干线站自动运送干体 + 高压跨区送电 + 电报模块与干线升级 F1 → F2！
+	cap["pop"]["dry_bodies"] = 20
+	reg2["trunk_policy"] = "normal"
+	cap["trunk_policy"] = "normal"
+	GameState.dev_grant_resources(reg2_id, 100.0)
+	GameState.sim.install_module(int(cap["hub_bid"]), "telegraph")
+	GameState.sim.install_module(int(reg2["hub_bid"]), "telegraph")
+	GameState.set_trunk_station_rule(cap_rid, "dry_body", "supply", 5.0, 0.0)
+	GameState.set_trunk_station_rule(reg2_id, "dry_body", "demand", 0.0, 15.0)
+	GameState.connect_regions_with_trunk(cap_rid, reg2_id, "trunk_power_hv")
+	GameState.connect_regions_with_trunk(cap_rid, reg2_id, "trunk_telegraph")
+	GameState.advance_days(1.2)
+	_assert(int(reg2["pop"]["dry_bodies"]) > 0, "DSP-style Trunk Station auto-ships dry bodies between regions (%d arrived)" % int(reg2["pop"]["dry_bodies"]))
+	_assert(int(reg2["link_fidelity"]) >= RegionManager.LINK_F2_SUMMARY, "Laying telegraph trunk with hub telegraph modules upgrades remote region from F1 to F2 summary link")
+
+	# 验证迁都指挥车队闭环（§9.4）→ 再迁回首都
+	var rel := GameState.start_relocate_capital(reg2_id)
+	_assert(bool(rel["ok"]), "Started relocate capital convoy to region 2")
+	GameState.advance_days(1.0)
+	_assert(GameState.reg_mgr.capital_region_id == reg2_id, "Capital relocated cleanly to region 2")
+	var rel_back := GameState.start_relocate_capital(cap_rid)
+	_assert(bool(rel_back["ok"]), "Relocate capital convoy back to original capital")
+	GameState.advance_days(1.0)
+	_assert(GameState.reg_mgr.capital_region_id == cap_rid, "Capital relocated back cleanly")
+
+	# 望远镜解锁阶段 1 + 离线预案推演
+	GameState.sim.unlock_tech_direct("l1c_glass_optics", 6.0)
+	var cc := CubeSphereMap.id_to_tile(int(cap["center_tid"]))
+	GameState.place_building_at_tile("telescope_basic", CubeSphereMap.tile_id(cc.x, cc.y + 30, cc.z + 20))
+	GameState.advance_days(1.5)
+	_assert(GameState.can_open_starmap(), "Active telescope unlocks 3D starmap & ensemble forecast")
+	var dry_sim := GameState.run_offline_plan_simulation(cap_rid)
+	_assert(bool(dry_sim["ok"]) and (dry_sim["scenarios"] as Dictionary).has("extreme_cold"), "Offline plan simulation runs cleanly on regional forecast fan")
+
+
+func _test_expeditions_ruins_and_long_river() -> void:
+	var cap_rid := GameState.reg_mgr.capital_region_id
+	var cap := GameState.reg_mgr.get_capital()
+	var cc := CubeSphereMap.id_to_tile(int(cap["center_tid"]))
+	var eh := GameState.place_building_at_tile("expedition_hub", CubeSphereMap.tile_id(cc.x, cc.y - 40, c_off(cc.z, 0)))
+	_assert(bool(eh["ok"]), "Placed expedition hub")
+	var exp_blk := GameState.planet.blk_neighbors[int(cap["center_block_id"]) * 4 + 2]
+	GameState.planet.add_predecessor_ruin(exp_blk, 0, "测试古遗迹", {"steel": 40.0}, true, true)
+	var d_res := GameState.dispatch_expedition(int(eh["bid"]), exp_blk, true)
+	_assert(bool(d_res["ok"]), "Managed expedition dispatched to ruin block")
+	var prev_bonus := GameState.sky.archive_obs_bonus
+	GameState.advance_days(2.0)
+	_assert(GameState.sky.archive_obs_bonus > prev_bonus, "Excavating predecessor ruin observation archive improves sky forecast precision")
+
+	# 文明长河覆灭 → 遗迹化 → 第 2 号文明重生闭环
+	GameState.sim.cc_awake_commanders = 0
+	GameState.advance_days(0.1)
+	_assert(not GameState.sim.pending_long_river_epitaph.is_empty(), "Zero awake commanders triggers Civilization Long River epitaph")
+	var next_r := GameState.step_into_next_civilization()
+	_assert(bool(next_r["ok"]) and GameState.sim.civ_number == 2, "Civilization Long River advances to Civ #2 cleanly")
+	_assert(not GameState.planet.ruins.is_empty(), "Previous civilization converted into explorable Predecessor Ruins")
+
+
+static func c_off(p_v: int, p_dv: int) -> int:
+	return clampi(p_v + p_dv, 40, CubeSphereMap.FACE_SIZE - 40)
